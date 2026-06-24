@@ -1,0 +1,15 @@
+# Segredos e ambiente
+.env
+.env.*
+!.env.example
+
+.venv
+
+# Dados (PII de pacientes) - nunca versionar
+/data
+
+# Notebooks: checkpoints e caches
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+__pycache__/
+*.pyc
