@@ -13,3 +13,6 @@
 **/.ipynb_checkpoints/
 __pycache__/
 *.pyc
+
+# Testes
+.pytest_cache/
