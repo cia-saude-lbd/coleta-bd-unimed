@@ -48,7 +48,7 @@ tail -f "$TRAJETORIAS_PASTA/processar.log"
 poetry run python src/processamento/main.py qualidade
 ```
 
-Com as duas variáveis exportadas, todos os comandos (`paciente`, `coorte`, `app`) usam
+Com as duas variáveis exportadas, todos os comandos (`processar`, `qualidade`, `app`) usam
 essas pastas sem precisar de `--base`/`--pasta`. Coloque os `export` no `~/.bashrc` para
 não repetir.
 
