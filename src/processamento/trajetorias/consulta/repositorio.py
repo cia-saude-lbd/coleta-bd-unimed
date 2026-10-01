@@ -1,0 +1,151 @@
+"""Consulta das trajetórias já processadas (não recalcula nada)."""
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from ..config.armazenamento import COLUNAS_EVENTO, LayoutSaida
+from ..config.config import Config
+
+
+DIAS_POR_MES = 30.4375
+
+
+@dataclass
+class Trajetoria:
+    id_pessoa: int
+    meta: pd.Series
+    eventos: pd.DataFrame
+
+    @property
+    def sentinela(self):
+        v = self.meta.get("sentinela_data") if self.meta is not None else None
+        return None if pd.isna(v) else pd.Timestamp(v)
+
+    def relativa(self):
+        """Eventos com `meses_ate_sentinela` (negativo = antes do diagnóstico)."""
+        ev = self.eventos.copy()
+        s = self.sentinela
+        ev["meses_ate_sentinela"] = ((ev["data"] - s).dt.days / DIAS_POR_MES).round(1) if s else pd.NA
+        return ev
+
+    def resumo(self):
+        if not len(self.eventos):
+            return f"paciente {self.id_pessoa} | sem eventos"
+        m = self.meta
+        return (f"paciente {self.id_pessoa} | grupo {m.get('grupo')} | câncer {m.get('tipo_cancer')} | "
+                f"sentinela {self.sentinela.date() if self.sentinela else '-'} | "
+                f"{len(self.eventos)} eventos de {self.eventos['data'].min():%Y-%m-%d} "
+                f"a {self.eventos['data'].max():%Y-%m-%d}")
+
+    GRANULARIDADES = {"dia": "D", "semana": "W-MON", "mês": "MS"}
+
+    def granularidade_auto(self):
+        dias = (self.eventos["data"].max() - self.eventos["data"].min()).days if len(self.eventos) else 0
+        return "dia" if dias <= 60 else "semana" if dias <= 540 else "mês"
+
+    def serie(self, granularidade="mês", rotulos=None, top=5):
+        """Eventos por período: coluna `total` + uma por rótulo (padrão: os `top` mais
+        frequentes). Períodos sem evento entram com 0."""
+        ev = self.eventos
+        if ev.empty:
+            return pd.DataFrame(columns=["total"])
+        freq = self.GRANULARIDADES[granularidade]
+        per = ev["data"].dt.to_period(freq.split("-")[0].replace("MS", "M")).dt.start_time.dt.normalize()
+        if rotulos is None:
+            rotulos = ev["rotulo"].value_counts().index[:top].tolist()
+        tab = pd.crosstab(per, ev["rotulo"]).reindex(columns=list(rotulos), fill_value=0)
+        tab.insert(0, "total", ev.groupby(per).size())
+        todos = pd.date_range(tab.index.min(), tab.index.max(), freq=freq)
+        return tab.reindex(todos, fill_value=0).rename_axis("periodo")
+
+    def figura_linhas(self, granularidade="mês", rotulos=None, top=5, inicio=None, fim=None):
+        import plotly.graph_objects as go
+        s = self.serie(granularidade, rotulos, top)
+        if inicio is not None:
+            s = s[s.index >= pd.Timestamp(inicio)]
+        if fim is not None:
+            s = s[s.index <= pd.Timestamp(fim)]
+        fig = go.Figure()
+        for c in s.columns:
+            total = c == "total"
+            fig.add_trace(go.Scatter(x=s.index, y=s[c], name=c, mode="lines+markers",
+                                     line=dict(width=3 if total else 1.5, color="#444" if total else None,
+                                               dash="dot" if total else "solid")))
+        if self.sentinela and not s.empty and s.index.min() <= self.sentinela <= s.index.max() + pd.Timedelta(days=31):
+            fig.add_vline(x=self.sentinela, line_dash="dash", line_color="red")
+            fig.add_annotation(x=self.sentinela, y=1, yref="paper", text="sentinela",
+                               showarrow=False, font=dict(color="red"), yanchor="bottom")
+        fig.update_layout(height=380, hovermode="x unified", yaxis_title=f"eventos por {granularidade}",
+                          xaxis=dict(tickformat="%m/%Y" if granularidade == "mês" else "%d/%m/%Y"),
+                          margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))
+        return fig
+
+    def __repr__(self):
+        return f"Trajetoria({self.resumo()})"
+
+
+class RepositorioTrajetorias:
+    def __init__(self, pasta=None):
+        self.pasta = Path(pasta) if pasta else Config().saida
+        self.layout = LayoutSaida(self.pasta)
+        if not self.layout.manifesto.exists():
+            raise FileNotFoundError(
+                f"Sem processamento em {self.pasta}. Rode antes: python main.py processar")
+        self.manifesto = json.loads(self.layout.manifesto.read_text(encoding="utf-8"))
+        self.n_buckets = int(self.manifesto["config"]["n_buckets"])
+        self._pac = None
+
+    def qualidade(self):
+        return json.loads(self.layout.qualidade.read_text(encoding="utf-8"))
+
+    def pacientes(self):
+        if self._pac is None:
+            self._pac = pd.read_parquet(self.layout.pacientes)
+        return self._pac
+
+    def coorte(self, grupo="cancer", tipo=None):
+        """ids do grupo, opcionalmente só de um tipo (pulmao, prostata, colorretal)."""
+        p = self.pacientes()
+        m = p["grupo"].eq(grupo) if grupo else pd.Series(True, index=p.index)
+        if tipo:
+            m &= p[f"cancer_{tipo}"].fillna(False)
+        return p.loc[m, "id_pessoa"].tolist()
+
+    def eventos_paciente(self, id_pessoa):
+        arq = self.layout.eventos_bucket(LayoutSaida.bucket_de(id_pessoa, self.n_buckets))
+        if not arq.exists():
+            return pd.DataFrame(columns=COLUNAS_EVENTO)
+        return pd.read_parquet(arq, filters=[("id_pessoa", "==", int(id_pessoa))])
+
+    def trajetoria(self, id_pessoa):
+        p = self.pacientes()
+        linha = p[p["id_pessoa"] == int(id_pessoa)]
+        meta = linha.iloc[0] if len(linha) else pd.Series(dtype=object)
+        return Trajetoria(int(id_pessoa), meta, self.eventos_paciente(id_pessoa))
+
+    def detalhe(self, view, id_pessoa):
+        """Todas as linhas e colunas de uma dimensão (pessoa, endereco, drg, comorbidades)
+        para o paciente."""
+        pasta = self.layout.detalhe_bucket(view, LayoutSaida.bucket_de(id_pessoa, self.n_buckets))
+        partes = [pd.read_parquet(a, filters=[("id_pessoa", "==", int(id_pessoa))])
+                  for a in sorted(pasta.glob("*.parquet"))]
+        partes = [p for p in partes if len(p)]
+        return pd.concat(partes, ignore_index=True) if partes else pd.DataFrame()
+
+    def eventos_de(self, ids=None, columns=None):
+        """Lê só os buckets necessários. ids=None: todos."""
+        if ids is None:
+            arqs = sorted(self.layout.dir_eventos.glob("bucket=*.parquet"))
+            partes = [pd.read_parquet(a, columns=columns) for a in arqs]
+        else:
+            por_bucket = {}
+            for i in ids:
+                por_bucket.setdefault(LayoutSaida.bucket_de(i, self.n_buckets), []).append(int(i))
+            partes = [pd.read_parquet(self.layout.eventos_bucket(b), columns=columns,
+                                      filters=[("id_pessoa", "in", lista)])
+                      for b, lista in por_bucket.items() if self.layout.eventos_bucket(b).exists()]
+        partes = [p for p in partes if len(p)]
+        return (pd.concat(partes, ignore_index=True) if partes
+                else pd.DataFrame(columns=columns or COLUNAS_EVENTO))

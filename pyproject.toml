@@ -1,0 +1,44 @@
+[project]
+name = "coleta-bd-unimed"
+version = "0.1.0"
+description = "CI-IA Saúde (Unimed-BH): coleta, análise e processamento de trajetórias de pacientes"
+readme = "src/processamento/README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "pandas (>=2.2)",
+    "pyarrow (>=15)",
+    "plotly (>=5.20)",
+    "streamlit (>=1.35)",
+]
+
+[project.scripts]
+trajetorias = "trajetorias.interface.cli:main"
+
+[tool.poetry]
+packages = [{ include = "trajetorias", from = "src/processamento" }]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8"
+
+# Coleta (src/coleta): Athena/S3.   poetry install --with coleta
+[tool.poetry.group.coleta]
+optional = true
+
+[tool.poetry.group.coleta.dependencies]
+boto3 = ">=1.34"
+python-dotenv = ">=1.0"
+
+# Notebooks de análise (src/analise).   poetry install --with analise
+[tool.poetry.group.analise]
+optional = true
+
+[tool.poetry.group.analise.dependencies]
+matplotlib = ">=3.8"
+ipykernel = ">=6.29"
+
+[tool.pytest.ini_options]
+testpaths = ["src/processamento/tests"]
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

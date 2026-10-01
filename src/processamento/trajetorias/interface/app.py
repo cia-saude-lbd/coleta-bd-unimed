@@ -1,0 +1,226 @@
+"""Explorador de trajetórias (Streamlit). Abra com `python main.py app`.
+Aba Sankey: clique numa linha de "Maior evento por período" para filtrar.
+Aba Paciente: escolha um paciente; gráfico de eventos e tabela paginada."""
+import argparse
+import os
+import sys
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+PACOTE = Path(__file__).resolve().parents[1]                    # src/processamento/trajetorias
+sys.path.insert(0, str(PACOTE.parent))
+
+
+def versao_codigo():
+    return max(p.stat().st_mtime for p in PACOTE.rglob("*.py"))
+
+
+# O Streamlit só recarrega este arquivo: se outro .py do pacote mudou com o app aberto,
+# descarta os módulos antigos para importar os novos.
+VERSAO_CODIGO = versao_codigo()
+if getattr(sys.modules.get("trajetorias"), "_versao", VERSAO_CODIGO) != VERSAO_CODIGO:
+    for _m in [m for m in sys.modules if m == "trajetorias" or m.startswith("trajetorias.")]:
+        del sys.modules[_m]
+import trajetorias  # noqa: E402
+trajetorias._versao = VERSAO_CODIGO
+from trajetorias.config.config import Config  # noqa: E402
+from trajetorias.consulta.repositorio import RepositorioTrajetorias  # noqa: E402
+from trajetorias.consulta.sankey import JANELAS_PADRAO, AnaliseSankey  # noqa: E402
+
+st.set_page_config(page_title="Trajetórias", layout="wide")
+LIMITE_LISTA = 1000          # a lista de seleção mostra só os N pacientes mais ativos
+
+
+def _args():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pasta", default=os.getenv("TRAJETORIAS_PASTA"))
+    return ap.parse_known_args(sys.argv[1:])[0]
+
+
+def versao_cache(pasta):
+    """Muda quando o processamento é refeito ou qualquer .py do pacote muda: o cache não
+    devolve objetos criados com a classe antiga."""
+    manifesto = (Path(pasta) if pasta else Config().saida) / "manifesto.json"
+    return (manifesto.stat().st_mtime if manifesto.exists() else 0, VERSAO_CODIGO)
+
+
+@st.cache_resource
+def carregar_repo(pasta, versao):
+    return RepositorioTrajetorias(pasta)
+
+
+@st.cache_resource
+def carregar_analise(pasta, tipo, ignorar, versao):
+    repo = carregar_repo(pasta, versao)
+    ids = repo.coorte("cancer", tipo or None)
+    ev = repo.eventos_de(ids, columns=["id_pessoa", "data", "rotulo"])
+    pac = repo.pacientes()
+    return AnaliseSankey(ev, pac[pac["id_pessoa"].isin(ids)], JANELAS_PADRAO, ignorar=ignorar)
+
+
+try:
+    PASTA = _args().pasta
+    VERSAO = versao_cache(PASTA)
+    repo = carregar_repo(PASTA, VERSAO)
+except FileNotFoundError as e:
+    st.error(str(e))
+    st.stop()
+
+man = repo.manifesto
+st.sidebar.caption(f"Processado em {man['gerado_em']} · regras {man['config']['assinatura']}")
+st.sidebar.write({k: v for k, v in man["grupos"].items()})
+
+aba_sankey, aba_paciente = st.tabs(["Sankey", "Paciente"])
+
+with aba_sankey:
+    c1, c2, c3 = st.columns([1, 1, 2])
+    tipo = c1.selectbox("Câncer", ["", "pulmao", "prostata", "colorretal"],
+                        format_func=lambda x: x or "todos")
+    top_k = c2.slider("Eventos por janela", 3, 15, 8)
+    rotulos_todos = sorted(repo.eventos_de(repo.coorte("cancer"), columns=["rotulo"])["rotulo"].dropna().unique()) \
+        if man["grupos"].get("cancer") else []
+    ignorar = tuple(c3.multiselect("Ignorar rótulos", rotulos_todos, default=[]))
+
+    analise = carregar_analise(PASTA, tipo, ignorar, VERSAO)
+    chave = f"filtros::{tipo}::{ignorar}"
+    filtros = st.session_state.setdefault(chave, [])
+
+    if not analise.base:
+        st.warning("Nenhum paciente com sentinela nesta coorte "
+                   "(precisa de DRG de câncer + evento oncológico). Veja a aba Paciente.")
+    else:
+
+        cab = st.columns([4, 1])
+        cab[0].markdown("**Filtros:** " + (" → ".join(f"`{j}: {r}`" for j, r in filtros) or "base completa")
+                        + f" — **{len(analise.pacientes(filtros)):,} pacientes**")
+        if cab[1].button("Limpar filtros", disabled=not filtros):
+            st.session_state[chave] = []
+            st.rerun()
+
+        st.plotly_chart(analise.figura(filtros, top_k), width="stretch")
+
+        st.subheader("Maior evento por período — clique numa linha para filtrar")
+        rk = analise.ranking(filtros, top=top_k)
+        sel = st.dataframe(rk, hide_index=True, width="stretch",
+                           on_select="rerun", selection_mode="single-row", key=f"rk::{chave}::{len(filtros)}")
+        if sel.selection.rows:
+            linha = rk.iloc[sel.selection.rows[0]]
+            novo = (str(linha["janela"]), str(linha["rotulo"]))
+            if novo not in filtros:
+                st.session_state[chave] = filtros + [novo]
+                st.rerun()
+
+def _data(v):
+    return "-" if v is None or pd.isna(v) else f"{pd.Timestamp(v):%d/%m/%Y}"
+
+
+def escolher_paciente(pac):
+    """Filtros + lista dos pacientes mais ativos; a busca por id tem prioridade."""
+    f1, f2, f3 = st.columns([1, 1, 2])
+    grupos = ["todos"] + sorted(pac["grupo"].dropna().unique())
+    grupo = f1.selectbox("Grupo", grupos, index=grupos.index("cancer") if "cancer" in grupos else 0)
+    tipo = f2.selectbox("Câncer", ["todos", "pulmao", "prostata", "colorretal"], key="tipo_paciente")
+    busca = f3.text_input("Buscar por id_pessoa", placeholder="ex.: 196573").strip()
+    if busca:
+        if not busca.isdigit():
+            st.error("Digite só números.")
+            return None
+        return int(busca)
+    cand = pac if grupo == "todos" else pac[pac["grupo"] == grupo]
+    if tipo != "todos":
+        cand = cand[cand[f"cancer_{tipo}"].fillna(False)]
+    cand = cand.sort_values("n_eventos", ascending=False).head(LIMITE_LISTA)
+    if cand.empty:
+        st.info("Nenhum paciente com esses filtros.")
+        return None
+    n_ev = dict(zip(cand["id_pessoa"], cand["n_eventos"]))
+    return st.selectbox(f"Paciente ({len(cand):,} mais ativos do filtro)", list(n_ev),
+                        format_func=lambda i: f"{i}  ·  {n_ev[i]:,} eventos")
+
+
+def grafico(t):
+    rot_paciente = t.eventos["rotulo"].value_counts().index.tolist()
+    c1, c2, c3 = st.columns([2, 1, 2])
+    rotulos = c1.multiselect("Linhas (rótulos)", rot_paciente, default=rot_paciente[:5],
+                             key=f"rot::{t.id_pessoa}")
+    auto = t.granularidade_auto()
+    opcoes = list(t.GRANULARIDADES)
+    gran = c2.selectbox("Agrupar por", opcoes, index=opcoes.index(auto), key=f"gran::{t.id_pessoa}")
+    periodos = list(t.serie(gran, rotulos=[]).index)
+    inicio, fim = periodos[0], periodos[-1]
+    if len(periodos) > 1:
+        fmt = "%m/%Y" if gran == "mês" else "%d/%m/%Y"
+        inicio, fim = c3.select_slider("Período", options=periodos, value=(inicio, fim),
+                                       format_func=lambda p: f"{p:{fmt}}", key=f"per::{t.id_pessoa}::{gran}")
+    st.plotly_chart(t.figura_linhas(gran, rotulos, inicio=inicio, fim=fim), width="stretch")
+
+
+COLUNAS_PRINCIPAIS = ["data", "rotulo", "procedimento", "especialidade", "oncologico",
+                      "meses_ate_sentinela"]
+DATAS = {"data": st.column_config.DateColumn("data", format="DD/MM/YYYY")}
+TITULOS_DETALHE = {"pessoa": "Cadastro (pessoa)", "endereco": "Endereços",
+                   "drg": "Internações (DRG)", "comorbidades": "Comorbidades"}
+
+
+def _sem_vazias(df, esconder):
+    return df.dropna(axis=1, how="all") if esconder else df
+
+
+def tabela_paginada(t, esconder):
+    # colunas vazias são avaliadas no paciente inteiro, para não mudarem entre páginas
+    ev = _sem_vazias(t.relativa()[COLUNAS_PRINCIPAIS], esconder)
+    c1, c2, c3 = st.columns([1, 1, 3])
+    tamanho = c1.selectbox("Linhas por página", [10, 25, 50, 100], key=f"tam::{t.id_pessoa}")
+    n_pag = max(1, -(-len(ev) // tamanho))
+    pag = c2.number_input("Página", min_value=1, max_value=n_pag, value=1, step=1,
+                          key=f"pag::{t.id_pessoa}::{tamanho}")
+    ini = (pag - 1) * tamanho
+    c3.caption(f"Eventos {ini + 1:,}–{min(ini + tamanho, len(ev)):,} de {len(ev):,} · página {pag} de {n_pag}")
+    st.dataframe(ev.iloc[ini:ini + tamanho], hide_index=True, width="stretch", column_config=DATAS)
+
+
+with aba_paciente:
+    pid = escolher_paciente(repo.pacientes())
+    if pid is not None:
+        t = repo.trajetoria(pid)
+        if t.meta.empty and t.eventos.empty:
+            st.warning(f"Paciente {pid} não está no processamento.")
+        else:
+            st.caption(t.resumo())
+            m = t.meta
+            k = st.columns(6)
+            k[0].metric("Grupo", str(m.get("grupo", "-")))
+            k[1].metric("Câncer", "-" if pd.isna(m.get("tipo_cancer")) else str(m.get("tipo_cancer")))
+            k[2].metric("Sentinela", _data(t.sentinela))
+            k[3].metric("Eventos", f"{len(t.eventos):,}")
+            k[4].metric("Primeiro evento", _data(m.get("primeiro_evento")))
+            k[5].metric("Último evento", _data(m.get("ultimo_evento")))
+
+            if t.eventos.empty:
+                st.info("Paciente sem eventos no período processado.")
+            else:
+                st.subheader("Trajetória")
+                grafico(t)
+
+            st.subheader("Ficha do paciente")
+            esconder = st.toggle("Esconder colunas vazias", value=True, key=f"vazias::{pid}")
+            abas = st.tabs(["Eventos", "Resumo"] + [TITULOS_DETALHE[v] for v in TITULOS_DETALHE])
+            with abas[0]:
+                if t.eventos.empty:
+                    st.info("Sem eventos.")
+                else:
+                    tabela_paginada(t, esconder)
+            with abas[1]:
+                resumo = pd.DataFrame({"campo": m.index, "valor": [None if pd.isna(v) else str(v) for v in m]})
+                st.dataframe(resumo.dropna(subset=["valor"]) if esconder else resumo,
+                             hide_index=True, width="stretch")
+            for aba, view in zip(abas[2:], TITULOS_DETALHE):
+                with aba:
+                    det = repo.detalhe(view, pid)
+                    if det.empty:
+                        st.info(f"Sem registros em `{view}` para este paciente.")
+                    else:
+                        st.caption(f"{len(det):,} linha(s) · {det.shape[1]} colunas na view")
+                        st.dataframe(_sem_vazias(det, esconder), hide_index=True, width="stretch")
