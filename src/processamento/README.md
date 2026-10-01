@@ -31,26 +31,27 @@ de mudar `regras.py`.
 
 ## Rodando no servidor (sumatra)
 
+As pastas vêm do `.env` da raiz do repositório (o mesmo da coleta; modelo em `.env.example`):
+
+```bash
+DATA_DIR="/data/predicao-custo/views"                     # onde estão as views baixadas
+TRAJETORIAS_PASTA="/data/predicao-clinica/trajetorias"    # onde o processamento grava
+```
+
 ```bash
 cd ~/coleta-bd-unimed && git pull
 python3 --version                                    # precisa ser >= 3.11
 poetry install
 
-export VIEWS_BASE=/data/predicao-custo/views         # onde estão as views baixadas
-export TRAJETORIAS_PASTA=/data/predicao-clinica/trajetorias
-mkdir -p "$TRAJETORIAS_PASTA"
-
 # longo: rode em tmux/nohup; se cair, rode de novo que ele retoma do último mês
-nohup poetry run python src/processamento/main.py processar \
-      > "$TRAJETORIAS_PASTA/processar.log" 2>&1 &
-tail -f "$TRAJETORIAS_PASTA/processar.log"
+nohup poetry run python src/processamento/main.py processar > processar.log 2>&1 &
+tail -f processar.log
 
 poetry run python src/processamento/main.py qualidade
 ```
 
-Com as duas variáveis exportadas, todos os comandos (`processar`, `qualidade`, `app`) usam
-essas pastas sem precisar de `--base`/`--pasta`. Coloque os `export` no `~/.bashrc` para
-não repetir.
+Todos os comandos (`processar`, `qualidade`, `app`) usam essas pastas sem `--base`/`--pasta`.
+Uma variável exportada no terminal tem prioridade sobre o `.env`.
 
 ## Arquitetura
 

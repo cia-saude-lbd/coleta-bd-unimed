@@ -5,10 +5,13 @@ import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 from . import regras
 from .armazenamento import VERSAO_FORMATO
 
 RAIZ = Path(__file__).resolve().parents[4]
+load_dotenv(RAIZ / ".env")       # DATA_DIR, TRAJETORIAS_PASTA; o que já está exportado prevalece
 
 
 def resolver_base_views():

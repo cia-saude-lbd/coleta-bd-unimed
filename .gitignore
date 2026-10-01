@@ -16,3 +16,6 @@ __pycache__/
 
 # Testes
 .pytest_cache/
+
+# Logs do processamento
+*.log
