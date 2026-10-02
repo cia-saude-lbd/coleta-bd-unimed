@@ -9,7 +9,7 @@ import shutil
 
 import pandas as pd
 
-from ..config.armazenamento import VIEWS_DETALHE
+from ..config.armazenamento import LINHAS_POR_BLOCO, VIEWS_DETALHE
 from .qualidade import ints, limpar_sentinelas, norm_txt
 
 
@@ -269,5 +269,6 @@ def gravar_detalhes(fonte, layout, n_buckets, relatorio):
             for b, parte in df.groupby(df["id_pessoa"] % n_buckets):
                 pasta = layout.detalhe_bucket(view, b)
                 pasta.mkdir(parents=True, exist_ok=True)
-                parte.to_parquet(pasta / f"{nome}.parquet", index=False)
+                parte.sort_values("id_pessoa", kind="stable").to_parquet(
+                    pasta / f"{nome}.parquet", index=False, row_group_size=LINHAS_POR_BLOCO)
             relatorio.somar(f"detalhe_{view}_linhas", len(df))

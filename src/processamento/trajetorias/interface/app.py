@@ -1,7 +1,10 @@
 """Explorador de trajetórias (Streamlit). Abra com `python main.py app`.
 Aba Sankey: clique numa linha de "Maior evento por período" para filtrar.
 Aba Paciente: escolha um paciente; gráfico de eventos e tabela paginada.
-Aba Limpeza dos dados: o que foi descartado, colapsado ou removido no processamento."""
+Aba Limpeza dos dados: o que foi descartado, colapsado ou removido no processamento.
+
+Desempenho: cada aba é um fragmento (um clique reexecuta só a própria aba) e tudo que lê
+disco ou varre a base fica em cache, renovado quando o processamento ou o código muda."""
 import argparse
 import os
 import sys
@@ -53,13 +56,48 @@ def carregar_repo(pasta, versao):
     return RepositorioTrajetorias(pasta)
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner="Preparando a base do Sankey (só na 1ª vez após cada processamento)...")
+def carregar_presenca(pasta, versao):
+    return carregar_repo(pasta, versao).presenca_sankey()
+
+
+@st.cache_data
+def rotulos_sankey(pasta, versao):
+    return sorted(carregar_presenca(pasta, versao)["rotulo"].dropna().unique())
+
+
+@st.cache_resource(max_entries=8)
 def carregar_analise(pasta, tipo, ignorar, versao):
     repo = carregar_repo(pasta, versao)
-    ids = repo.coorte("cancer", tipo or None)
-    ev = repo.eventos_de(ids, columns=["id_pessoa", "data", "rotulo"])
     pac = repo.pacientes()
-    return AnaliseSankey(ev, pac[pac["id_pessoa"].isin(ids)], JANELAS_PADRAO, ignorar=ignorar)
+    coorte = pac[pac["id_pessoa"].isin(repo.coorte("cancer", tipo or None))]
+    return AnaliseSankey.da_presenca(carregar_presenca(pasta, versao), coorte, JANELAS_PADRAO, ignorar)
+
+
+@st.cache_data
+def grupos_disponiveis(pasta, versao):
+    return sorted(carregar_repo(pasta, versao).pacientes()["grupo"].dropna().unique())
+
+
+@st.cache_data(max_entries=32)
+def lista_pacientes(pasta, versao, grupo, tipo):
+    """{id_pessoa: n_eventos} dos LIMITE_LISTA pacientes mais ativos do filtro."""
+    pac = carregar_repo(pasta, versao).pacientes()
+    m = pd.Series(True, index=pac.index) if grupo == "todos" else pac["grupo"].eq(grupo)
+    if tipo != "todos":
+        m &= pac[f"cancer_{tipo}"].fillna(False).astype(bool)
+    top = pac.loc[m, ["id_pessoa", "n_eventos"]].nlargest(LIMITE_LISTA, "n_eventos", keep="first")
+    return dict(zip(top["id_pessoa"].astype(int), top["n_eventos"].astype(int)))
+
+
+@st.cache_resource(max_entries=32)
+def carregar_trajetoria(pasta, versao, pid):
+    return carregar_repo(pasta, versao).trajetoria(pid)
+
+
+@st.cache_data(max_entries=128)
+def carregar_detalhe(pasta, versao, view, pid):
+    return carregar_repo(pasta, versao).detalhe(view, pid)
 
 
 try:
@@ -76,13 +114,13 @@ st.sidebar.write({k: v for k, v in man["grupos"].items()})
 
 aba_sankey, aba_paciente, aba_limpeza = st.tabs(["Sankey", "Paciente", "Limpeza dos dados"])
 
-with aba_sankey:
+@st.fragment
+def sankey():
     c1, c2, c3 = st.columns([1, 1, 2])
     tipo = c1.selectbox("Câncer", ["", "pulmao", "prostata", "colorretal"],
                         format_func=lambda x: x or "todos")
     top_k = c2.slider("Eventos por janela", 3, 15, 8)
-    rotulos_todos = sorted(repo.eventos_de(repo.coorte("cancer"), columns=["rotulo"])["rotulo"].dropna().unique()) \
-        if man["grupos"].get("cancer") else []
+    rotulos_todos = rotulos_sankey(PASTA, VERSAO) if man["grupos"].get("cancer") else []
     ignorar = tuple(c3.multiselect("Ignorar rótulos", rotulos_todos, default=[]))
 
     analise = carregar_analise(PASTA, tipo, ignorar, VERSAO)
@@ -99,7 +137,7 @@ with aba_sankey:
                         + f" — **{len(analise.pacientes(filtros)):,} pacientes**")
         if cab[1].button("Limpar filtros", disabled=not filtros):
             st.session_state[chave] = []
-            st.rerun()
+            st.rerun(scope="fragment")
 
         st.plotly_chart(analise.figura(filtros, top_k), width="stretch")
 
@@ -112,16 +150,21 @@ with aba_sankey:
             novo = (str(linha["janela"]), str(linha["rotulo"]))
             if novo not in filtros:
                 st.session_state[chave] = filtros + [novo]
-                st.rerun()
+                st.rerun(scope="fragment")
+
+
+with aba_sankey:
+    sankey()
+
 
 def _data(v):
     return "-" if v is None or pd.isna(v) else f"{pd.Timestamp(v):%d/%m/%Y}"
 
 
-def escolher_paciente(pac):
+def escolher_paciente():
     """Filtros + lista dos pacientes mais ativos; a busca por id tem prioridade."""
     f1, f2, f3 = st.columns([1, 1, 2])
-    grupos = ["todos"] + sorted(pac["grupo"].dropna().unique())
+    grupos = ["todos"] + grupos_disponiveis(PASTA, VERSAO)
     grupo = f1.selectbox("Grupo", grupos, index=grupos.index("cancer") if "cancer" in grupos else 0)
     tipo = f2.selectbox("Câncer", ["todos", "pulmao", "prostata", "colorretal"], key="tipo_paciente")
     busca = f3.text_input("Buscar por id_pessoa", placeholder="ex.: 196573").strip()
@@ -130,15 +173,11 @@ def escolher_paciente(pac):
             st.error("Digite só números.")
             return None
         return int(busca)
-    cand = pac if grupo == "todos" else pac[pac["grupo"] == grupo]
-    if tipo != "todos":
-        cand = cand[cand[f"cancer_{tipo}"].fillna(False)]
-    cand = cand.sort_values("n_eventos", ascending=False).head(LIMITE_LISTA)
-    if cand.empty:
+    n_ev = lista_pacientes(PASTA, VERSAO, grupo, tipo)
+    if not n_ev:
         st.info("Nenhum paciente com esses filtros.")
         return None
-    n_ev = dict(zip(cand["id_pessoa"], cand["n_eventos"]))
-    return st.selectbox(f"Paciente ({len(cand):,} mais ativos do filtro)", list(n_ev),
+    return st.selectbox(f"Paciente ({len(n_ev):,} mais ativos do filtro)", list(n_ev),
                         format_func=lambda i: f"{i}  ·  {n_ev[i]:,} eventos")
 
 
@@ -183,10 +222,11 @@ def tabela_paginada(t, esconder):
     st.dataframe(ev.iloc[ini:ini + tamanho], hide_index=True, width="stretch", column_config=DATAS)
 
 
-with aba_paciente:
-    pid = escolher_paciente(repo.pacientes())
+@st.fragment
+def paciente():
+    pid = escolher_paciente()
     if pid is not None:
-        t = repo.trajetoria(pid)
+        t = carregar_trajetoria(PASTA, VERSAO, pid)
         if t.meta.empty and t.eventos.empty:
             st.warning(f"Paciente {pid} não está no processamento.")
         else:
@@ -220,12 +260,15 @@ with aba_paciente:
                              hide_index=True, width="stretch")
             for aba, view in zip(abas[2:], TITULOS_DETALHE):
                 with aba:
-                    det = repo.detalhe(view, pid)
+                    det = carregar_detalhe(PASTA, VERSAO, view, pid)
                     if det.empty:
                         st.info(f"Sem registros em `{view}` para este paciente.")
                     else:
                         st.caption(f"{len(det):,} linha(s) · {det.shape[1]} colunas na view")
                         st.dataframe(_sem_vazias(det, esconder), hide_index=True, width="stretch")
+
+with aba_paciente:
+    paciente()
 
 with aba_limpeza:
     lz = ResumoLimpeza(repo.qualidade(), man)

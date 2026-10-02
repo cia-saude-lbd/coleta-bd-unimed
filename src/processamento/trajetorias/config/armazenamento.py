@@ -9,6 +9,7 @@
       _regras.json                  assinatura das regras do último processamento
       _staging/bucket=BB/YYYY-MM.parquet   eventos por mês (intermediário)
       _staging/_meses/YYYY-MM.json         relatório do mês = marcador de "feito"
+      _cache/                       pré-cálculos da consulta (ex.: base do Sankey); pode apagar
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,9 @@ from pathlib import Path
 VERSAO_FORMATO = 4
 
 VIEWS_DETALHE = ("pessoa", "endereco", "drg", "comorbidades")
+
+# Blocos (row groups) pequenos + arquivo ordenado por id_pessoa: ler 1 paciente lê 1 bloco.
+LINHAS_POR_BLOCO = 65_536
 
 CHAVE = ["id_pessoa", "data", "id_solic", "cod_prod_med"]   # identifica um evento
 
@@ -70,6 +74,9 @@ class LayoutSaida:
 
     def staging_bucket(self, b):
         return self.dir_staging / f"bucket={int(b):02d}"
+
+    def cache(self, nome):
+        return self.raiz / "_cache" / nome
 
     def marcador_mes(self, ym):
         return self.dir_meses / f"{ym}.json"

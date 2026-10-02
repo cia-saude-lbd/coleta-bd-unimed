@@ -1,4 +1,5 @@
 """Consulta das trajetórias já processadas (não recalcula nada)."""
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -136,6 +137,34 @@ class RepositorioTrajetorias:
                   for a in sorted(pasta.glob("*.parquet"))]
         partes = [p for p in partes if len(p)]
         return pd.concat(partes, ignore_index=True) if partes else pd.DataFrame()
+
+    def presenca_sankey(self, janelas=None):
+        """(id_pessoa, janela, rotulo, n) dos pacientes com sentinela: a base do Sankey.
+        Calculada bucket a bucket na 1ª vez e salva em _cache/; refeita quando o
+        processamento é refeito ou as janelas mudam."""
+        from .sankey import COLUNAS_PRESENCA, JANELAS_PADRAO, presenca_por_janela
+        janelas = tuple(janelas or JANELAS_PADRAO)
+        arq = self.layout.cache(f"sankey_presenca_{hashlib.sha1(repr(janelas).encode()).hexdigest()[:8]}.parquet")
+        if arq.exists() and arq.stat().st_mtime >= self.layout.manifesto.stat().st_mtime:
+            return pd.read_parquet(arq)
+        pac = self.pacientes()
+        sent = pac.dropna(subset=["sentinela_data"])[["id_pessoa", "sentinela_data"]]
+        partes = []
+        for b, grupo in sent.groupby(sent["id_pessoa"] % self.n_buckets):
+            ev_arq = self.layout.eventos_bucket(b)
+            if ev_arq.exists():
+                ev = pd.read_parquet(ev_arq, columns=["id_pessoa", "data", "rotulo"],
+                                     filters=[("id_pessoa", "in", grupo["id_pessoa"].tolist())])
+                partes.append(presenca_por_janela(ev, grupo, janelas))
+        partes = [p for p in partes if len(p)]
+        pres = (pd.concat(partes, ignore_index=True) if partes
+                else pd.DataFrame(columns=COLUNAS_PRESENCA))
+        try:
+            arq.parent.mkdir(exist_ok=True)
+            pres.to_parquet(arq, index=False)
+        except OSError:                      # sem permissão de escrita: só não fica salvo
+            pass
+        return pres
 
     def eventos_de(self, ids=None, columns=None):
         """Lê só os buckets necessários. ids=None: todos."""

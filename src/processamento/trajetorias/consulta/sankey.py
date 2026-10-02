@@ -1,5 +1,10 @@
-"""Sankey relativo ao sentinela. Em cada janela o paciente aparece pelo evento dominante (o mais frequente); um filtro (janela, rótulo) mantém quem TEVE o evento na janela,
-mesmo que não seja o dominante. Filtros se acumulam."""
+"""Sankey relativo ao sentinela. Em cada janela o paciente aparece pelo evento dominante
+(o mais frequente); um filtro (janela, rótulo) mantém quem TEVE o evento na janela,
+mesmo que não seja o dominante. Filtros se acumulam.
+
+A base é a "presença" (id_pessoa, janela, rotulo, n): pequena perto dos eventos, calculada
+uma vez (RepositorioTrajetorias.presenca_sankey). Os filtros só escolhem pacientes, então o
+evento dominante de cada paciente é calculado uma vez e reaproveitado."""
 import pandas as pd
 
 from .repositorio import DIAS_POR_MES
@@ -9,31 +14,53 @@ JANELAS_PADRAO = (("-24 a -12m", -24, -12), ("-12 a -6m", -12, -6),
 SEM_EVENTO = "sem evento"
 OUTROS = "outros"
 SENTINELA = "sentinela"
+COLUNAS_PRESENCA = ["id_pessoa", "janela", "rotulo", "n"]
+
+
+def presenca_por_janela(eventos, pacientes, janelas=JANELAS_PADRAO):
+    """Eventos -> (id_pessoa, janela, rotulo, n) dos pacientes com sentinela_data."""
+    sent = pacientes.dropna(subset=["sentinela_data"])[["id_pessoa", "sentinela_data"]]
+    ev = eventos[["id_pessoa", "data", "rotulo"]].merge(sent, on="id_pessoa")
+    if ev.empty:
+        return pd.DataFrame(columns=COLUNAS_PRESENCA)
+    meses = (pd.to_datetime(ev["data"]) - pd.to_datetime(ev["sentinela_data"])).dt.days / DIAS_POR_MES
+    ev["janela"] = pd.NA
+    for nome, ini, fim in janelas:
+        ev.loc[(meses >= ini) & (meses < fim), "janela"] = nome
+    ev = ev.dropna(subset=["janela"])
+    return ev.groupby(["id_pessoa", "janela", "rotulo"]).size().rename("n").reset_index()
 
 
 class AnaliseSankey:
     def __init__(self, eventos, pacientes, janelas=JANELAS_PADRAO, ignorar=()):
         """Só entram pacientes com sentinela_data. `ignorar`: rótulos a descartar."""
+        self._iniciar(presenca_por_janela(eventos, pacientes, janelas), pacientes, janelas, ignorar)
+
+    @classmethod
+    def da_presenca(cls, presenca, pacientes, janelas=JANELAS_PADRAO, ignorar=()):
+        """Sem reler eventos. `pacientes` define a coorte (ex.: só pulmão)."""
+        obj = cls.__new__(cls)
+        obj._iniciar(presenca, pacientes, janelas, ignorar)
+        return obj
+
+    def _iniciar(self, presenca, pacientes, janelas, ignorar):
         self.janelas = list(janelas)
         self.ordem = [j[0] for j in self.janelas] + [SENTINELA]
-        sent = pacientes.dropna(subset=["sentinela_data"])[
-            ["id_pessoa", "sentinela_data", "sentinela_evento", "tipo_cancer"]]
+        sent = pacientes.dropna(subset=["sentinela_data"])[["id_pessoa", "sentinela_evento"]]
         self.base = set(sent["id_pessoa"].astype("int64"))
         self.sentinela = sent.set_index("id_pessoa")["sentinela_evento"].astype("string")
-
-        ev = eventos[["id_pessoa", "data", "rotulo"]].merge(sent[["id_pessoa", "sentinela_data"]],
-                                                            on="id_pessoa")
-        ev["data"] = pd.to_datetime(ev["data"])                     # coorte vazia vem sem tipo
-        ev["sentinela_data"] = pd.to_datetime(ev["sentinela_data"])
-        meses = (ev["data"] - ev["sentinela_data"]).dt.days / DIAS_POR_MES
-        ev["janela"] = pd.NA
-        for nome, ini, fim in self.janelas:
-            ev.loc[(meses >= ini) & (meses < fim), "janela"] = nome
-        ev = ev.dropna(subset=["janela"])
+        p = presenca[presenca["id_pessoa"].isin(self.base)]
         if ignorar:
-            ev = ev[~ev["rotulo"].isin(ignorar)]
-        self.presenca = (ev.groupby(["id_pessoa", "janela", "rotulo"]).size()
-                         .rename("n").reset_index())
+            p = p[~p["rotulo"].isin(ignorar)]
+        self.presenca = p.reset_index(drop=True)
+        self._por_evento = None          # (janela, rotulo) -> ids
+        self._dom = None                 # evento dominante de todos os pacientes da base
+        self._cache = {}
+
+    def _ids_com(self, janela, rotulo):
+        if self._por_evento is None:
+            self._por_evento = self.presenca.groupby(["janela", "rotulo"])["id_pessoa"].agg(set).to_dict()
+        return self._por_evento.get((janela, rotulo), set())
 
     def pacientes(self, filtros=()):
         """ids que satisfazem TODOS os filtros [(janela, rotulo), ...]."""
@@ -42,32 +69,41 @@ class AnaliseSankey:
             if janela == SENTINELA:
                 ids &= set(self.sentinela[self.sentinela == rotulo].index)
             else:
-                p = self.presenca
-                ids &= set(p.loc[(p["janela"] == janela) & (p["rotulo"] == rotulo), "id_pessoa"])
+                ids &= self._ids_com(janela, rotulo)
         return ids
 
     def ranking(self, filtros=(), top=10):
         """Por janela: rótulos mais frequentes (nº e % de pacientes que tiveram)."""
+        chave = ("ranking", tuple(filtros), top)
+        if chave in self._cache:
+            return self._cache[chave].copy()
         ids = self.pacientes(filtros)
-        p = self.presenca[self.presenca["id_pessoa"].isin(ids)]
-        r = (p.groupby(["janela", "rotulo"])["id_pessoa"].nunique().rename("pacientes")
-             .reset_index())
+        p = self.presenca if not filtros else self.presenca[self.presenca["id_pessoa"].isin(ids)]
+        # presença tem 1 linha por (paciente, janela, rótulo): contar linhas = contar pacientes
+        r = p.groupby(["janela", "rotulo"]).size().rename("pacientes").reset_index()
         r["pct"] = (100 * r["pacientes"] / max(1, len(ids))).round(1)
         r["janela"] = pd.Categorical(r["janela"], categories=self.ordem, ordered=True)
         r = r.sort_values(["janela", "pacientes"], ascending=[True, False])
-        return r.groupby("janela", observed=True).head(top).reset_index(drop=True)
+        r = r.groupby("janela", observed=True).head(top).reset_index(drop=True)
+        self._cache[chave] = r
+        return r.copy()
+
+    def _dominantes_base(self):
+        if self._dom is None:
+            ids = sorted(self.base)
+            dom = (self.presenca.sort_values(["id_pessoa", "janela", "n", "rotulo"],
+                                             ascending=[True, True, False, True], kind="stable")
+                   .drop_duplicates(["id_pessoa", "janela"])
+                   .pivot(index="id_pessoa", columns="janela", values="rotulo"))
+            dom = dom.reindex(index=ids, columns=[j[0] for j in self.janelas]).fillna(SEM_EVENTO)
+            dom[SENTINELA] = self.sentinela.reindex(ids).fillna(SEM_EVENTO).to_numpy()
+            self._dom = dom
+        return self._dom
 
     def dominantes(self, filtros=()):
         """Matriz paciente x janela com o evento dominante (ou 'sem evento')."""
-        ids = sorted(self.pacientes(filtros))
-        p = self.presenca[self.presenca["id_pessoa"].isin(ids)]
-        dom = (p.sort_values(["id_pessoa", "janela", "n", "rotulo"],
-                             ascending=[True, True, False, True], kind="stable")
-               .drop_duplicates(["id_pessoa", "janela"])
-               .pivot(index="id_pessoa", columns="janela", values="rotulo"))
-        dom = dom.reindex(index=ids, columns=[j[0] for j in self.janelas]).fillna(SEM_EVENTO)
-        dom[SENTINELA] = self.sentinela.reindex(ids).fillna(SEM_EVENTO).to_numpy()
-        return dom
+        dom = self._dominantes_base()
+        return dom.loc[sorted(self.pacientes(filtros))].copy() if filtros else dom.copy()
 
     def fluxos(self, filtros=(), top_k=8):
         """Nó = (janela, rótulo); fora do top_k da janela vira 'outros'."""
@@ -105,6 +141,12 @@ class AnaliseSankey:
         return rgb.replace("rgb(", "rgba(").replace(")", f", {alfa})")
 
     def figura(self, filtros=(), top_k=8, titulo=None, altura=650):
+        chave = ("figura", tuple(filtros), top_k, titulo, altura)
+        if chave not in self._cache:
+            self._cache[chave] = self._figura(filtros, top_k, titulo, altura)
+        return self._cache[chave]
+
+    def _figura(self, filtros, top_k, titulo, altura):
         import plotly.graph_objects as go
         nos, links = self.fluxos(filtros, top_k)
         n = len(self.pacientes(filtros))

@@ -66,3 +66,32 @@ def test_meses_ate_sentinela_em_meses_inteiros():
     assert t.relativa()["meses_ate_sentinela"].tolist() == [0, 0, 1, -1, -2, -4]
     sem = Trajetoria(2, pd.Series(dtype=object), pd.DataFrame({"data": pd.to_datetime(datas)}))
     assert sem.relativa()["meses_ate_sentinela"].isna().all()
+
+
+def test_sankey_da_presenca_igual_aos_eventos(repo):
+    """O app usa a presença pré-calculada; tem de dar o mesmo que a partir dos eventos."""
+    ids = repo.coorte("cancer")
+    pac = repo.pacientes()
+    pres = repo.presenca_sankey()
+    for ignorar in ((), ("tomografia",)):
+        a = AnaliseSankey(repo.eventos_de(ids), pac, ignorar=ignorar)
+        b = AnaliseSankey.da_presenca(pres, pac[pac["id_pessoa"].isin(ids)], ignorar=ignorar)
+        for filtros in ([], [("-3 a 0m", "tomografia")], [("sentinela", "biopsia")]):
+            assert a.pacientes(filtros) == b.pacientes(filtros)
+            pd.testing.assert_frame_equal(a.dominantes(filtros), b.dominantes(filtros))
+            pd.testing.assert_frame_equal(a.ranking(filtros), b.ranking(filtros), check_dtype=False)
+    so_pulmao = pac[pac["id_pessoa"].isin(repo.coorte("cancer", "pulmao"))]
+    assert AnaliseSankey.da_presenca(pres, so_pulmao).base == {1, 2}
+
+
+def test_presenca_salva_e_renovada(repo):
+    import os
+    import time
+    pres = repo.presenca_sankey()
+    arqs = list((repo.pasta / "_cache").glob("sankey_presenca_*.parquet"))
+    assert len(arqs) == 1 and set(pres["id_pessoa"]) == {1, 2}
+    antes = arqs[0].stat().st_mtime
+    t = time.time() + 10
+    os.utime(repo.layout.manifesto, (t, t))                 # processamento refeito
+    repo.presenca_sankey()
+    assert arqs[0].stat().st_mtime > antes                  # recalculada

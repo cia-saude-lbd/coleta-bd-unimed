@@ -9,7 +9,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from .config.armazenamento import COLUNAS_RESUMO, LayoutSaida
+from .config.armazenamento import COLUNAS_RESUMO, LINHAS_POR_BLOCO, LayoutSaida
 from .config.config import Config
 from .construcao.eventos import (COLUNAS_FONTE, ConstrutorEventos, deduplicar_entre_competencias,
                                  resumo_por_paciente)
@@ -70,7 +70,7 @@ class EtapaConsolidacao:
                 continue
             ev = pd.concat([pd.read_parquet(a) for a in arqs], ignore_index=True)
             ev = deduplicar_entre_competencias(ev, rel)
-            ev.to_parquet(destino, index=False)
+            ev.to_parquet(destino, index=False, row_group_size=LINHAS_POR_BLOCO)
             resumos.append(resumo_por_paciente(ev))
         log(f"consolidado em {self.cfg.n_buckets} buckets")
         resumo = pd.concat(resumos, ignore_index=True) if resumos else pd.DataFrame(columns=COLUNAS_RESUMO)

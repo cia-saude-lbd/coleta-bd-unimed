@@ -109,6 +109,7 @@ a.ranking([("-3 a 0m", "tomografia")])
 | `pacientes.parquet` | 1 linha por paciente: resumo dos eventos, sexo/nascimento, cidade, DRG (`cancer_<tipo>`, internações, dias), comorbidades, `sentinela_data`, `sentinela_evento`, `tipo_cancer`, `grupo`, `idade_no_sentinela` |
 | `qualidade.json` | tudo o que foi descartado/colapsado e colunas removidas |
 | `manifesto.json` | regras usadas (assinatura), competências, totais, grupos |
+| `_cache/` | pré-cálculos do app (base do Sankey), criados na 1ª abertura após cada processamento; pode apagar |
 
 Rodando sobre a **amostra**, a saída vai para `data/processamento/amostra/` e nunca
 sobrescreve o processamento real.
