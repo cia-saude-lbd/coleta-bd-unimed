@@ -48,7 +48,9 @@ def cmd_qualidade(a):
 def cmd_app(a):
     env = dict(os.environ)
     env["TRAJETORIAS_PASTA"] = str(_repo(a).pasta)
-    sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(APP)], env=env))
+    # só localhost: dados de pacientes não ficam expostos na rede (no servidor, use túnel SSH)
+    sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(APP),
+                              "--server.address", "localhost"], env=env))
 
 
 def main(argv=None):
