@@ -74,10 +74,11 @@ src/processamento/
 │   │   └── pacientes.py       dimensões (pessoa, endereco, drg, comorbidades), sentinela, montagem
 │   ├── consulta/              LÊ o que o pipeline gravou
 │   │   ├── repositorio.py     Trajetoria (1 paciente) + RepositorioTrajetorias
-│   │   └── sankey.py          AnaliseSankey: janelas antes do sentinela, filtros, figura
+│   │   ├── sankey.py          AnaliseSankey: janelas antes do sentinela, filtros, figura
+│   │   └── limpeza.py         ResumoLimpeza: funil de descartes, dimensões, grupos
 │   └── interface/
 │       ├── cli.py             main.py: processar, qualidade, app
-│       └── app.py             Streamlit (Sankey + dashboard do paciente)
+│       └── app.py             Streamlit: Sankey, Paciente, Limpeza dos dados
 └── tests/
     ├── conftest.py            base sintética com um caso de cada
     ├── test_construcao.py     peças isoladas + pipeline completo

@@ -111,3 +111,11 @@ def test_app_recarrega_codigo_editado(repo, monkeypatch):
     at.run()
     assert not at.exception, at.exception
     assert sys.modules["trajetorias.consulta.repositorio"] is not antigo
+
+
+def test_app_limpeza_dos_dados(repo, monkeypatch):
+    at = _abrir(repo, monkeypatch)
+    assert "Limpeza dos dados" in [aba.label for aba in at.tabs]
+    assert _metrica(at, "Eventos finais") == f"{repo.manifesto['n_eventos']:,}"
+    assert any("Item não clínico" in d.value.get("etapa", pd.Series(dtype=str)).tolist()
+               for d in at.dataframe if "etapa" in d.value.columns)

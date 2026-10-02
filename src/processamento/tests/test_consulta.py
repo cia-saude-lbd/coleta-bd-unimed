@@ -39,3 +39,19 @@ def test_serie_por_periodo(repo):
     assert t.serie("semana")["total"].sum() == 4 and t.serie("dia")["total"].sum() == 4
     assert t.granularidade_auto() == "semana"                             # ~7 meses de histórico
     t.figura_linhas("semana", inicio="2019-09-01")
+
+
+def test_resumo_limpeza(repo):
+    from trajetorias.consulta.limpeza import ResumoLimpeza
+    lz = ResumoLimpeza(repo.qualidade(), repo.manifesto)
+    f = lz.funil().set_index("etapa")
+    assert f.loc["Linhas lidas", "restantes"] == repo.qualidade()["contagens"]["linhas_lidas"]
+    assert f["restantes"].iloc[-1] == repo.manifesto["n_eventos"] == len(repo.eventos_de())
+    assert f.loc["Linhas idênticas", "removidas"] == 1 and f.loc["Refaturamento", "removidas"] == 1
+    assert f.loc["Item não clínico", "removidas"] == 1                       # seringa
+    d = lz.dimensoes()
+    assert d.loc["linhas colapsadas em 1 por paciente", "pessoa"] == 1
+    assert d.loc["pacientes TITULAR e DEPENDENTE ao mesmo tempo", "pessoa"] == 1
+    assert lz.grupos()["pacientes"].sum() == repo.manifesto["n_pacientes"]
+    assert lz.outros().empty                                                 # todo contador tem lugar
+    lz.figura_funil()

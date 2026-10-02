@@ -1,6 +1,7 @@
 """Explorador de trajetórias (Streamlit). Abra com `python main.py app`.
 Aba Sankey: clique numa linha de "Maior evento por período" para filtrar.
-Aba Paciente: escolha um paciente; gráfico de eventos e tabela paginada."""
+Aba Paciente: escolha um paciente; gráfico de eventos e tabela paginada.
+Aba Limpeza dos dados: o que foi descartado, colapsado ou removido no processamento."""
 import argparse
 import os
 import sys
@@ -26,6 +27,7 @@ if getattr(sys.modules.get("trajetorias"), "_versao", VERSAO_CODIGO) != VERSAO_C
 import trajetorias  # noqa: E402
 trajetorias._versao = VERSAO_CODIGO
 from trajetorias.config.config import Config  # noqa: E402
+from trajetorias.consulta.limpeza import ResumoLimpeza  # noqa: E402
 from trajetorias.consulta.repositorio import RepositorioTrajetorias  # noqa: E402
 from trajetorias.consulta.sankey import JANELAS_PADRAO, AnaliseSankey  # noqa: E402
 
@@ -72,7 +74,7 @@ man = repo.manifesto
 st.sidebar.caption(f"Processado em {man['gerado_em']} · regras {man['config']['assinatura']}")
 st.sidebar.write({k: v for k, v in man["grupos"].items()})
 
-aba_sankey, aba_paciente = st.tabs(["Sankey", "Paciente"])
+aba_sankey, aba_paciente, aba_limpeza = st.tabs(["Sankey", "Paciente", "Limpeza dos dados"])
 
 with aba_sankey:
     c1, c2, c3 = st.columns([1, 1, 2])
@@ -224,3 +226,47 @@ with aba_paciente:
                     else:
                         st.caption(f"{len(det):,} linha(s) · {det.shape[1]} colunas na view")
                         st.dataframe(_sem_vazias(det, esconder), hide_index=True, width="stretch")
+
+with aba_limpeza:
+    lz = ResumoLimpeza(repo.qualidade(), man)
+    funil = lz.funil()
+    lidas = int(funil["restantes"].iloc[0])
+    comp = man.get("competencias", [])
+    k = st.columns(4)
+    k[0].metric("Linhas lidas (requisitante)", f"{lidas:,}")
+    k[1].metric("Eventos finais", f"{lz.eventos_finais:,}",
+                help="linhas que viraram evento depois de todos os cortes abaixo")
+    k[2].metric("Aproveitamento", f"{100 * lz.eventos_finais / max(1, lidas):.1f}%")
+    k[3].metric("Pacientes", f"{man.get('n_pacientes', 0):,}")
+    st.caption(f"Processado em {man['gerado_em']} · {len(comp)} competências "
+               f"({comp[0] if comp else '-'} a {comp[-1] if comp else '-'}) · período "
+               f"{man['config']['data_inicio']} a {man['config']['data_fim']} · regras {man['config']['assinatura']}")
+
+    st.subheader("Do requisitante aos eventos")
+    st.plotly_chart(lz.figura_funil(), width="stretch")
+    st.dataframe(funil, hide_index=True, width="stretch",
+                 column_config={"removidas": st.column_config.NumberColumn(format="localized"),
+                                "restantes": st.column_config.NumberColumn(format="localized"),
+                                "% removidas": st.column_config.NumberColumn(format="%.1f%%")})
+
+    st.subheader("Dimensões do paciente")
+    st.caption("pessoa, endereço, DRG e comorbidades: o que foi descartado ou colapsado ao montar "
+               "1 linha por paciente")
+    st.dataframe(lz.dimensoes(), width="stretch")
+
+    st.subheader("Grupos de pacientes")
+    st.dataframe(lz.grupos(), hide_index=True, width="stretch")
+
+    if lz.colunas_removidas:
+        st.subheader("Colunas removidas (sem informação)")
+        st.dataframe(pd.DataFrame([(o, c, m) for o, cols in lz.colunas_removidas.items()
+                                   for c, m in cols.items()], columns=["view", "coluna", "motivo"]),
+                     hide_index=True, width="stretch")
+    if lz.notas:
+        st.subheader("Notas")
+        st.dataframe(pd.DataFrame(list(lz.notas.items()), columns=["nota", "valor"]).astype(str),
+                     hide_index=True, width="stretch")
+    outros = lz.outros()
+    if len(outros):
+        with st.expander("Outros contadores"):
+            st.dataframe(outros, width="stretch")
