@@ -38,7 +38,6 @@ class ResumoLimpeza:
     def __init__(self, qualidade, manifesto):
         self.c = qualidade.get("contagens", {})
         self.colunas_removidas = qualidade.get("colunas_removidas", {})
-        self.notas = qualidade.get("notas", {})
         self.man = manifesto
         self._usados = {"linhas_lidas", "eventos_gerados"}
 

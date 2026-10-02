@@ -262,10 +262,6 @@ with aba_limpeza:
         st.dataframe(pd.DataFrame([(o, c, m) for o, cols in lz.colunas_removidas.items()
                                    for c, m in cols.items()], columns=["view", "coluna", "motivo"]),
                      hide_index=True, width="stretch")
-    if lz.notas:
-        st.subheader("Notas")
-        st.dataframe(pd.DataFrame(list(lz.notas.items()), columns=["nota", "valor"]).astype(str),
-                     hide_index=True, width="stretch")
     outros = lz.outros()
     if len(outros):
         with st.expander("Outros contadores"):

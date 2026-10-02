@@ -3,6 +3,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from ..config.armazenamento import COLUNAS_EVENTO, LayoutSaida
@@ -24,10 +25,12 @@ class Trajetoria:
         return None if pd.isna(v) else pd.Timestamp(v)
 
     def relativa(self):
-        """Eventos com `meses_ate_sentinela` (negativo = antes do diagnóstico)."""
+        """Eventos com `meses_ate_sentinela`: mês inteiro relativo ao sentinela. 0 = do dia do
+        sentinela até 30 dias depois; 1 = 30 a 60 dias depois; -1 = nos 30 dias antes."""
         ev = self.eventos.copy()
         s = self.sentinela
-        ev["meses_ate_sentinela"] = ((ev["data"] - s).dt.days / DIAS_POR_MES).round(1) if s else pd.NA
+        ev["meses_ate_sentinela"] = (np.floor((ev["data"] - s).dt.days / DIAS_POR_MES).astype("Int64")
+                                     if s else pd.NA)
         return ev
 
     def resumo(self):

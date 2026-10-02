@@ -188,7 +188,6 @@ class DimensaoComorbidades(Dimensao):
             self.rel.somar(f"{self.view}_ausente", 1)
             return None
         desc = self._descritor()
-        self.rel.notas["comorbidades_descritor"] = desc or "nenhum"
         df = self.ler(["id_pessoa"] + ([desc] if desc else []))
         if df is None or df.empty:
             self.rel.somar(f"{self.view}_vazia", 1)
