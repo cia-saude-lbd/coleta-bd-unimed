@@ -186,7 +186,7 @@ def test_app_sankey_filtro_por_periodo(repo, monkeypatch):
     assert rotulos[1:6] == ["Evento sentinela", "0 a 3 meses antes", "3 a 6 meses antes",
                            "6 a 12 meses antes", "12 a 24 meses antes"]
     caixa = next(m for m in at.multiselect if m.label == "0 a 3 meses antes")
-    assert caixa.options == ["tomografia · 1 (50%)"]                      # paciente 1 de 2
+    assert caixa.options == ["tomografia"]
     caixa.set_value(["tomografia"]).run()
     assert not at.exception, at.exception
     assert any("**1 pacientes** no filtro" in m.value for m in at.markdown)
@@ -201,3 +201,24 @@ def test_app_sankey_filtro_por_periodo(repo, monkeypatch):
 
     rk = next(d.value for d in at.dataframe if "janela" in d.value.columns)
     assert rk["janela"].iloc[0] == "0 a 3 meses antes"                    # mais próximo primeiro
+
+
+def test_app_sankey_varios_filtros_em_periodos_diferentes(repo, monkeypatch):
+    """Regressão: o navegador guarda a seleção pelo texto da opção. Se o texto mudar depois de
+    filtrar (ex.: contagem no rótulo), a 2ª seleção derruba a 1ª. O texto tem de ser fixo."""
+    at = _abrir(repo, monkeypatch)
+
+    def caixas():
+        return {m.label: m for m in at.multiselect[1:6]}
+
+    antes = {k: list(m.options) for k, m in caixas().items()}
+    caixas()["0 a 3 meses antes"].set_value(["tomografia"]).run()
+    assert {k: list(m.options) for k, m in caixas().items()} == antes        # textos não mudaram
+    caixas()["3 a 6 meses antes"].set_value(antes["3 a 6 meses antes"][:1]).run()
+    assert not at.exception, at.exception
+    assert {k: list(m.options) for k, m in caixas().items()} == antes
+    assert caixas()["0 a 3 meses antes"].value == ["tomografia"]           # 1º filtro continua
+    assert caixas()["3 a 6 meses antes"].value == antes["3 a 6 meses antes"][:1]
+    assert any("pacientes** no filtro" in m.value and "0 a 3 meses antes: tomografia" in m.value
+               and "3 a 6 meses antes" in m.value for m in at.markdown)
+

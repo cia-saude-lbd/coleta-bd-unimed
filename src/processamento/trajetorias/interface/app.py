@@ -150,30 +150,21 @@ def sankey():
               **{j: f"{prefixo}::{j}" for j in analise.janelas_proximas}}
     filtros = [(j, r) for j, k in caixas.items() for r in st.session_state.get(k, [])]
     n = len(analise.pacientes(filtros))
-    atual = analise.ranking(filtros, top=None)
-    cont = {(str(j), r): (int(q), pct) for j, r, q, pct in
-            zip(atual["janela"], atual["rotulo"], atual["pacientes"], atual["pct"])}
-    sent = analise.sentinelas(filtros)
     base = analise.ranking([], top=None)
 
     st.markdown("**Mostrar só pacientes que tiveram...** — cada caixa é um período antes do sentinela. "
                 "Com mais de um evento escolhido, o paciente precisa ter tido **todos**. "
-                "O número ao lado de cada evento é quantos pacientes do filtro atual o tiveram.")
+                "Os eventos estão do mais para o menos frequente; quantos pacientes do filtro atual "
+                "tiveram cada um está na tabela abaixo do gráfico.")
     cols = st.columns(len(caixas))
     for col, (janela, chave) in zip(cols, caixas.items()):
         if janela == SENTINELA:
-            opcoes = analise.sentinelas().index.tolist()
-            titulo = "Evento sentinela"
-            def rotular(r, s=sent):
-                q = int(s.get(r, 0))
-                return f"{r} · {q:,} ({100 * q / max(1, n):.0f}%)"
+            opcoes, titulo = analise.sentinelas().index.tolist(), "Evento sentinela"
         else:
-            opcoes = base.loc[base["janela"].astype(str) == janela, "rotulo"].tolist()
-            titulo = PERIODOS[janela]
-            def rotular(r, j=janela):
-                q, pct = cont.get((j, r), (0, 0.0))
-                return f"{r} · {q:,} ({pct:.0f}%)"
-        col.multiselect(titulo, opcoes, key=chave, format_func=rotular, placeholder="todos")
+            opcoes, titulo = base.loc[base["janela"].astype(str) == janela, "rotulo"].tolist(), PERIODOS[janela]
+        # O navegador guarda a seleção pelo TEXTO da opção: ele não pode mudar entre um filtro e
+        # outro (ex.: contagens no texto), senão a seleção anterior se perde. Opções fixas = base.
+        col.multiselect(titulo, opcoes, key=chave, placeholder="todos")
 
     cab = st.columns([4, 1])
     cab[0].markdown(f"**{n:,} pacientes** no filtro — "
