@@ -95,3 +95,10 @@ def test_presenca_salva_e_renovada(repo):
     os.utime(repo.layout.manifesto, (t, t))                 # processamento refeito
     repo.presenca_sankey()
     assert arqs[0].stat().st_mtime > antes                  # recalculada
+
+
+def test_sankey_demais_eventos(repo):
+    """Fora do top_k vira "demais eventos" (não "outros", que confunde com os rótulos "outros: ...")."""
+    a = AnaliseSankey(repo.eventos_de(repo.coorte("cancer")), repo.pacientes())
+    nos, _ = a.fluxos(top_k=1)
+    assert "demais eventos" in set(nos["rotulo"]) and "outros" not in set(nos["rotulo"])

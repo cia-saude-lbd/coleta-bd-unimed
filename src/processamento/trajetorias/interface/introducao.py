@@ -199,6 +199,19 @@ sentinela, cada evento aconteceu:
 Os períodos do Sankey usam a mesma conta: "0 a 3 meses antes" (-3 a 0m) = os meses -3, -2 e -1.
 """)
 
+    st.markdown("""
+**No Sankey**, cada coluna é um período antes do sentinela e o paciente aparece pelo evento que mais
+teve naquele período. Duas caixas cinzas não são eventos:
+
+| Caixa | Significado |
+|---|---|
+| **sem evento** | o paciente não teve nenhum atendimento no período (ou só eventos escondidos) |
+| **demais eventos** | teve atendimento, mas o evento principal não está entre os mais comuns do período (controle "Eventos por janela") |
+
+Não confundir **demais eventos** com os rótulos **"outros: ..."** (ex.: "outros: servico
+complementar"): esses são itens que nenhuma regra conseguiu classificar.
+""")
+
     st.subheader("4. Cuidados ao interpretar")
     st.markdown("""
 - **O tipo de câncer é aproximado.** O DRG agrupa por sistema do corpo, não por órgão:

@@ -12,7 +12,9 @@ from .repositorio import DIAS_POR_MES
 JANELAS_PADRAO = (("-24 a -12m", -24, -12), ("-12 a -6m", -12, -6),
                   ("-6 a -3m", -6, -3), ("-3 a 0m", -3, 0))
 SEM_EVENTO = "sem evento"
-OUTROS = "outros"
+# Agrupa os eventos fora do top_k da janela. Não confundir com rótulos "outros: <tipo>"
+# (itens que nenhuma regra classificou).
+OUTROS = "demais eventos"
 SENTINELA = "sentinela"
 COLUNAS_PRESENCA = ["id_pessoa", "janela", "rotulo", "n"]
 
@@ -119,7 +121,7 @@ class AnaliseSankey:
         return dom.loc[sorted(self.pacientes(filtros))].copy() if filtros else dom.copy()
 
     def fluxos(self, filtros=(), top_k=8):
-        """Nó = (janela, rótulo); fora do top_k da janela vira 'outros'."""
+        """Nó = (janela, rótulo); fora do top_k da janela vira 'demais eventos'."""
         dom = self.dominantes(filtros)
         if dom.empty:
             return pd.DataFrame(columns=["janela", "rotulo"]), pd.DataFrame(
@@ -172,7 +174,7 @@ class AnaliseSankey:
                .combine(links.groupby("destino")["pacientes"].sum(), max, fill_value=0))
         nos = nos.assign(pacientes=tam.reindex(nos.index).fillna(0).astype(int))
 
-        # na coluna: maiores em cima, 'outros'/'sem evento' embaixo
+        # na coluna: maiores em cima, 'demais eventos'/'sem evento' embaixo
         cols = list(dict.fromkeys(nos["janela"]))
         xpos = {c: 0.001 + 0.998 * i / max(1, len(cols) - 1) for i, c in enumerate(cols)}
         nos["x"] = nos["janela"].map(xpos)

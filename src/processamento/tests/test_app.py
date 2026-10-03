@@ -237,3 +237,8 @@ def test_app_esconder_eventos_do_sankey(repo, monkeypatch):
     periodo = next(m for m in at.multiselect if m.label == "0 a 3 meses antes")
     assert "tomografia" not in periodo.options                         # sumiu dos filtros também
 
+
+
+def test_app_explica_caixas_cinzas_do_sankey(repo, monkeypatch):
+    at = _abrir(repo, monkeypatch)
+    assert any("**sem evento**" in c.value and "**demais eventos**" in c.value for c in at.caption)

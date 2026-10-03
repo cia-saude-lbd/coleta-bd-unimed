@@ -183,6 +183,12 @@ def sankey():
                        or "base completa"))
     cab[1].button("Limpar filtros", disabled=not filtros, on_click=limpar, args=(chave_sent, list(caixas.values())))
 
+    st.caption(
+        "Cada coluna é um período antes do sentinela; o paciente aparece pelo evento que ele mais teve "
+        "naquele período. **sem evento**: nenhum atendimento no período (ou só eventos escondidos). "
+        f"**demais eventos**: teve atendimento, mas o evento principal não está entre os {top_k} mais "
+        "comuns do período (aumente \"Eventos por janela\" para ver mais). Não confundir com os eventos "
+        "\"outros: ...\" (ex.: outros: servico complementar), que são itens que nenhuma regra classificou.")
     st.plotly_chart(analise.figura(filtros, top_k), width="stretch")
 
     st.subheader("Eventos mais frequentes por período")
