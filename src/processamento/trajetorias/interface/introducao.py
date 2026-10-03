@@ -196,7 +196,7 @@ sentinela, cada evento aconteceu:
 | **0** | do dia do sentinela até 30 dias depois |
 | 2 | 2º mês depois (ex.: quimioterapia após o diagnóstico) |
 
-As janelas do Sankey usam a mesma conta: "-3 a 0m" = os meses -3, -2 e -1.
+Os períodos do Sankey usam a mesma conta: "0 a 3 meses antes" (-3 a 0m) = os meses -3, -2 e -1.
 """)
 
     st.subheader("4. Cuidados ao interpretar")
@@ -215,7 +215,7 @@ As janelas do Sankey usam a mesma conta: "-3 a 0m" = os meses -3, -2 e -1.
     st.markdown("""
 | Aba | Para quê |
 |---|---|
-| **Sankey** | Caminho dos pacientes do grupo `cancer` nos meses antes do sentinela; clique numa linha do ranking para filtrar |
+| **Sankey** | Caminho dos pacientes do grupo `cancer` nos meses antes do sentinela. Filtre por período (0–3, 3–6, 6–12 e 12–24 meses antes) e pelo evento sentinela; cada caixa se limpa sozinha, ou todas com "Limpar filtros" |
 | **Paciente** | Escolha um paciente: gráfico da trajetória, eventos e ficha (cadastro, endereços, DRG, comorbidades) |
 | **Limpeza dos dados** | O que foi descartado ou ajustado entre a view requisitante e os eventos finais |
 

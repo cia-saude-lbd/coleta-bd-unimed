@@ -177,3 +177,27 @@ def test_introducao_mostra_as_regras_do_processamento(repo, monkeypatch):
     for tipo in cfg["canceres_drg"]:
         assert f"| **{tipo}** |" in texto
     assert "`NEOPLASIA` e `RESPIRAT`" in texto and "pulmao|colorretal" in texto
+
+
+def test_app_sankey_filtro_por_periodo(repo, monkeypatch):
+    """Uma caixa por período (o mais próximo primeiro); limpar uma ou todas."""
+    at = _abrir(repo, monkeypatch)
+    rotulos = [m.label for m in at.multiselect]
+    assert rotulos[1:6] == ["Evento sentinela", "0 a 3 meses antes", "3 a 6 meses antes",
+                           "6 a 12 meses antes", "12 a 24 meses antes"]
+    caixa = next(m for m in at.multiselect if m.label == "0 a 3 meses antes")
+    assert caixa.options == ["tomografia · 1 (50%)"]                      # paciente 1 de 2
+    caixa.set_value(["tomografia"]).run()
+    assert not at.exception, at.exception
+    assert any("**1 pacientes** no filtro" in m.value for m in at.markdown)
+
+    sent = next(m for m in at.multiselect if m.label == "Evento sentinela")
+    sent.set_value(["quimioterapia"]).run()                             # paciente 2: ninguém tem os 2
+    assert any("**0 pacientes** no filtro" in m.value for m in at.markdown)
+
+    next(b for b in at.button if b.label == "Limpar filtros").click().run()
+    assert any("**2 pacientes** no filtro" in m.value for m in at.markdown)
+    assert all(m.value == [] for m in at.multiselect[1:6])
+
+    rk = next(d.value for d in at.dataframe if "janela" in d.value.columns)
+    assert rk["janela"].iloc[0] == "0 a 3 meses antes"                    # mais próximo primeiro

@@ -72,8 +72,14 @@ class AnaliseSankey:
                 ids &= self._ids_com(janela, rotulo)
         return ids
 
+    @property
+    def janelas_proximas(self):
+        """Nomes das janelas da mais próxima do sentinela para a mais distante."""
+        return [j[0] for j in sorted(self.janelas, key=lambda j: -j[2])]
+
     def ranking(self, filtros=(), top=10):
-        """Por janela: rótulos mais frequentes (nº e % de pacientes que tiveram)."""
+        """Por janela (mais próxima do sentinela primeiro): rótulos mais frequentes, com nº e %
+        de pacientes que tiveram. top=None: todos os rótulos."""
         chave = ("ranking", tuple(filtros), top)
         if chave in self._cache:
             return self._cache[chave].copy()
@@ -82,11 +88,18 @@ class AnaliseSankey:
         # presença tem 1 linha por (paciente, janela, rótulo): contar linhas = contar pacientes
         r = p.groupby(["janela", "rotulo"]).size().rename("pacientes").reset_index()
         r["pct"] = (100 * r["pacientes"] / max(1, len(ids))).round(1)
-        r["janela"] = pd.Categorical(r["janela"], categories=self.ordem, ordered=True)
-        r = r.sort_values(["janela", "pacientes"], ascending=[True, False])
-        r = r.groupby("janela", observed=True).head(top).reset_index(drop=True)
+        r["janela"] = pd.Categorical(r["janela"], categories=self.janelas_proximas, ordered=True)
+        r = r.sort_values(["janela", "pacientes", "rotulo"], ascending=[True, False, True])
+        if top is not None:
+            r = r.groupby("janela", observed=True).head(top)
+        r = r.reset_index(drop=True)
         self._cache[chave] = r
         return r.copy()
+
+    def sentinelas(self, filtros=()):
+        """Nº de pacientes por evento sentinela, entre os que satisfazem os filtros."""
+        ids = self.pacientes(filtros)
+        return self.sentinela[self.sentinela.index.isin(ids)].value_counts()
 
     def _dominantes_base(self):
         if self._dom is None:

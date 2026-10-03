@@ -1,6 +1,6 @@
 """Explorador de trajetórias (Streamlit). Abra com `python main.py app`.
 Aba Introdução: como ler o app, como identificamos câncer, os 4 grupos, cuidados.
-Aba Sankey: clique numa linha de "Maior evento por período" para filtrar.
+Aba Sankey: uma caixa de filtro por período antes do sentinela (o mais próximo primeiro).
 Aba Paciente: escolha um paciente; gráfico de eventos e tabela paginada.
 Aba Limpeza dos dados: o que foi descartado, colapsado ou removido no processamento.
 
@@ -35,7 +35,7 @@ from trajetorias.consulta.limpeza import ResumoLimpeza  # noqa: E402
 from trajetorias.interface.dicionario import colunas, descricao  # noqa: E402
 from trajetorias.interface.introducao import AJUDA_GRUPO, introducao, nota_grupos  # noqa: E402
 from trajetorias.consulta.repositorio import RepositorioTrajetorias  # noqa: E402
-from trajetorias.consulta.sankey import JANELAS_PADRAO, AnaliseSankey  # noqa: E402
+from trajetorias.consulta.sankey import JANELAS_PADRAO, SENTINELA, AnaliseSankey  # noqa: E402
 
 st.set_page_config(page_title="Trajetórias", layout="wide")
 LIMITE_LISTA = 1000          # a lista de seleção mostra só os N pacientes mais ativos
@@ -121,6 +121,14 @@ aba_intro, aba_sankey, aba_paciente, aba_limpeza = st.tabs(
 with aba_intro:
     introducao(man)
 
+PERIODOS = {nome: f"{-fim} a {-ini} meses antes" for nome, ini, fim in JANELAS_PADRAO}
+
+
+def limpar(chaves):
+    for k in chaves:
+        st.session_state[k] = []
+
+
 @st.fragment
 def sankey():
     c1, c2, c3 = st.columns([1, 1, 2])
@@ -131,35 +139,59 @@ def sankey():
     ignorar = tuple(c3.multiselect("Ignorar rótulos", rotulos_todos, default=[]))
 
     analise = carregar_analise(PASTA, tipo, ignorar, VERSAO)
-    chave = f"filtros::{tipo}::{ignorar}"
-    filtros = st.session_state.setdefault(chave, [])
-
     if not analise.base:
         st.warning("Nenhum paciente com sentinela nesta coorte "
                    "(precisa de DRG de câncer + evento oncológico). Veja a aba Paciente.")
-    else:
+        return
 
-        cab = st.columns([4, 1])
-        cab[0].markdown("**Filtros:** " + (" → ".join(f"`{j}: {r}`" for j, r in filtros) or "base completa")
-                        + f" — **{len(analise.pacientes(filtros)):,} pacientes**")
-        if cab[1].button("Limpar filtros", disabled=not filtros):
-            st.session_state[chave] = []
-            st.rerun(scope="fragment")
+    # Uma caixa por janela (a mais próxima do sentinela primeiro) + uma para o evento sentinela.
+    prefixo = f"filtro::{tipo}::{ignorar}"
+    caixas = {SENTINELA: f"{prefixo}::{SENTINELA}",
+              **{j: f"{prefixo}::{j}" for j in analise.janelas_proximas}}
+    filtros = [(j, r) for j, k in caixas.items() for r in st.session_state.get(k, [])]
+    n = len(analise.pacientes(filtros))
+    atual = analise.ranking(filtros, top=None)
+    cont = {(str(j), r): (int(q), pct) for j, r, q, pct in
+            zip(atual["janela"], atual["rotulo"], atual["pacientes"], atual["pct"])}
+    sent = analise.sentinelas(filtros)
+    base = analise.ranking([], top=None)
 
-        st.plotly_chart(analise.figura(filtros, top_k), width="stretch")
+    st.markdown("**Mostrar só pacientes que tiveram...** — cada caixa é um período antes do sentinela. "
+                "Com mais de um evento escolhido, o paciente precisa ter tido **todos**. "
+                "O número ao lado de cada evento é quantos pacientes do filtro atual o tiveram.")
+    cols = st.columns(len(caixas))
+    for col, (janela, chave) in zip(cols, caixas.items()):
+        if janela == SENTINELA:
+            opcoes = analise.sentinelas().index.tolist()
+            titulo = "Evento sentinela"
+            def rotular(r, s=sent):
+                q = int(s.get(r, 0))
+                return f"{r} · {q:,} ({100 * q / max(1, n):.0f}%)"
+        else:
+            opcoes = base.loc[base["janela"].astype(str) == janela, "rotulo"].tolist()
+            titulo = PERIODOS[janela]
+            def rotular(r, j=janela):
+                q, pct = cont.get((j, r), (0, 0.0))
+                return f"{r} · {q:,} ({pct:.0f}%)"
+        col.multiselect(titulo, opcoes, key=chave, format_func=rotular, placeholder="todos")
 
-        st.subheader("Maior evento por período — clique numa linha para filtrar")
-        rk = analise.ranking(filtros, top=top_k)
-        sel = st.dataframe(rk, hide_index=True, width="stretch", column_config=colunas(
-                               rk, pacientes="Nº de pacientes do filtro que tiveram o evento na janela",
-                               pct="% dos pacientes do filtro atual"),
-                           on_select="rerun", selection_mode="single-row", key=f"rk::{chave}::{len(filtros)}")
-        if sel.selection.rows:
-            linha = rk.iloc[sel.selection.rows[0]]
-            novo = (str(linha["janela"]), str(linha["rotulo"]))
-            if novo not in filtros:
-                st.session_state[chave] = filtros + [novo]
-                st.rerun(scope="fragment")
+    cab = st.columns([4, 1])
+    cab[0].markdown(f"**{n:,} pacientes** no filtro — "
+                    + (" · ".join(f"`{PERIODOS.get(j, 'sentinela')}: {r}`" for j, r in filtros)
+                       or "base completa"))
+    cab[1].button("Limpar filtros", disabled=not filtros, on_click=limpar, args=(list(caixas.values()),))
+
+    st.plotly_chart(analise.figura(filtros, top_k), width="stretch")
+
+    st.subheader("Eventos mais frequentes por período")
+    st.caption("Entre os pacientes do filtro atual, do período mais próximo do sentinela ao mais distante.")
+    rk = analise.ranking(filtros, top=top_k)
+    rk["janela"] = rk["janela"].astype(str).map(PERIODOS)
+    st.dataframe(rk, hide_index=True, width="stretch", column_config=colunas(
+        rk, formatos={"pacientes": "localized", "pct": "%.1f%%"},
+        janela="Período antes do sentinela",
+        pacientes="Nº de pacientes do filtro que tiveram o evento no período",
+        pct="% dos pacientes do filtro atual"))
 
 
 with aba_sankey:
