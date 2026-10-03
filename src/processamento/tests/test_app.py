@@ -192,6 +192,7 @@ def test_app_sankey_filtro_por_periodo(repo, monkeypatch):
     assert any("**1 pacientes** no filtro" in m.value for m in at.markdown)
 
     sent = next(m for m in at.multiselect if m.label == "Evento sentinela")
+    assert sent.proto.max_selections == 1                                # sentinela: 1 por vez
     sent.set_value(["quimioterapia"]).run()                             # paciente 2: ninguém tem os 2
     assert any("**0 pacientes** no filtro" in m.value for m in at.markdown)
 

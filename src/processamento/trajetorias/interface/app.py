@@ -164,7 +164,9 @@ def sankey():
             opcoes, titulo = base.loc[base["janela"].astype(str) == janela, "rotulo"].tolist(), PERIODOS[janela]
         # O navegador guarda a seleção pelo TEXTO da opção: ele não pode mudar entre um filtro e
         # outro (ex.: contagens no texto), senão a seleção anterior se perde. Opções fixas = base.
-        col.multiselect(titulo, opcoes, key=chave, placeholder="todos")
+        # cada paciente tem um único evento sentinela: escolher 2 sempre daria 0 pacientes
+        col.multiselect(titulo, opcoes, key=chave, placeholder="todos",
+                        max_selections=1 if janela == SENTINELA else None)
 
     cab = st.columns([4, 1])
     cab[0].markdown(f"**{n:,} pacientes** no filtro — "
