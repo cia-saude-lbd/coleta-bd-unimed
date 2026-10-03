@@ -124,8 +124,12 @@ with aba_intro:
 PERIODOS = {nome: f"{-fim} a {-ini} meses antes" for nome, ini, fim in JANELAS_PADRAO}
 
 
-def limpar(chaves):
-    for k in chaves:
+TODOS = "todos"
+
+
+def limpar(chave_sentinela, chaves_periodos):
+    st.session_state[chave_sentinela] = TODOS
+    for k in chaves_periodos:
         st.session_state[k] = []
 
 
@@ -146,9 +150,11 @@ def sankey():
 
     # Uma caixa por janela (a mais próxima do sentinela primeiro) + uma para o evento sentinela.
     prefixo = f"filtro::{tipo}::{ignorar}"
-    caixas = {SENTINELA: f"{prefixo}::{SENTINELA}",
-              **{j: f"{prefixo}::{j}" for j in analise.janelas_proximas}}
-    filtros = [(j, r) for j, k in caixas.items() for r in st.session_state.get(k, [])]
+    chave_sent = f"{prefixo}::{SENTINELA}"
+    caixas = {j: f"{prefixo}::{j}" for j in analise.janelas_proximas}
+    sent_escolhido = st.session_state.get(chave_sent, TODOS)
+    filtros = ([(SENTINELA, sent_escolhido)] if sent_escolhido != TODOS else []) + \
+        [(j, r) for j, k in caixas.items() for r in st.session_state.get(k, [])]
     n = len(analise.pacientes(filtros))
     base = analise.ranking([], top=None)
 
@@ -156,23 +162,20 @@ def sankey():
                 "Com mais de um evento escolhido, o paciente precisa ter tido **todos**. "
                 "Os eventos estão do mais para o menos frequente; quantos pacientes do filtro atual "
                 "tiveram cada um está na tabela abaixo do gráfico.")
-    cols = st.columns(len(caixas))
-    for col, (janela, chave) in zip(cols, caixas.items()):
-        if janela == SENTINELA:
-            opcoes, titulo = analise.sentinelas().index.tolist(), "Evento sentinela"
-        else:
-            opcoes, titulo = base.loc[base["janela"].astype(str) == janela, "rotulo"].tolist(), PERIODOS[janela]
-        # O navegador guarda a seleção pelo TEXTO da opção: ele não pode mudar entre um filtro e
-        # outro (ex.: contagens no texto), senão a seleção anterior se perde. Opções fixas = base.
-        # cada paciente tem um único evento sentinela: escolher 2 sempre daria 0 pacientes
-        col.multiselect(titulo, opcoes, key=chave, placeholder="todos",
-                        max_selections=1 if janela == SENTINELA else None)
+    # O navegador guarda a seleção pelo TEXTO da opção: ele não pode mudar entre um filtro e
+    # outro (ex.: contagens no texto), senão a seleção anterior se perde. Opções fixas = base.
+    cols = st.columns(len(caixas) + 1)
+    # cada paciente tem um único evento sentinela: escolha única
+    cols[0].selectbox("Evento sentinela", [TODOS] + analise.sentinelas().index.tolist(), key=chave_sent)
+    for col, (janela, chave) in zip(cols[1:], caixas.items()):
+        opcoes = base.loc[base["janela"].astype(str) == janela, "rotulo"].tolist()
+        col.multiselect(PERIODOS[janela], opcoes, key=chave, placeholder=TODOS)
 
     cab = st.columns([4, 1])
     cab[0].markdown(f"**{n:,} pacientes** no filtro — "
                     + (" · ".join(f"`{PERIODOS.get(j, 'sentinela')}: {r}`" for j, r in filtros)
                        or "base completa"))
-    cab[1].button("Limpar filtros", disabled=not filtros, on_click=limpar, args=(list(caixas.values()),))
+    cab[1].button("Limpar filtros", disabled=not filtros, on_click=limpar, args=(chave_sent, list(caixas.values())))
 
     st.plotly_chart(analise.figura(filtros, top_k), width="stretch")
 

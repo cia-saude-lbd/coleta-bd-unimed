@@ -183,7 +183,7 @@ def test_app_sankey_filtro_por_periodo(repo, monkeypatch):
     """Uma caixa por período (o mais próximo primeiro); limpar uma ou todas."""
     at = _abrir(repo, monkeypatch)
     rotulos = [m.label for m in at.multiselect]
-    assert rotulos[1:6] == ["Evento sentinela", "0 a 3 meses antes", "3 a 6 meses antes",
+    assert rotulos[1:5] == ["0 a 3 meses antes", "3 a 6 meses antes",
                            "6 a 12 meses antes", "12 a 24 meses antes"]
     caixa = next(m for m in at.multiselect if m.label == "0 a 3 meses antes")
     assert caixa.options == ["tomografia"]
@@ -191,14 +191,15 @@ def test_app_sankey_filtro_por_periodo(repo, monkeypatch):
     assert not at.exception, at.exception
     assert any("**1 pacientes** no filtro" in m.value for m in at.markdown)
 
-    sent = next(m for m in at.multiselect if m.label == "Evento sentinela")
-    assert sent.proto.max_selections == 1                                # sentinela: 1 por vez
-    sent.set_value(["quimioterapia"]).run()                             # paciente 2: ninguém tem os 2
+    sent = next(s for s in at.selectbox if s.label == "Evento sentinela")  # escolha única
+    assert sent.options == ["todos", "biopsia", "quimioterapia"]
+    sent.set_value("quimioterapia").run()                             # paciente 2: ninguém tem os 2
     assert any("**0 pacientes** no filtro" in m.value for m in at.markdown)
 
     next(b for b in at.button if b.label == "Limpar filtros").click().run()
     assert any("**2 pacientes** no filtro" in m.value for m in at.markdown)
-    assert all(m.value == [] for m in at.multiselect[1:6])
+    assert all(m.value == [] for m in at.multiselect[1:5])
+    assert next(s for s in at.selectbox if s.label == "Evento sentinela").value == "todos"
 
     titulos = [m.value for m in at.markdown if m.value.startswith("**") and "meses antes**" in m.value]
     assert titulos == ["**0 a 3 meses antes**", "**3 a 6 meses antes**", "**6 a 12 meses antes**",
@@ -213,7 +214,7 @@ def test_app_sankey_varios_filtros_em_periodos_diferentes(repo, monkeypatch):
     at = _abrir(repo, monkeypatch)
 
     def caixas():
-        return {m.label: m for m in at.multiselect[1:6]}
+        return {m.label: m for m in at.multiselect[1:5]}
 
     antes = {k: list(m.options) for k, m in caixas().items()}
     caixas()["0 a 3 meses antes"].set_value(["tomografia"]).run()
