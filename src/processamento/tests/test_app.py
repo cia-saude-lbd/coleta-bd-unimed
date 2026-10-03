@@ -227,3 +227,13 @@ def test_app_sankey_varios_filtros_em_periodos_diferentes(repo, monkeypatch):
     assert any("pacientes** no filtro" in m.value and "0 a 3 meses antes: tomografia" in m.value
                and "3 a 6 meses antes" in m.value for m in at.markdown)
 
+
+def test_app_esconder_eventos_do_sankey(repo, monkeypatch):
+    at = _abrir(repo, monkeypatch)
+    caixa = next(m for m in at.multiselect if m.label == "Esconder eventos do Sankey")
+    assert "Tira estes eventos" in caixa.help
+    caixa.set_value(["tomografia"]).run()
+    assert not at.exception, at.exception
+    periodo = next(m for m in at.multiselect if m.label == "0 a 3 meses antes")
+    assert "tomografia" not in periodo.options                         # sumiu dos filtros também
+

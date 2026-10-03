@@ -140,7 +140,13 @@ def sankey():
                         format_func=lambda x: x or "todos")
     top_k = c2.slider("Eventos por janela", 3, 15, 8)
     rotulos_todos = rotulos_sankey(PASTA, VERSAO) if man["grupos"].get("cancer") else []
-    ignorar = tuple(c3.multiselect("Ignorar rótulos", rotulos_todos, default=[]))
+    ignorar = tuple(c3.multiselect(
+        "Esconder eventos do Sankey", rotulos_todos, default=[],
+        placeholder="nenhum (ex.: outros: servico complementar, hemograma)",
+        help="Tira estes eventos do gráfico, das tabelas e dos filtros de período, como se o paciente "
+             "não os tivesse feito. Útil para eventos muito comuns (exames de rotina, \"outros: ...\") "
+             "que aparecem como mais frequentes em todo período e escondem o resto. "
+             "Ao esconder ou mostrar eventos, os filtros de período são zerados."))
 
     analise = carregar_analise(PASTA, tipo, ignorar, VERSAO)
     if not analise.base:
