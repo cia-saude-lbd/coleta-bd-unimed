@@ -200,16 +200,9 @@ Os períodos do Sankey usam a mesma conta: "0 a 3 meses antes" (-3 a 0m) = os me
 """)
 
     st.markdown("""
-**No Sankey**, cada coluna é um período antes do sentinela e o paciente aparece pelo evento que mais
-teve naquele período. Duas caixas cinzas não são eventos:
-
-| Caixa | Significado |
-|---|---|
-| **sem evento** | o paciente não teve nenhum atendimento no período (ou só eventos escondidos) |
-| **demais eventos** | teve atendimento, mas o evento principal não está entre os mais comuns do período (controle "Eventos por janela") |
-
-Não confundir **demais eventos** com os rótulos **"outros: ..."** (ex.: "outros: servico
-complementar"): esses são itens que nenhuma regra conseguiu classificar.
+**No Sankey**, cada coluna é um período antes do sentinela e o paciente aparece pelo evento que
+mais teve naquele período. Como usar, como ler e o que é cada caixa: veja **"Como usar e como ler
+o Sankey"**, no topo da aba Sankey.
 """)
 
     st.subheader("4. Cuidados ao interpretar")
@@ -234,3 +227,60 @@ complementar"): esses são itens que nenhuma regra conseguiu classificar.
 
 Passe o mouse no **cabeçalho de qualquer tabela** para ver o que cada coluna significa.
 """)
+
+
+def guia_sankey():
+    """Explicação no topo da aba Sankey."""
+    with st.expander("Como usar e como ler o Sankey", expanded=False):
+        st.markdown("""
+#### O que ele mostra
+O caminho dos pacientes do grupo **`cancer`** (os que têm sentinela) nos **24 meses antes do
+diagnóstico**: que atendimentos eles tiveram, período a período, até o evento sentinela.
+
+#### Como é montado
+1. Para cada paciente, os eventos são separados em **4 períodos antes do sentinela**: 12 a 24,
+   6 a 12, 3 a 6 e 0 a 3 meses antes. A última coluna é o **evento sentinela** (biópsia,
+   quimioterapia…).
+2. Em cada período, o paciente é representado por **um único evento**: o que ele mais teve
+   naquele período (ex.: 5 hemogramas e 1 tomografia → hemograma). Em caso de empate, vale a ordem
+   alfabética.
+3. Em cada coluna aparecem os eventos principais mais comuns (controle **"Eventos por janela"**);
+   os demais viram **demais eventos**. Quem não teve nada no período fica em **sem evento**.
+4. As **faixas** ligam colunas vizinhas: cada faixa é um grupo de pacientes que passou de um evento
+   principal, num período, para outro, no período seguinte.
+
+#### Como ler
+- **Altura** de uma caixa ou faixa = **nº de pacientes**. Passe o mouse para ver o número e o %.
+- **Cor** = o evento: o mesmo evento tem a mesma cor em todas as colunas; as cinzas são
+  **sem evento** e **demais eventos**.
+- Leia **da esquerda para a direita**: dos 24 meses antes até o diagnóstico.
+
+#### Controles
+| Controle | O que faz |
+|---|---|
+| **Câncer** | Só pacientes de um tipo (pulmão, próstata, colorretal) ou todos |
+| **Eventos por janela** | Quantos eventos aparecem com caixa própria em cada coluna (e em cada tabela) |
+| **Esconder eventos do Sankey** | Tira eventos muito comuns (ex.: "outros: servico complementar", hemograma) para os outros aparecerem |
+| **Evento sentinela** | Só pacientes cujo sentinela foi um evento (uma escolha por vez) |
+| **0 a 3 … 12 a 24 meses antes** | Só pacientes que **tiveram** o evento naquele período (mesmo que não tenha sido o principal). Vários eventos = precisa ter tido **todos** |
+| **Limpar filtros** | Zera o sentinela e todos os períodos; o "x" de uma caixa limpa só ela |
+
+Abaixo do gráfico, **uma tabela por período** mostra os eventos que mais pacientes do filtro
+atual tiveram, com nº e %. Diferente do gráfico, ela conta **todo** evento que o paciente teve,
+não só o principal.
+
+#### Exemplo de uso
+*"Quem foi diagnosticado por biópsia fez tomografia nos 3 meses antes? E antes disso?"*
+1. Em **Evento sentinela**, escolha `biopsia`.
+2. Em **0 a 3 meses antes**, escolha `tomografia`.
+3. Veja quantos pacientes restam e, no gráfico e nas tabelas, o que eles tiveram de 3 a 24 meses
+   antes.
+
+#### Cuidados
+- O gráfico mostra **só o evento principal** de cada período; as tabelas mostram tudo.
+- Pacientes que já tratavam câncer no início dos dados (2015) aparecem como **sem evento** nos
+  períodos antes do sentinela, porque não há histórico deles antes.
+- Os períodos contam a partir do **sentinela**, que é o 1º evento oncológico visto nos dados, não o
+  diagnóstico confirmado (ver aba **Introdução**).
+""")
+

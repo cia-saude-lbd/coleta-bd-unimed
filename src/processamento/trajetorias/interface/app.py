@@ -33,7 +33,7 @@ trajetorias._versao = VERSAO_CODIGO
 from trajetorias.config.config import Config  # noqa: E402
 from trajetorias.consulta.limpeza import ResumoLimpeza  # noqa: E402
 from trajetorias.interface.dicionario import colunas, descricao  # noqa: E402
-from trajetorias.interface.introducao import AJUDA_GRUPO, introducao, nota_grupos  # noqa: E402
+from trajetorias.interface.introducao import AJUDA_GRUPO, guia_sankey, introducao, nota_grupos  # noqa: E402
 from trajetorias.consulta.repositorio import RepositorioTrajetorias  # noqa: E402
 from trajetorias.consulta.sankey import JANELAS_PADRAO, SENTINELA, AnaliseSankey  # noqa: E402
 
@@ -135,6 +135,7 @@ def limpar(chave_sentinela, chaves_periodos):
 
 @st.fragment
 def sankey():
+    guia_sankey()
     c1, c2, c3 = st.columns([1, 1, 2])
     tipo = c1.selectbox("Câncer", ["", "pulmao", "prostata", "colorretal"],
                         format_func=lambda x: x or "todos")

@@ -242,3 +242,11 @@ def test_app_esconder_eventos_do_sankey(repo, monkeypatch):
 def test_app_explica_caixas_cinzas_do_sankey(repo, monkeypatch):
     at = _abrir(repo, monkeypatch)
     assert any("**sem evento**" in c.value and "**demais eventos**" in c.value for c in at.caption)
+
+
+def test_app_guia_do_sankey(repo, monkeypatch):
+    at = _abrir(repo, monkeypatch)
+    assert any(e.label == "Como usar e como ler o Sankey" for e in at.expander)
+    texto = " ".join(m.value for m in at.markdown)
+    assert "#### Como é montado" in texto and "#### Exemplo de uso" in texto
+    assert "veja **\"Como usar e como ler" in texto                       # introdução só aponta
