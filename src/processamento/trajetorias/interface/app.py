@@ -175,14 +175,19 @@ def sankey():
     st.plotly_chart(analise.figura(filtros, top_k), width="stretch")
 
     st.subheader("Eventos mais frequentes por período")
-    st.caption("Entre os pacientes do filtro atual, do período mais próximo do sentinela ao mais distante.")
+    st.caption("Uma tabela por período, do mais próximo do sentinela ao mais distante, "
+               "com os pacientes do filtro atual.")
     rk = analise.ranking(filtros, top=top_k)
-    rk["janela"] = rk["janela"].astype(str).map(PERIODOS)
-    st.dataframe(rk, hide_index=True, width="stretch", column_config=colunas(
-        rk, formatos={"pacientes": "localized", "pct": "%.1f%%"},
-        janela="Período antes do sentinela",
-        pacientes="Nº de pacientes do filtro que tiveram o evento no período",
-        pct="% dos pacientes do filtro atual"))
+    for col, janela in zip(st.columns(len(analise.janelas_proximas)), analise.janelas_proximas):
+        tab = rk.loc[rk["janela"].astype(str) == janela, ["rotulo", "pacientes", "pct"]]
+        col.markdown(f"**{PERIODOS[janela]}**")
+        if tab.empty:
+            col.caption("Nenhum evento neste período.")
+            continue
+        col.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(
+            tab, formatos={"pacientes": "localized", "pct": "%.1f%%"},
+            pacientes=f"Nº de pacientes do filtro que tiveram o evento de {PERIODOS[janela]}",
+            pct="% dos pacientes do filtro atual"))
 
 
 with aba_sankey:

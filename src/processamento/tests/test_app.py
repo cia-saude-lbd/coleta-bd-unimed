@@ -199,8 +199,11 @@ def test_app_sankey_filtro_por_periodo(repo, monkeypatch):
     assert any("**2 pacientes** no filtro" in m.value for m in at.markdown)
     assert all(m.value == [] for m in at.multiselect[1:6])
 
-    rk = next(d.value for d in at.dataframe if "janela" in d.value.columns)
-    assert rk["janela"].iloc[0] == "0 a 3 meses antes"                    # mais próximo primeiro
+    titulos = [m.value for m in at.markdown if m.value.startswith("**") and "meses antes**" in m.value]
+    assert titulos == ["**0 a 3 meses antes**", "**3 a 6 meses antes**", "**6 a 12 meses antes**",
+                       "**12 a 24 meses antes**"]                         # 1 tabela por período
+    tab = next(d.value for d in at.dataframe if list(d.value.columns) == ["rotulo", "pacientes", "pct"])
+    assert tab["rotulo"].tolist() == ["tomografia"]                       # 0 a 3 meses antes
 
 
 def test_app_sankey_varios_filtros_em_periodos_diferentes(repo, monkeypatch):
