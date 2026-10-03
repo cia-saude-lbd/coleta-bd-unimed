@@ -71,13 +71,13 @@ def test_app_esconder_colunas_vazias(repo, monkeypatch):
     def eventos():                                            # a tabela de eventos da ficha
         return next(d.value for d in at.dataframe if {"data", "procedimento"} <= set(d.value.columns))
 
-    assert "meses_ate_sentinela" not in eventos().columns
+    assert "mes_relativo_sentinela" not in eventos().columns
     at.toggle[0].set_value(False).run()                       # desliga "Esconder colunas vazias"
     assert not at.exception, at.exception
-    assert "meses_ate_sentinela" in eventos().columns
+    assert "mes_relativo_sentinela" in eventos().columns
 
     at.text_input[0].set_value("1").run()                    # paciente com sentinela: sempre aparece
-    assert "meses_ate_sentinela" in eventos().columns
+    assert "mes_relativo_sentinela" in eventos().columns
 
 
 
@@ -119,3 +119,61 @@ def test_app_limpeza_dos_dados(repo, monkeypatch):
     assert _metrica(at, "Eventos finais") == f"{repo.manifesto['n_eventos']:,}"
     assert any("Item não clínico" in d.value.get("etapa", pd.Series(dtype=str)).tolist()
                for d in at.dataframe if "etapa" in d.value.columns)
+
+
+def test_toda_coluna_tem_dica(repo):
+    """Toda coluna que o app mostra tem descrição (cabeçalho com dica ao passar o mouse)."""
+    from trajetorias.consulta.limpeza import ResumoLimpeza
+    from trajetorias.consulta.sankey import AnaliseSankey
+    from trajetorias.interface.dicionario import colunas, descricao
+    ids = repo.coorte("cancer")
+    lz = ResumoLimpeza(repo.qualidade(), repo.manifesto)
+    tabelas = {
+        "eventos": repo.trajetoria(1).relativa(),
+        "pacientes": repo.pacientes(),
+        **{v: repo.detalhe(v, 1) for v in ("pessoa", "endereco", "drg", "comorbidades")},
+        "funil": lz.funil(), "grupos": lz.grupos(),
+        "ranking": AnaliseSankey(repo.eventos_de(ids), repo.pacientes()).ranking(),
+    }
+    sem = {nome: [c for c in t.columns if not descricao(c)] for nome, t in tabelas.items()}
+    assert not any(sem.values()), sem
+    cfg = colunas(tabelas["eventos"])
+    assert cfg["data"]["type_config"]["format"] == "DD/MM/YYYY"            # datas formatadas
+    assert "negativo = antes" in cfg["mes_relativo_sentinela"]["help"]
+
+
+def test_app_fichas_sem_id_pessoa(repo, monkeypatch):
+    """O paciente já foi escolhido no topo: as fichas não repetem o id_pessoa."""
+    at = _abrir(repo, monkeypatch)
+    tabelas = [d.value for d in at.dataframe]
+    pessoa = next(t for t in tabelas if "seq_individuo" in t.columns)
+    assert len(pessoa) == 2 and "id_pessoa" not in pessoa.columns
+    resumo = next(t for t in tabelas if "campo" in t.columns)
+    assert "id_pessoa" not in resumo["campo"].tolist() and "grupo" in resumo["campo"].tolist()
+    assert not any("id_pessoa" in t.columns for t in tabelas)
+
+
+def test_app_introducao_e_nota_dos_grupos(repo, monkeypatch):
+    at = _abrir(repo, monkeypatch)
+    assert [aba.label for aba in at.tabs][0] == "Introdução"              # primeira aba
+    texto = " ".join(m.value for m in at.markdown)
+    for grupo in ("cancer", "cancer_sem_data", "onco_sem_drg", "controle"):
+        assert f"`{grupo}`" in texto
+    assert "| `controle` | não | não | não | 1 (16.7%) |" in texto         # contagem ao vivo
+    assert any(e.label == "O que significa cada grupo?" for e in at.expander)
+    grupo = next(s for s in at.selectbox if s.label == "Grupo")
+    assert "onco_sem_drg" in grupo.help
+
+
+def test_introducao_mostra_as_regras_do_processamento(repo, monkeypatch):
+    """A introdução lista as regras gravadas no manifesto (não um texto que pode desatualizar)."""
+    from trajetorias.interface.introducao import termos
+    at = _abrir(repo, monkeypatch)
+    texto = " ".join(m.value for m in at.markdown)
+    cfg = repo.manifesto["config"]
+    for chave in ("padrao_oncologico", "excluir_oncologico", "especialidades_oncologicas", "excluir_drg"):
+        for t in termos(cfg[chave]):
+            assert f"`{t}`" in texto, (chave, t)
+    for tipo in cfg["canceres_drg"]:
+        assert f"| **{tipo}** |" in texto
+    assert "`NEOPLASIA` e `RESPIRAT`" in texto and "pulmao|colorretal" in texto

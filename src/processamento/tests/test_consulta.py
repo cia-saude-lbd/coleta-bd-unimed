@@ -57,15 +57,15 @@ def test_resumo_limpeza(repo):
     lz.figura_funil()
 
 
-def test_meses_ate_sentinela_em_meses_inteiros():
+def test_mes_relativo_sentinela_em_meses_inteiros():
     from trajetorias.consulta.repositorio import Trajetoria
     datas = ["2015-01-07", "2015-01-21", "2015-02-07", "2014-12-24", "2014-12-07", "2014-10-01"]
     t = Trajetoria(1, pd.Series({"sentinela_data": pd.Timestamp("2015-01-07")}),
                    pd.DataFrame({"data": pd.to_datetime(datas)}))
     # dia do sentinela e 14 dias depois = mês 0; 31 dias depois = 1; 14 e 31 dias antes = -1 e -2
-    assert t.relativa()["meses_ate_sentinela"].tolist() == [0, 0, 1, -1, -2, -4]
+    assert t.relativa()["mes_relativo_sentinela"].tolist() == [0, 0, 1, -1, -2, -4]
     sem = Trajetoria(2, pd.Series(dtype=object), pd.DataFrame({"data": pd.to_datetime(datas)}))
-    assert sem.relativa()["meses_ate_sentinela"].isna().all()
+    assert sem.relativa()["mes_relativo_sentinela"].isna().all()
 
 
 def test_sankey_da_presenca_igual_aos_eventos(repo):

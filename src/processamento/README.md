@@ -78,7 +78,9 @@ src/processamento/
 │   │   └── limpeza.py         ResumoLimpeza: funil de descartes, dimensões, grupos
 │   └── interface/
 │       ├── cli.py             main.py: processar, qualidade, app
-│       └── app.py             Streamlit: Sankey, Paciente, Limpeza dos dados
+│       ├── app.py             Streamlit: Introdução, Sankey, Paciente, Limpeza dos dados
+│       ├── introducao.py      textos da aba Introdução e da nota dos grupos
+│       └── dicionario.py      o que é cada coluna (dica no cabeçalho das tabelas)
 └── tests/
     ├── conftest.py            base sintética com um caso de cada
     ├── test_construcao.py     peças isoladas + pipeline completo

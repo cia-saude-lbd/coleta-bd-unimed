@@ -1,4 +1,5 @@
 """Explorador de trajetórias (Streamlit). Abra com `python main.py app`.
+Aba Introdução: como ler o app, como identificamos câncer, os 4 grupos, cuidados.
 Aba Sankey: clique numa linha de "Maior evento por período" para filtrar.
 Aba Paciente: escolha um paciente; gráfico de eventos e tabela paginada.
 Aba Limpeza dos dados: o que foi descartado, colapsado ou removido no processamento.
@@ -31,6 +32,8 @@ import trajetorias  # noqa: E402
 trajetorias._versao = VERSAO_CODIGO
 from trajetorias.config.config import Config  # noqa: E402
 from trajetorias.consulta.limpeza import ResumoLimpeza  # noqa: E402
+from trajetorias.interface.dicionario import colunas, descricao  # noqa: E402
+from trajetorias.interface.introducao import AJUDA_GRUPO, introducao, nota_grupos  # noqa: E402
 from trajetorias.consulta.repositorio import RepositorioTrajetorias  # noqa: E402
 from trajetorias.consulta.sankey import JANELAS_PADRAO, AnaliseSankey  # noqa: E402
 
@@ -112,7 +115,11 @@ man = repo.manifesto
 st.sidebar.caption(f"Processado em {man['gerado_em']} · regras {man['config']['assinatura']}")
 st.sidebar.write({k: v for k, v in man["grupos"].items()})
 
-aba_sankey, aba_paciente, aba_limpeza = st.tabs(["Sankey", "Paciente", "Limpeza dos dados"])
+aba_intro, aba_sankey, aba_paciente, aba_limpeza = st.tabs(
+    ["Introdução", "Sankey", "Paciente", "Limpeza dos dados"])
+
+with aba_intro:
+    introducao(man)
 
 @st.fragment
 def sankey():
@@ -143,7 +150,9 @@ def sankey():
 
         st.subheader("Maior evento por período — clique numa linha para filtrar")
         rk = analise.ranking(filtros, top=top_k)
-        sel = st.dataframe(rk, hide_index=True, width="stretch",
+        sel = st.dataframe(rk, hide_index=True, width="stretch", column_config=colunas(
+                               rk, pacientes="Nº de pacientes do filtro que tiveram o evento na janela",
+                               pct="% dos pacientes do filtro atual"),
                            on_select="rerun", selection_mode="single-row", key=f"rk::{chave}::{len(filtros)}")
         if sel.selection.rows:
             linha = rk.iloc[sel.selection.rows[0]]
@@ -163,9 +172,11 @@ def _data(v):
 
 def escolher_paciente():
     """Filtros + lista dos pacientes mais ativos; a busca por id tem prioridade."""
+    nota_grupos(man.get("grupos", {}))
     f1, f2, f3 = st.columns([1, 1, 2])
     grupos = ["todos"] + grupos_disponiveis(PASTA, VERSAO)
-    grupo = f1.selectbox("Grupo", grupos, index=grupos.index("cancer") if "cancer" in grupos else 0)
+    grupo = f1.selectbox("Grupo", grupos, index=grupos.index("cancer") if "cancer" in grupos else 0,
+                         help=AJUDA_GRUPO)
     tipo = f2.selectbox("Câncer", ["todos", "pulmao", "prostata", "colorretal"], key="tipo_paciente")
     busca = f3.text_input("Buscar por id_pessoa", placeholder="ex.: 196573").strip()
     if busca:
@@ -199,8 +210,7 @@ def grafico(t):
 
 
 COLUNAS_PRINCIPAIS = ["data", "rotulo", "procedimento", "especialidade", "oncologico",
-                      "meses_ate_sentinela"]
-DATAS = {"data": st.column_config.DateColumn("data", format="DD/MM/YYYY")}
+                      "mes_relativo_sentinela"]
 TITULOS_DETALHE = {"pessoa": "Cadastro (pessoa)", "endereco": "Endereços",
                    "drg": "Internações (DRG)", "comorbidades": "Comorbidades"}
 
@@ -219,7 +229,8 @@ def tabela_paginada(t, esconder):
                           key=f"pag::{t.id_pessoa}::{tamanho}")
     ini = (pag - 1) * tamanho
     c3.caption(f"Eventos {ini + 1:,}–{min(ini + tamanho, len(ev)):,} de {len(ev):,} · página {pag} de {n_pag}")
-    st.dataframe(ev.iloc[ini:ini + tamanho], hide_index=True, width="stretch", column_config=DATAS)
+    pagina = ev.iloc[ini:ini + tamanho]
+    st.dataframe(pagina, hide_index=True, width="stretch", column_config=colunas(pagina))
 
 
 @st.fragment
@@ -255,17 +266,22 @@ def paciente():
                 else:
                     tabela_paginada(t, esconder)
             with abas[1]:
-                resumo = pd.DataFrame({"campo": m.index, "valor": [None if pd.isna(v) else str(v) for v in m]})
-                st.dataframe(resumo.dropna(subset=["valor"]) if esconder else resumo,
-                             hide_index=True, width="stretch")
+                campos = m.drop("id_pessoa", errors="ignore")
+                resumo = pd.DataFrame({"campo": campos.index,
+                                       "valor": [None if pd.isna(v) else str(v) for v in campos],
+                                       "descrição": [descricao(c) for c in campos.index]})
+                resumo = resumo.dropna(subset=["valor"]) if esconder else resumo
+                st.dataframe(resumo, hide_index=True, width="stretch", column_config=colunas(resumo))
             for aba, view in zip(abas[2:], TITULOS_DETALHE):
                 with aba:
-                    det = carregar_detalhe(PASTA, VERSAO, view, pid)
+                    # o paciente já está escolhido acima: id_pessoa não precisa aparecer
+                    det = carregar_detalhe(PASTA, VERSAO, view, pid).drop(columns="id_pessoa", errors="ignore")
                     if det.empty:
                         st.info(f"Sem registros em `{view}` para este paciente.")
                     else:
-                        st.caption(f"{len(det):,} linha(s) · {det.shape[1]} colunas na view")
-                        st.dataframe(_sem_vazias(det, esconder), hide_index=True, width="stretch")
+                        st.caption(f"{len(det):,} linha(s) · {det.shape[1]} colunas")
+                        det = _sem_vazias(det, esconder)
+                        st.dataframe(det, hide_index=True, width="stretch", column_config=colunas(det))
 
 with aba_paciente:
     paciente()
@@ -287,25 +303,30 @@ with aba_limpeza:
 
     st.subheader("Do requisitante aos eventos")
     st.plotly_chart(lz.figura_funil(), width="stretch")
-    st.dataframe(funil, hide_index=True, width="stretch",
-                 column_config={"removidas": st.column_config.NumberColumn(format="localized"),
-                                "restantes": st.column_config.NumberColumn(format="localized"),
-                                "% removidas": st.column_config.NumberColumn(format="%.1f%%")})
+    st.dataframe(funil, hide_index=True, width="stretch", column_config=colunas(
+        funil, formatos={"removidas": "localized", "restantes": "localized", "% removidas": "%.1f%%"}))
 
     st.subheader("Dimensões do paciente")
     st.caption("pessoa, endereço, DRG e comorbidades: o que foi descartado ou colapsado ao montar "
                "1 linha por paciente")
-    st.dataframe(lz.dimensoes(), width="stretch")
+    dim = lz.dimensoes()
+    st.dataframe(dim, width="stretch", column_config=colunas(dim, pessoa="Contadores da view pessoa", endereco="Contadores da view endereco", drg="Contadores da view drg", comorbidades="Contadores da view comorbidades"))
 
     st.subheader("Grupos de pacientes")
-    st.dataframe(lz.grupos(), hide_index=True, width="stretch")
+    grupos = lz.grupos()
+    st.dataframe(grupos, hide_index=True, width="stretch", column_config=colunas(
+        grupos, formatos={"pacientes": "localized", "%": "%.1f%%"},
+        pacientes="Nº de pacientes no grupo", **{"%": "% do total de pacientes"}))
 
     if lz.colunas_removidas:
         st.subheader("Colunas removidas (sem informação)")
-        st.dataframe(pd.DataFrame([(o, c, m) for o, cols in lz.colunas_removidas.items()
-                                   for c, m in cols.items()], columns=["view", "coluna", "motivo"]),
-                     hide_index=True, width="stretch")
+        rem = pd.DataFrame([(o, c, m) for o, cols in lz.colunas_removidas.items()
+                            for c, m in cols.items()], columns=["view", "coluna", "motivo"])
+        st.dataframe(rem, hide_index=True, width="stretch",
+                     column_config=colunas(rem, motivo="Por que a coluna foi removida"))
     outros = lz.outros()
     if len(outros):
         with st.expander("Outros contadores"):
-            st.dataframe(outros, width="stretch")
+            outros = outros.to_frame()
+            st.dataframe(outros, width="stretch",
+                         column_config=colunas(outros, n="Contagem registrada no processamento"))

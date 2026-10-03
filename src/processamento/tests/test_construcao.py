@@ -134,8 +134,8 @@ def test_trajetoria_de_um_paciente(repo):
     assert t.eventos["data"].is_monotonic_increasing
     assert t.eventos["rotulo"].tolist() == ["consulta: pneumologia", "raio-x", "tomografia", "biopsia"]
     rel = t.relativa()
-    assert rel["meses_ate_sentinela"].iloc[-1] == 0
-    assert (rel["meses_ate_sentinela"].iloc[:-1] < 0).all()
+    assert rel["mes_relativo_sentinela"].iloc[-1] == 0
+    assert (rel["mes_relativo_sentinela"].iloc[:-1] < 0).all()
     assert set(repo.eventos_de([1, 2])["id_pessoa"]) == {1, 2}
 
 
