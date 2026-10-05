@@ -1,6 +1,7 @@
 """Processamento de trajetórias de pacientes — linha de comando (main.py).
 
     python main.py processar [--base PASTA] [--inicio AAAA-MM-DD] [--fim AAAA-MM-DD] [--forcar]
+    python main.py processar --so-pacientes        # refaz só pacientes e detalhes (eventos mantidos)
     python main.py qualidade                       # o que foi descartado e grupos
     python main.py app                             # consulta (Streamlit): pacientes, coortes, Sankey
 """
@@ -30,7 +31,9 @@ def cmd_processar(a):
         kw["base_views"] = a.base
     if a.pasta:
         kw["saida"] = a.pasta
-    man = PipelineTrajetorias(Config(**kw)).executar(forcar=a.forcar, limpar_staging=a.limpar_staging)
+    pipeline = PipelineTrajetorias(Config(**kw))
+    man = (pipeline.refazer_pacientes() if a.so_pacientes
+           else pipeline.executar(forcar=a.forcar, limpar_staging=a.limpar_staging))
     print(json.dumps({k: man[k] for k in ("n_pacientes", "n_eventos", "grupos")},
                      indent=2, ensure_ascii=False))
 
@@ -66,6 +69,8 @@ def main(argv=None):
     p.add_argument("--buckets", type=int, default=16)
     p.add_argument("--forcar", action="store_true", help="apaga a saída e reprocessa")
     p.add_argument("--limpar-staging", action="store_true", help="apaga _staging ao final")
+    p.add_argument("--so-pacientes", action="store_true",
+                   help="refaz só pacientes e detalhes a partir dos eventos já gravados (rápido)")
     p.set_defaults(f=cmd_processar)
 
     p = sub.add_parser("qualidade", parents=[comum], help="relatório do processamento")

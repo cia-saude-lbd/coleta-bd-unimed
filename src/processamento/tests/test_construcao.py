@@ -218,3 +218,27 @@ def test_programa_sem_processo_judicial():
     outros = ConstrutorComorbidades().programas(df)["outros"].iloc[0]
     assert "5161274" not in outros and outros == "ComLiminarAberta: SIM"   # nº do processo não é gravado
 
+
+def test_refazer_pacientes_sem_reprocessar_eventos(base, repo):
+    """Simula um processamento no formato anterior e atualiza só pacientes e detalhes."""
+    import shutil
+    antes = repo.pacientes().drop(columns="idade_atual")
+    eventos_antes = {a.name: a.stat().st_mtime for a in repo.layout.dir_eventos.glob("*.parquet")}
+    for arq in (repo.layout.manifesto, repo.layout.regras):          # formato antigo
+        d = json.loads(arq.read_text(encoding="utf-8"))
+        (d["config"] if "config" in d else d)["versao_formato"] = 4
+        arq.write_text(json.dumps(d), encoding="utf-8")
+    shutil.rmtree(repo.pasta / "detalhes" / "programas")
+
+    man = PipelineTrajetorias(base).refazer_pacientes()
+    assert man["config"]["versao_formato"] == 5 and man["n_eventos"] == repo.manifesto["n_eventos"]
+    novo = RepositorioTrajetorias(base.saida)
+    pd.testing.assert_frame_equal(antes, novo.pacientes().drop(columns="idade_atual"))
+    assert novo.detalhe("programas", 1)["programa"].tolist() == ["HAS"]
+    assert {a.name: a.stat().st_mtime for a in novo.layout.dir_eventos.glob("*.parquet")} == eventos_antes
+    assert novo.qualidade()["contagens"]["descartado_item_nao_clinico"] == 1   # contadores dos eventos mantidos
+
+    base.tipos_evento = ("CONSULTA",)                                 # regra dos eventos mudou: exige --forcar
+    with pytest.raises(RuntimeError, match="forcar"):
+        PipelineTrajetorias(base).refazer_pacientes()
+

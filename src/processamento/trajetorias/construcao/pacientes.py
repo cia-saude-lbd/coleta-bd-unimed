@@ -10,7 +10,7 @@ import shutil
 import pandas as pd
 
 from ..config.armazenamento import LINHAS_POR_BLOCO, TABELAS_DETALHE, VIEWS_DETALHE
-from . import comorbidades
+from .comorbidades import ConstrutorComorbidades
 from .qualidade import ints, limpar_sentinelas, norm_txt
 
 
@@ -263,7 +263,7 @@ class ConstrutorPacientes:
 def _tabelas_detalhe(view, df):
     """Linhas da view -> {nome da tabela em detalhes/: tabela}. pessoa, endereco e drg vão como
     vieram; comorbidades vira duas tabelas limpas (comorbidades e programas de cuidado)."""
-    return comorbidades.tabelas(df) if view == "comorbidades" else {view: df}
+    return ConstrutorComorbidades().tabelas(df) if view == "comorbidades" else {view: df}
 
 
 def gravar_detalhes(fonte, layout, n_buckets, relatorio):

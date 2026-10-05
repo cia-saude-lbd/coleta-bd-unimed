@@ -116,9 +116,12 @@ except FileNotFoundError as e:
 man = repo.manifesto
 st.sidebar.caption(f"Processado em {man['gerado_em']} · regras {man['config']['assinatura']}")
 st.sidebar.write({k: v for k, v in man["grupos"].items()})
-if man["config"].get("versao_formato") != VERSAO_FORMATO:
-    st.warning("Este processamento foi feito numa versão anterior do formato: rode "
-               "`python main.py processar --forcar` para ver as tabelas novas (comorbidades e programas).")
+FORMATO_ANTIGO = man["config"].get("versao_formato") != VERSAO_FORMATO
+AVISO_FORMATO = ("Este processamento foi feito numa versão anterior do formato: as tabelas de comorbidades "
+                 "e programas não estão disponíveis. Atualize com `python main.py processar --so-pacientes` "
+                 "(refaz só pacientes e detalhes, sem reprocessar os eventos).")
+if FORMATO_ANTIGO:
+    st.warning(AVISO_FORMATO)
 
 aba_intro, aba_sankey, aba_paciente, aba_limpeza = st.tabs(
     ["Introdução", "Sankey", "Paciente", "Limpeza dos dados"])
@@ -271,9 +274,11 @@ def grafico(t):
     # Comorbidades (uma tabela do paciente, como pessoa ou drg) logo abaixo, no mesmo eixo de tempo.
     com = carregar_detalhe(PASTA, VERSAO, "comorbidades", t.id_pessoa)
     com = com.dropna(subset=["data"]) if "data" in com else com.iloc[0:0]
-    if com.empty:
+    if FORMATO_ANTIGO or com.empty:
         st.plotly_chart(t.figura_linhas(gran, rotulos, inicio=inicio, fim=fim), width="stretch")
-        st.caption("Sem comorbidades registradas para este paciente.")
+        # formato antigo: não dá para saber se há comorbidades; não dizer "sem comorbidades"
+        st.caption("Comorbidades indisponíveis neste processamento (formato antigo)." if FORMATO_ANTIGO
+                   else "Sem comorbidades registradas para este paciente.")
         return
     completo = inicio == periodos[0] and fim == periodos[-1]     # período inteiro: mostra todas as comorbidades
     st.plotly_chart(t.figura_com_comorbidades(com, gran, rotulos, inicio=inicio, fim=fim, expandir=completo),
@@ -293,6 +298,9 @@ ABAS_PACIENTE = ["Eventos", "Comorbidades", "Resumo"] + list(TITULOS_DETALHE.val
 
 def aba_comorbidades(t, esconder):
     """Duas tabelas do paciente: comorbidades (com o mês em relação ao sentinela) e programas de cuidado."""
+    if FORMATO_ANTIGO:
+        st.warning(AVISO_FORMATO)
+        return
     comorb = carregar_detalhe(PASTA, VERSAO, "comorbidades", t.id_pessoa).drop(columns="id_pessoa", errors="ignore")
     programas = carregar_detalhe(PASTA, VERSAO, "programas", t.id_pessoa).drop(columns="id_pessoa", errors="ignore")
     if "comorbidade" not in comorb:                       # sem registro (ou processamento antigo)

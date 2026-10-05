@@ -127,6 +127,47 @@ class PipelineTrajetorias:
                 rel.somar(k, v)
         return rel
 
+    # contadores da etapa de eventos: refazer_pacientes os mantém do processamento salvo
+    CONTADORES_EVENTOS = ("linhas_lidas", "dup_", "descartado_", "eventos_gerados")
+
+    def refazer_pacientes(self):
+        """Refaz só pacientes e detalhes a partir dos eventos já gravados, sem reler o requisitante.
+        Para quando mudou o formato dessas tabelas, mas não as regras dos eventos (bem mais rápido
+        que forcar=True)."""
+        if not self.layout.manifesto.exists():
+            raise RuntimeError(f"Não há processamento em {self.cfg.saida}: rode processar antes.")
+        salvo = json.loads(self.layout.regras.read_text(encoding="utf-8"))
+        atual = json.loads(json.dumps(self.cfg.regras_dict(), default=str))
+        mudou = [k for k, v in atual.items() if k != "versao_formato" and salvo.get(k) != v]
+        if mudou:
+            raise RuntimeError(f"Mudaram regras dos eventos ({', '.join(mudou)}): rode com --forcar.")
+        log(f"refazendo pacientes e detalhes em {self.cfg.saida} (eventos mantidos)")
+
+        resumos = []
+        for b in range(self.cfg.n_buckets):
+            arq = self.layout.eventos_bucket(b)
+            if arq.exists():
+                ev = pd.read_parquet(arq, columns=["id_pessoa", "data", "valor_unitario", "oncologico", "rotulo"])
+                resumos.append(resumo_por_paciente(ev))
+        resumo = pd.concat(resumos, ignore_index=True) if resumos else pd.DataFrame(columns=COLUNAS_RESUMO)
+        rel = RelatorioQualidade()
+        for k, v in RelatorioQualidade.carregar(self.layout.qualidade).contagens.items():
+            if k.startswith(self.CONTADORES_EVENTOS):
+                rel.somar(k, v)
+        pac = self.pacientes.executar(resumo, rel)
+        self.detalhes.executar(rel)
+        rel.salvar(self.layout.qualidade)
+
+        self.layout.regras.write_text(json.dumps(self.cfg.para_json(), indent=2, default=str),
+                                      encoding="utf-8")
+        manifesto = json.loads(self.layout.manifesto.read_text(encoding="utf-8"))
+        manifesto.update(gerado_em=datetime.now().isoformat(timespec="seconds"), config=self.cfg.para_json(),
+                         n_pacientes=int(len(pac)), grupos=pac["grupo"].value_counts().to_dict())
+        self.layout.manifesto.write_text(json.dumps(manifesto, indent=2, ensure_ascii=False),
+                                         encoding="utf-8")
+        log("pronto")
+        return manifesto
+
     def executar(self, forcar=False, meses=None, limpar_staging=False):
         """Roda as 4 etapas. Retomável: meses já processados são pulados.
         forcar=True apaga tudo e reprocessa. limpar_staging=True apaga _staging ao fim

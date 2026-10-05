@@ -281,3 +281,15 @@ def test_app_resumo_sem_campos_repetidos(repo, monkeypatch):
     assert "tipo_cancer" in c and not {"cancer_pulmao", "cancer_drg"} & set(c)
     at.text_input[0].set_value("5").run()                              # onco_sem_drg: sem sentinela
     assert "primeiro_onco_data" in campos()                           # aí é a informação útil
+
+
+def test_app_formato_antigo_nao_diz_sem_comorbidades(repo, monkeypatch):
+    import json
+    man = json.loads(repo.layout.manifesto.read_text(encoding="utf-8"))
+    man["config"]["versao_formato"] = 4
+    repo.layout.manifesto.write_text(json.dumps(man), encoding="utf-8")
+    at = _abrir(repo, monkeypatch)
+    assert any("--so-pacientes" in w.value for w in at.warning)
+    assert any("indisponíveis neste processamento" in c.value for c in at.caption)
+    assert not any("Sem comorbidades registradas" in c.value for c in at.caption)
+
