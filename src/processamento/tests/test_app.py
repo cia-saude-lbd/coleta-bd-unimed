@@ -267,3 +267,17 @@ def test_app_aba_comorbidades_antes_do_resumo(repo, monkeypatch):
     tabelas = [d.value for d in at.dataframe]
     assert any(list(t.columns[:3]) == ["data", "comorbidade", "classificacao"] for t in tabelas)
     assert any("programa" in t.columns and "cid" in t.columns for t in tabelas)
+
+
+def test_app_resumo_sem_campos_repetidos(repo, monkeypatch):
+    at = _abrir(repo, monkeypatch)                                      # paciente 1: tem sentinela
+
+    def campos():
+        return next(d.value for d in at.dataframe if "campo" in d.value.columns)["campo"].tolist()
+
+    c = campos()
+    assert "sentinela_data" in c and "primeiro_onco_data" not in c        # iguais: fica o sentinela
+    assert "sentinela_evento" in c and "primeiro_onco_evento" not in c
+    assert "tipo_cancer" in c and not {"cancer_pulmao", "cancer_drg"} & set(c)
+    at.text_input[0].set_value("5").run()                              # onco_sem_drg: sem sentinela
+    assert "primeiro_onco_data" in campos()                           # aí é a informação útil

@@ -85,17 +85,18 @@ def figura_comparada(t, comorb, granularidade="mês", rotulos=None, top=5, inici
         fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color="rgba(150,150,150,0.5)", width=6),
                                  hoverinfo="skip", showlegend=False), row=2, col=1)
         sent = t.sentinela
-        # cores fora da paleta das linhas de eventos, para não confundir com um rótulo
-        fases = ([("registrada antes do sentinela", comorb["data"] < sent, "#e6b800"),
-                  ("registrada depois do sentinela", comorb["data"] >= sent, "#8a94a6")] if sent is not None
-                 else [("comorbidade", pd.Series(True, index=comorb.index), "#e6b800")])
-        for nome, m, cor in fases:
+        # cores fora da paleta das linhas de eventos e que não lembram OURO/PRATA (a classificação);
+        # cheio = antes do sentinela, vazado = depois
+        fases = ([("registrada antes do sentinela", comorb["data"] < sent, "#17becf", "diamond"),
+                  ("registrada depois do sentinela", comorb["data"] >= sent, "#d62790", "diamond-open")]
+                 if sent is not None else [("comorbidade", pd.Series(True, index=comorb.index), "#17becf", "diamond")])
+        for nome, m, cor, simbolo in fases:
             pts = comorb[m]
             if len(pts):
                 fig.add_trace(go.Scatter(
                     x=pts["data"], y=pts["comorbidade"], mode="markers", name=nome, legend="legend2",
                     customdata=pts[["classificacao"]].to_numpy(),
-                    marker=dict(symbol="diamond", size=13, color=cor, line=dict(color="white", width=1)),
+                    marker=dict(symbol=simbolo, size=13, color=cor, line=dict(color=cor, width=2)),
                     hovertemplate="<b>%{y}</b><br>%{x|%d/%m/%Y}<br>classificação: %{customdata[0]}"
                                   "<extra></extra>"), row=2, col=1)
 

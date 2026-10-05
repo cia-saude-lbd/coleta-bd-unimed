@@ -275,7 +275,7 @@ def grafico(t):
     st.caption(f"Comorbidades pela coluna `{col_data}`: {len(tl):,} registro(s) de "
                f"{tl['comorbidade'].nunique():,} comorbidade(s)"
                + (f" · {fora} fora do período escolhido" if fora else "")
-               + ". Losango amarelo = registrada antes do sentinela; cinza = depois. "
+               + ". Losango azul-turquesa = registrada antes do sentinela; magenta vazado = depois. "
                  "A faixa vermelha clara marca os 24 meses antes do sentinela.")
 
 
@@ -309,6 +309,20 @@ def aba_comorbidades(pid, sentinela, esconder):
     with st.expander(f"Linhas originais da view ({len(det):,})"):
         tab = _sem_vazias(det, esconder)
         st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(tab))
+
+
+# Campos que repetem outro: o sentinela É o 1º evento oncológico de quem tem DRG de câncer, e
+# tipo_cancer já resume os cancer_<tipo>.
+REPETEM = {"primeiro_onco_data": "sentinela_data", "primeiro_onco_evento": "sentinela_evento"}
+RESUMIDOS_EM_TIPO = ("cancer_pulmao", "cancer_prostata", "cancer_colorretal", "cancer_drg")
+
+
+def campos_do_resumo(meta):
+    """Linha do paciente sem id_pessoa e sem campos que repetem o valor de outro."""
+    m = meta.drop(["id_pessoa", *RESUMIDOS_EM_TIPO], errors="ignore")
+    repetidos = [c for c, igual in REPETEM.items()
+                 if c in m and igual in m and pd.notna(m[c]) and str(m[c]) == str(m[igual])]
+    return m.drop(repetidos)
 
 
 def _sem_vazias(df, esconder):
@@ -364,7 +378,7 @@ def paciente():
             with abas[1]:
                 aba_comorbidades(pid, t.sentinela, esconder)
             with abas[2]:
-                campos = m.drop("id_pessoa", errors="ignore")
+                campos = campos_do_resumo(m)
                 resumo = pd.DataFrame({"campo": campos.index,
                                        "valor": [None if pd.isna(v) else str(v) for v in campos],
                                        "descrição": [descricao(c) for c in campos.index]})
