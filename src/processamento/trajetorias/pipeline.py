@@ -149,6 +149,7 @@ class PipelineTrajetorias:
             if arq.exists():
                 ev = pd.read_parquet(arq, columns=["id_pessoa", "data", "valor_unitario", "oncologico", "rotulo"])
                 resumos.append(resumo_por_paciente(ev))
+                log(f"resumo dos eventos {b + 1}/{self.cfg.n_buckets}: {len(ev):,} eventos")
         resumo = pd.concat(resumos, ignore_index=True) if resumos else pd.DataFrame(columns=COLUNAS_RESUMO)
         rel = RelatorioQualidade()
         for k, v in RelatorioQualidade.carregar(self.layout.qualidade).contagens.items():
