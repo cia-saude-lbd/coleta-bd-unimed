@@ -21,6 +21,7 @@ CONTADORES_DIMENSAO = [
     ("chave_invalida", "linhas sem id_pessoa válido (descartadas)"),
     ("linhas_colapsadas", "linhas colapsadas em 1 por paciente"),
     ("titularidade_ambigua", "pacientes TITULAR e DEPENDENTE ao mesmo tempo"),
+    ("linhas_sem_comorbidade", "linhas sem comorbidade (programas de cuidado; não contam)"),
     ("ausente", "view não encontrada"),
     ("vazia", "view vazia"),
 ]

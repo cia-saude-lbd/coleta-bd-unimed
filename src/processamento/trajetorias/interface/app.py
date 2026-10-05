@@ -31,6 +31,8 @@ if getattr(sys.modules.get("trajetorias"), "_versao", VERSAO_CODIGO) != VERSAO_C
 import trajetorias  # noqa: E402
 trajetorias._versao = VERSAO_CODIGO
 from trajetorias.config.config import Config  # noqa: E402
+from trajetorias.consulta.comorbidades import (coluna_descricao, colunas_de_data, figura_comparada,  # noqa: E402
+                                               linha_do_tempo)
 from trajetorias.consulta.limpeza import ResumoLimpeza  # noqa: E402
 from trajetorias.interface.dicionario import colunas, descricao  # noqa: E402
 from trajetorias.interface.introducao import AJUDA_GRUPO, guia_sankey, introducao, nota_grupos  # noqa: E402
@@ -252,7 +254,29 @@ def grafico(t):
         fmt = "%m/%Y" if gran == "mês" else "%d/%m/%Y"
         inicio, fim = c3.select_slider("Período", options=periodos, value=(inicio, fim),
                                        format_func=lambda p: f"{p:{fmt}}", key=f"per::{t.id_pessoa}::{gran}")
-    st.plotly_chart(t.figura_linhas(gran, rotulos, inicio=inicio, fim=fim), width="stretch")
+
+    # Comorbidades logo abaixo, no mesmo eixo de tempo, para comparar com a trajetória.
+    com = carregar_detalhe(PASTA, VERSAO, "comorbidades", t.id_pessoa)
+    datas = colunas_de_data(com) if not com.empty else []
+    if not datas:
+        st.plotly_chart(t.figura_linhas(gran, rotulos, inicio=inicio, fim=fim), width="stretch")
+        st.caption("Sem comorbidades registradas para este paciente." if com.empty else
+                   "As comorbidades deste paciente não têm data; veja a lista na aba Comorbidades.")
+        return
+    col_data = datas[0]
+    if len(datas) > 1:
+        col_data = st.selectbox("Data da comorbidade", datas, key=f"dtcom::{t.id_pessoa}",
+                                help="A view comorbidades tem mais de uma coluna de data; escolha qual usar.")
+    tl = linha_do_tempo(com, col_data, coluna_descricao(com))
+    completo = inicio == periodos[0] and fim == periodos[-1]     # período inteiro: mostra todas as comorbidades
+    st.plotly_chart(figura_comparada(t, tl, gran, rotulos, inicio=inicio, fim=fim, expandir=completo),
+                    width="stretch")
+    fora = 0 if completo else int(((tl["data"] < inicio) | (tl["data"] > fim + pd.Timedelta(days=31))).sum())
+    st.caption(f"Comorbidades pela coluna `{col_data}`: {len(tl):,} registro(s) de "
+               f"{tl['comorbidade'].nunique():,} comorbidade(s)"
+               + (f" · {fora} fora do período escolhido" if fora else "")
+               + ". Losango amarelo = registrada antes do sentinela; cinza = depois. "
+                 "A faixa vermelha clara marca os 24 meses antes do sentinela.")
 
 
 COLUNAS_PRINCIPAIS = ["data", "rotulo", "procedimento", "especialidade", "oncologico",

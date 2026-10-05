@@ -102,3 +102,41 @@ def test_sankey_demais_eventos(repo):
     a = AnaliseSankey(repo.eventos_de(repo.coorte("cancer")), repo.pacientes())
     nos, _ = a.fluxos(top_k=1)
     assert "demais eventos" in set(nos["rotulo"]) and "outros" not in set(nos["rotulo"])
+
+
+def test_idade_atual_pela_data_de_nascimento(repo):
+    from trajetorias.consulta.repositorio import idade_em
+    nasc = pd.Series(pd.to_datetime(["1983-09-17", "1983-09-17", "2000-02-29"]))
+    assert idade_em(nasc, "2026-06-22").tolist()[:2] == [42, 42]          # = coluna idade da view
+    assert idade_em(nasc, "2026-09-17").tolist()[:2] == [43, 43]          # faz aniversário no dia
+    assert idade_em(nasc, "2026-09-16").tolist()[0] == 42
+    pac = repo.pacientes().set_index("id_pessoa")
+    esperado = idade_em(pac["data_nascimento"], pd.Timestamp.today().normalize())
+    assert pac["idade_atual"].equals(esperado)
+
+
+
+def test_comorbidades_como_linha_do_tempo(repo):
+    from trajetorias.consulta.comorbidades import (coluna_descricao, colunas_de_data, figura_comparada,
+                                                   linha_do_tempo)
+    com = repo.detalhe("comorbidades", 1)
+    assert colunas_de_data(com) == ["dat_evento"]                      # data_atualizacao não é clínica
+    assert coluna_descricao(com) == "dsc_comorbidade"
+    tl = linha_do_tempo(com, "dat_evento", "dsc_comorbidade")
+    assert tl["comorbidade"].tolist() == ["Hipertensão não complicada", "Diabetes não complicada", "DPOC"]
+    assert tl["classificacao"].tolist() == ["OURO", "PRATA", "BRONZE"]           # programa HAS ficou fora
+    fig = figura_comparada(repo.trajetoria(1), tl, "mês")
+    nomes = {tr.name for tr in fig.data}
+    assert {"registrada antes do sentinela", "registrada depois do sentinela"} <= nomes
+    antes = next(tr for tr in fig.data if tr.name == "registrada antes do sentinela")
+    assert list(antes.y) == ["Hipertensão não complicada", "Diabetes não complicada"]  # DPOC é depois
+    assert any(sh.type == "rect" for sh in fig.layout.shapes)                        # faixa dos 24 meses
+    rng = fig.layout.xaxis.range
+    assert pd.Timestamp(rng[0]) < pd.Timestamp("2018-03-01")                         # eixo cobre as comorbidades
+
+
+def test_comorbidades_escolhe_coluna_de_data_pelo_nome():
+    from trajetorias.consulta.comorbidades import colunas_de_data
+    df = pd.DataFrame({"id_pessoa": [1], "dat_atualizacao": ["2020-01-01"], "dat_diagnostico": ["2019-01-01"],
+                       "dat_vazia": [None], "dsc_comorbidade": ["X"]})
+    assert colunas_de_data(df) == ["dat_diagnostico"]                    # atualização não é data clínica

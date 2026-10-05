@@ -14,6 +14,14 @@ from ..config.config import Config
 DIAS_POR_MES = 30.4375
 
 
+def idade_em(nascimento, data):
+    """Anos completos em `data` (como se conta idade: só faz aniversário no dia)."""
+    nasc = pd.to_datetime(nascimento)
+    data = pd.Timestamp(data)
+    antes_do_aniversario = (nasc.dt.month > data.month) | ((nasc.dt.month == data.month) & (nasc.dt.day > data.day))
+    return (data.year - nasc.dt.year - antes_do_aniversario.astype(int)).astype("Int64")
+
+
 @dataclass
 class Trajetoria:
     id_pessoa: int
@@ -105,8 +113,14 @@ class RepositorioTrajetorias:
         return json.loads(self.layout.qualidade.read_text(encoding="utf-8"))
 
     def pacientes(self):
+        """Tabela de pacientes + `idade_atual`, calculada hoje pela data de nascimento (a coluna
+        `idade` da view pessoa é a idade no dia da extração, inclusive de quem já saiu do plano)."""
         if self._pac is None:
             self._pac = pd.read_parquet(self.layout.pacientes)
+            if "data_nascimento" in self._pac:
+                pos = self._pac.columns.get_loc("data_nascimento") + 1
+                self._pac.insert(pos, "idade_atual",
+                                 idade_em(self._pac["data_nascimento"], pd.Timestamp.today().normalize()))
         return self._pac
 
     def coorte(self, grupo="cancer", tipo=None):

@@ -94,10 +94,23 @@ def base(tmp_path):
         "dsc_drg_refinado": [None] * 5,
         "qtd_dias_permanencia_real": [5.0, -1.0, 3.0, 2.0, 7.0],
     }), v / "drg")
-    for k, ids in {"00": [], "01": [1], "02": [2]}.items():
-        _gravar(pd.DataFrame({"id_pessoa": pd.Series(ids, dtype="int64"),
-                              "dsc_comorbidade": ["HIPERTENSAO"] * len(ids)}),
-                v / "comorbidades" / f"parte={k}")
+    # Como a view real: comorbidades (origem RCS) e programas de cuidado (origem CUIDADO, sem
+    # comorbidade). Paciente 1 (sentinela 2020-01-10): 2 comorbidades antes e 1 depois + 1 programa.
+    nsa = "NAO SE APLICA"
+    rcs = lambda i, d, dt, cl: (i, nsa, nsa, None, f"{dt} 00:00:00", d, cl, "RCS")           # noqa: E731
+    cuidado = lambda i, cod: (i, cod, '{"ParticipaAD":"NÃO"}', "2026-09-17 11:24:35", nsa, nsa, nsa,  # noqa: E731
+                              "CUIDADO")
+    partes = {"00": [],
+              "01": [rcs(1, "Hipertensão não complicada", "2018-03-01", "OURO"),
+                     rcs(1, "Diabetes não complicada", "2019-11-20", "PRATA"),
+                     rcs(1, "DPOC", "2020-03-01", "BRONZE"), cuidado(1, "HAS")],
+              "02": [rcs(2, "Hipertensão não complicada", "2017-06-01", "OURO"), cuidado(2, "UNIMEDBH")]}
+    colunas = ["id_pessoa", "codigo", "atributos", "data_atualizacao", "dat_evento", "dsc_comorbidade",
+               "dsc_classificacao", "dsc_origem"]
+    for k, linhas in partes.items():
+        df = pd.DataFrame(linhas, columns=colunas).astype({"id_pessoa": "int64"})
+        df["data_atualizacao"] = pd.to_datetime(df["data_atualizacao"])
+        _gravar(df, v / "comorbidades" / f"parte={k}")
 
     return Config(base_views=v, saida=tmp_path / "saida", data_inicio="2015-01-01",
                   data_fim="2025-12-31", n_buckets=4)

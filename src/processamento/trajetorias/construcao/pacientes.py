@@ -176,10 +176,14 @@ class DimensaoDRG(Dimensao):
 
 
 class DimensaoComorbidades(Dimensao):
+    """A view mistura comorbidades (dsc_origem = RCS: dsc_comorbidade + dat_evento) com programas de
+    cuidado (dsc_origem = CUIDADO: só codigo/atributos, sem comorbidade). Só as primeiras contam."""
     view = "comorbidades"
 
     def _descritor(self):
         cols = self.fonte.colunas(self.view)
+        if "dsc_comorbidade" in cols:
+            return "dsc_comorbidade"
         return (next((c for c in cols if c.startswith("dsc_")), None)
                 or next((c for c in cols if c.startswith("cod_")), None))
 
@@ -193,12 +197,14 @@ class DimensaoComorbidades(Dimensao):
             self.rel.somar(f"{self.view}_vazia", 1)
             return None
         df = self.por_pessoa(limpar_sentinelas(df))
-        out = pd.DataFrame({"n_comorbidades": df.groupby("id_pessoa").size()})
-        if desc:
-            lista = (df.dropna(subset=[desc]).astype({desc: "string"})
-                     .drop_duplicates(["id_pessoa", desc]).sort_values(["id_pessoa", desc])
-                     .groupby("id_pessoa")[desc].agg("; ".join))
-            out["comorbidades"] = lista.astype("string")
+        if not desc:
+            return pd.DataFrame({"n_comorbidades": df.groupby("id_pessoa").size()}).reset_index()
+        # linha sem comorbidade ("NAO SE APLICA" -> nulo) é programa de cuidado, não conta
+        com = df.dropna(subset=[desc]).astype({desc: "string"})
+        self.rel.somar(f"{self.view}_linhas_sem_comorbidade", len(df) - len(com))
+        com = com.drop_duplicates(["id_pessoa", desc]).sort_values(["id_pessoa", desc])
+        g = com.groupby("id_pessoa")[desc]
+        out = pd.DataFrame({"n_comorbidades": g.size(), "comorbidades": g.agg("; ".join).astype("string")})
         return out.reset_index()
 
 

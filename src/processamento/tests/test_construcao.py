@@ -123,7 +123,9 @@ def test_grupos_e_sentinela(repo):
     assert p.loc[2, "sentinela_evento"] == "quimioterapia"   # MEDICAMENTO oncológico mantido
     assert p.loc[4, "tipo_cancer"] == "colorretal"
     assert p.loc[6, "n_eventos"] == 0
-    assert p.loc[1, "n_comorbidades"] == 1 and p.loc[3, "n_comorbidades"] == 0
+    assert p.loc[1, "n_comorbidades"] == 3 and p.loc[3, "n_comorbidades"] == 0     # programa não conta
+    assert p.loc[2, "comorbidades"] == "Hipertensão não complicada"
+    assert repo.qualidade()["contagens"]["comorbidades_linhas_sem_comorbidade"] == 2
     assert p.loc[2, "cidade"] == "CONTAGEM"                  # endereco.id_pessoa era float
     assert pd.isna(p.loc[2, "dias_internacao_total"])        # -1 virou nulo
     assert p.loc[1, "idade_no_sentinela"] == 68.7     # carteirinha mais recente
@@ -169,7 +171,9 @@ def test_detalhes_das_dimensoes(repo):
     end = repo.detalhe("endereco", 2)
     assert end["id_pessoa"].tolist() == [2] and end["nom_cidade"].tolist() == ["CONTAGEM"]
     assert len(repo.detalhe("drg", 6)) == 1                            # paciente só com DRG
-    assert repo.detalhe("comorbidades", 2)["dsc_comorbidade"].tolist() == ["HIPERTENSAO"]
+    com = repo.detalhe("comorbidades", 2)
+    assert com["dsc_comorbidade"].dropna().tolist() == ["Hipertensão não complicada"]
+    assert set(com["dsc_origem"]) == {"RCS", "CUIDADO"}                  # ficha mostra os dois
     assert repo.detalhe("pessoa", 999).empty
 
 

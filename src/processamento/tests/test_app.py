@@ -250,3 +250,11 @@ def test_app_guia_do_sankey(repo, monkeypatch):
     texto = " ".join(m.value for m in at.markdown)
     assert "#### Como é montado" in texto and "#### Exemplo de uso" in texto
     assert "veja **\"Como usar e como ler" in texto                       # introdução só aponta
+
+
+def test_app_trajetoria_com_comorbidades(repo, monkeypatch):
+    at = _abrir(repo, monkeypatch)                     # paciente 1: 3 comorbidades com data
+    assert any("Comorbidades pela coluna `dat_evento`: 3 registro(s)" in c.value for c in at.caption)
+    at.text_input[0].set_value("3").run()              # paciente 3: sem comorbidades
+    assert not at.exception, at.exception
+    assert any("Sem comorbidades registradas" in c.value for c in at.caption)

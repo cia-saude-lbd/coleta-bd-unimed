@@ -222,7 +222,7 @@ o Sankey"**, no topo da aba Sankey.
 | Aba | Para quê |
 |---|---|
 | **Sankey** | Caminho dos pacientes do grupo `cancer` nos meses antes do sentinela. Filtre por período (0–3, 3–6, 6–12 e 12–24 meses antes) e pelo evento sentinela; cada caixa se limpa sozinha, ou todas com "Limpar filtros" |
-| **Paciente** | Escolha um paciente: gráfico da trajetória, eventos e ficha (cadastro, endereços, DRG, comorbidades) |
+| **Paciente** | Escolha um paciente: gráfico da trajetória com as **comorbidades logo abaixo, no mesmo eixo de tempo** (e o sentinela destacado nos dois), eventos e ficha (cadastro, endereços, DRG, comorbidades) |
 | **Limpeza dos dados** | O que foi descartado ou ajustado entre a view requisitante e os eventos finais |
 
 Passe o mouse no **cabeçalho de qualquer tabela** para ver o que cada coluna significa.
