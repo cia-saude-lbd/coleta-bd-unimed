@@ -54,7 +54,9 @@ DESCRICOES = {
     "sentinela_data": "Data do sentinela: 1º evento oncológico de quem tem DRG de câncer",
     "sentinela_evento": "Rótulo do evento sentinela",
     "grupo": "cancer, cancer_sem_data, onco_sem_drg ou controle (ver aba Limpeza dos dados)",
-    "idade_no_sentinela": "Idade, em anos, na data do sentinela",
+    "idade_no_sentinela": "Idade, em anos, na data do sentinela (calculada pela data de nascimento)",
+    "idade_atual": "Idade hoje, em anos completos, calculada pela data de nascimento (vale mesmo para "
+                   "quem já saiu do plano; não sabemos se a pessoa está viva)",
     "n_comorbidades": "Nº de comorbidades registradas",
     "comorbidades": "Comorbidades registradas, separadas por ;",
 
@@ -65,7 +67,8 @@ DESCRICOES = {
     "dat_exclusao_cliente": "Data de saída do plano; vazio = ativo",
     "ind_cliente_assistencial": "Indicador de cliente com cobertura assistencial",
     "cod_tipo_produto": "Tipo de produto/plano",
-    "idade": "Idade informada na view",
+    "idade": "Idade que veio pronta na view pessoa: a idade em 22/06/2026 (dia da extração), para todos, "
+             "inclusive quem saiu do plano anos antes. Não use; veja idade_no_sentinela e idade_atual na aba Resumo",
     "dat_nascimento": "Data de nascimento",
     "cod_tipo_sexo": "Sexo",
     "dsc_titularidade": "TITULAR ou DEPENDENTE no contrato",
@@ -93,8 +96,14 @@ DESCRICOES = {
     "qtd_dias_perman_prev_alt_refin": "Permanência prevista pelo DRG refinado, em dias (referência da alta)",
     "qtd_dias_permanencia_real": "Dias que o paciente de fato ficou internado",
 
-    # --- view comorbidades
-    "dsc_comorbidade": "Nome da comorbidade registrada",
+    # --- view comorbidades (mistura comorbidades, origem RCS, e programas de cuidado, origem CUIDADO)
+    "dsc_comorbidade": "Nome da comorbidade (só nas linhas de origem RCS; vazio nos programas de cuidado)",
+    "dat_evento": "Data do evento clínico que registrou a comorbidade (só na origem RCS)",
+    "dsc_classificacao": "Classificação do registro da comorbidade: OURO, PRATA ou BRONZE (origem RCS)",
+    "dsc_origem": "RCS = comorbidade; CUIDADO = programa ou linha de cuidado em que o paciente está",
+    "codigo": "Código do programa de cuidado (ex.: IDOSOS, HAS, DIABETES, ASMA, TEA; origem CUIDADO)",
+    "atributos": "Detalhes do programa de cuidado, em JSON (ex.: ParticipaAD, DatAtendimento, Identificador)",
+    "data_atualizacao": "Data em que o registro foi atualizado no sistema (não é data clínica)",
 
     # --- Sankey
     "janela": "Período antes do sentinela (ex.: -3 a 0m = nos 3 meses antes)",

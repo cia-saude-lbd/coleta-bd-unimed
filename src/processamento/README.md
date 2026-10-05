@@ -29,6 +29,11 @@ poetry run pytest                                                           # te
 `processar` é retomável (mês já feito é pulado); `--forcar` reprocessa tudo — obrigatório depois
 de mudar `regras.py`.
 
+## Consultar os dados
+
+Passo a passo em Python (pacientes, eventos, grupos, base inteira): [TUTORIAL_CONSULTA.md](TUTORIAL_CONSULTA.md)
+ou, pronto para rodar, o notebook [`src/analise/04_consulta_trajetorias.ipynb`](../analise/04_consulta_trajetorias.ipynb).
+
 ## Rodando no servidor (sumatra)
 
 As pastas vêm do `.env` da raiz do repositório (o mesmo da coleta; modelo em `.env.example`):
@@ -75,6 +80,7 @@ src/processamento/
 │   ├── consulta/              LÊ o que o pipeline gravou
 │   │   ├── repositorio.py     Trajetoria (1 paciente) + RepositorioTrajetorias
 │   │   ├── sankey.py          AnaliseSankey: janelas antes do sentinela, filtros, figura
+│   │   ├── comorbidades.py    comorbidades como linha do tempo, abaixo da trajetória
 │   │   └── limpeza.py         ResumoLimpeza: funil de descartes, dimensões, grupos
 │   └── interface/
 │       ├── cli.py             main.py: processar, qualidade, app
