@@ -32,7 +32,7 @@ import trajetorias  # noqa: E402
 trajetorias._versao = VERSAO_CODIGO
 from trajetorias.config.config import Config  # noqa: E402
 from trajetorias.consulta.comorbidades import (coluna_descricao, colunas_de_data, figura_comparada,  # noqa: E402
-                                               linha_do_tempo)
+                                               linha_do_tempo, separar)
 from trajetorias.consulta.limpeza import ResumoLimpeza  # noqa: E402
 from trajetorias.interface.dicionario import colunas, descricao  # noqa: E402
 from trajetorias.interface.introducao import AJUDA_GRUPO, guia_sankey, introducao, nota_grupos  # noqa: E402
@@ -281,8 +281,34 @@ def grafico(t):
 
 COLUNAS_PRINCIPAIS = ["data", "rotulo", "procedimento", "especialidade", "oncologico",
                       "mes_relativo_sentinela"]
-TITULOS_DETALHE = {"pessoa": "Cadastro (pessoa)", "endereco": "Endereços",
-                   "drg": "Internações (DRG)", "comorbidades": "Comorbidades"}
+TITULOS_DETALHE = {"pessoa": "Cadastro (pessoa)", "endereco": "Endereços", "drg": "Internações (DRG)"}
+ABAS_FICHA = ["Eventos", "Comorbidades", "Resumo"] + list(TITULOS_DETALHE.values())
+
+
+def aba_comorbidades(pid, sentinela, esconder):
+    """A view mistura comorbidades e programas de cuidado: uma tabela para cada."""
+    det = carregar_detalhe(PASTA, VERSAO, "comorbidades", pid).drop(columns="id_pessoa", errors="ignore")
+    if det.empty:
+        st.info("Sem registros de comorbidades para este paciente.")
+        return
+    comorb, programas = separar(det, sentinela)
+    st.markdown(f"**Comorbidades** — {len(comorb):,} registro(s) de {comorb['comorbidade'].nunique():,} "
+                "comorbidade(s), em ordem de data")
+    if comorb.empty:
+        st.caption("Nenhuma comorbidade registrada.")
+    else:
+        tab = _sem_vazias(comorb, esconder)
+        st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(tab))
+    st.markdown(f"**Programas de cuidado** — {len(programas):,} programa(s) em que o paciente está "
+                "(linhas de cuidado e produtos; não são comorbidades)")
+    if programas.empty:
+        st.caption("Nenhum programa de cuidado.")
+    else:
+        tab = _sem_vazias(programas, esconder)
+        st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(tab))
+    with st.expander(f"Linhas originais da view ({len(det):,})"):
+        tab = _sem_vazias(det, esconder)
+        st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(tab))
 
 
 def _sem_vazias(df, esconder):
@@ -329,20 +355,22 @@ def paciente():
 
             st.subheader("Ficha do paciente")
             esconder = st.toggle("Esconder colunas vazias", value=True, key=f"vazias::{pid}")
-            abas = st.tabs(["Eventos", "Resumo"] + [TITULOS_DETALHE[v] for v in TITULOS_DETALHE])
+            abas = st.tabs(ABAS_FICHA)
             with abas[0]:
                 if t.eventos.empty:
                     st.info("Sem eventos.")
                 else:
                     tabela_paginada(t, esconder)
             with abas[1]:
+                aba_comorbidades(pid, t.sentinela, esconder)
+            with abas[2]:
                 campos = m.drop("id_pessoa", errors="ignore")
                 resumo = pd.DataFrame({"campo": campos.index,
                                        "valor": [None if pd.isna(v) else str(v) for v in campos],
                                        "descrição": [descricao(c) for c in campos.index]})
                 resumo = resumo.dropna(subset=["valor"]) if esconder else resumo
                 st.dataframe(resumo, hide_index=True, width="stretch", column_config=colunas(resumo))
-            for aba, view in zip(abas[2:], TITULOS_DETALHE):
+            for aba, view in zip(abas[3:], TITULOS_DETALHE):
                 with aba:
                     # o paciente já está escolhido acima: id_pessoa não precisa aparecer
                     det = carregar_detalhe(PASTA, VERSAO, view, pid).drop(columns="id_pessoa", errors="ignore")

@@ -258,3 +258,12 @@ def test_app_trajetoria_com_comorbidades(repo, monkeypatch):
     at.text_input[0].set_value("3").run()              # paciente 3: sem comorbidades
     assert not at.exception, at.exception
     assert any("Sem comorbidades registradas" in c.value for c in at.caption)
+
+
+def test_app_aba_comorbidades_antes_do_resumo(repo, monkeypatch):
+    at = _abrir(repo, monkeypatch)                       # paciente 1
+    rotulos = [aba.label for aba in at.tabs]
+    assert rotulos.index("Eventos") < rotulos.index("Comorbidades") < rotulos.index("Resumo")
+    tabelas = [d.value for d in at.dataframe]
+    assert any(list(t.columns[:3]) == ["data", "comorbidade", "classificacao"] for t in tabelas)
+    assert any("programa" in t.columns and "cid" in t.columns for t in tabelas)

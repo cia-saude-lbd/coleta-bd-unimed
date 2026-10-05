@@ -54,7 +54,7 @@ DESCRICOES = {
     "sentinela_data": "Data do sentinela: 1º evento oncológico de quem tem DRG de câncer",
     "sentinela_evento": "Rótulo do evento sentinela",
     "grupo": "cancer, cancer_sem_data, onco_sem_drg ou controle (ver aba Limpeza dos dados)",
-    "idade_no_sentinela": "Idade, em anos, na data do sentinela (calculada pela data de nascimento)",
+    "idade_no_sentinela": "Idade, em anos completos, na data do sentinela (calculada pela data de nascimento)",
     "idade_atual": "Idade hoje, em anos completos, calculada pela data de nascimento (vale mesmo para "
                    "quem já saiu do plano; não sabemos se a pessoa está viva)",
     "n_comorbidades": "Nº de comorbidades registradas",
@@ -104,6 +104,15 @@ DESCRICOES = {
     "codigo": "Código do programa de cuidado (ex.: IDOSOS, HAS, DIABETES, ASMA, TEA; origem CUIDADO)",
     "atributos": "Detalhes do programa de cuidado, em JSON (ex.: ParticipaAD, DatAtendimento, Identificador)",
     "data_atualizacao": "Data em que o registro foi atualizado no sistema (não é data clínica)",
+    "comorbidade": "Nome da comorbidade (dsc_comorbidade)",
+    "classificacao": "Classificação do registro: OURO, PRATA ou BRONZE (significado a confirmar com a Unimed)",
+    "programa": "Programa ou linha de cuidado (codigo); UNIMEDBH, AMPLA, UNIFACIL parecem produtos/planos",
+    "cid": "CID informado no programa (Identificador ou COD_CID dos atributos), quando é um código CID",
+    "lesao_orgao_alvo": "Programa registra lesão de órgão-alvo (ComLesao), ex.: hipertensão ou diabetes complicados",
+    "categoria_lesao": "Onde é a lesão de órgão-alvo (Categoria): CARDIO, NEURO, FERIDA, MÚLTIPLA...",
+    "data_lesao": "Data da lesão de órgão-alvo (DataLesao)",
+    "atencao_domiciliar": "Participa de atenção domiciliar (ParticipaAD)",
+    "outros": "Demais atributos do programa (sem o nº de processo judicial)",
 
     # --- Sankey
     "janela": "Período antes do sentinela (ex.: -3 a 0m = nos 3 meses antes)",

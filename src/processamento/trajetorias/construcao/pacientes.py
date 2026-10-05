@@ -250,8 +250,10 @@ class ConstrutorPacientes:
 
         pac = DetectorSentinela(self.classificador.tipos).aplicar(base)
         if "data_nascimento" in pac:
-            pac["idade_no_sentinela"] = ((pac["sentinela_data"] - pac["data_nascimento"])
-                                         .dt.days / 365.25).round(1)
+            # anos completos: só faz aniversário no dia (83 anos e 5 meses = 83)
+            nasc, sent = pac["data_nascimento"], pac["sentinela_data"]
+            antes = (nasc.dt.month > sent.dt.month) | ((nasc.dt.month == sent.dt.month) & (nasc.dt.day > sent.dt.day))
+            pac["idade_no_sentinela"] = (sent.dt.year - nasc.dt.year - antes.astype(int)).astype("Int64")
         for g, n in pac["grupo"].value_counts().items():
             self.rel.somar(f"grupo_{g}", n)
         return pac.sort_values("id_pessoa").reset_index(drop=True)

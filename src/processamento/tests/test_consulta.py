@@ -140,3 +140,38 @@ def test_comorbidades_escolhe_coluna_de_data_pelo_nome():
     df = pd.DataFrame({"id_pessoa": [1], "dat_atualizacao": ["2020-01-01"], "dat_diagnostico": ["2019-01-01"],
                        "dat_vazia": [None], "dsc_comorbidade": ["X"]})
     assert colunas_de_data(df) == ["dat_diagnostico"]                    # atualização não é data clínica
+
+
+def test_idade_no_sentinela_em_anos_completos(repo, tmp_path):
+    """Também corrige processamentos antigos, que gravaram a idade com decimal (ex.: 83.4)."""
+    from trajetorias.consulta.repositorio import RepositorioTrajetorias, idade_em
+    sent = pd.Series(pd.to_datetime(["2020-01-10", "2020-05-01", "2020-04-30", None]))
+    nasc = pd.Series(pd.to_datetime(["1951-05-01", "1951-05-01", "1951-05-01", "1951-05-01"]))
+    assert idade_em(nasc, sent).tolist()[:3] == [68, 69, 68] and pd.isna(idade_em(nasc, sent)[3])
+
+    arq = repo.layout.pacientes                          # simula um pacientes.parquet antigo
+    antigo = pd.read_parquet(arq)
+    antigo["idade_no_sentinela"] = antigo["idade_no_sentinela"].astype("float") + 0.7
+    antigo.to_parquet(arq, index=False)
+    p = RepositorioTrajetorias(repo.pasta).pacientes().set_index("id_pessoa")
+    assert p.loc[1, "idade_no_sentinela"] == 68
+
+
+
+def test_separa_comorbidades_de_programas(repo):
+    from trajetorias.consulta.comorbidades import separar
+    comorb, prog = separar(repo.detalhe("comorbidades", 1), pd.Timestamp("2020-01-10"))
+    assert comorb["comorbidade"].tolist() == ["Hipertensão não complicada", "Diabetes não complicada", "DPOC"]
+    assert comorb["mes_relativo_sentinela"].tolist() == [-23, -2, 1]
+    has = prog.iloc[0]
+    assert has["programa"] == "HAS" and has["cid"] == "I10" and has["lesao_orgao_alvo"] == "sim"
+    assert has["categoria_lesao"] == "CARDIO" and has["data"] == pd.Timestamp("2019-08-05")
+    assert has["outros"] == "Fonte: RCS"
+
+
+def test_programa_sem_processo_judicial():
+    from trajetorias.consulta.comorbidades import separar
+    df = pd.DataFrame({"codigo": ["UNIMEDBH"], "atributos": ['{"ComLiminarAberta":"SIM","NumeroProcesso":"5161274-07"}'],
+                       "dsc_comorbidade": [None]})
+    _, prog = separar(df)
+    assert "5161274" not in str(prog["outros"].iloc[0]) and "ComLiminarAberta: SIM" in prog["outros"].iloc[0]

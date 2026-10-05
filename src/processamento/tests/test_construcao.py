@@ -128,7 +128,7 @@ def test_grupos_e_sentinela(repo):
     assert repo.qualidade()["contagens"]["comorbidades_linhas_sem_comorbidade"] == 2
     assert p.loc[2, "cidade"] == "CONTAGEM"                  # endereco.id_pessoa era float
     assert pd.isna(p.loc[2, "dias_internacao_total"])        # -1 virou nulo
-    assert p.loc[1, "idade_no_sentinela"] == 68.7     # carteirinha mais recente
+    assert p.loc[1, "idade_no_sentinela"] == 68       # anos completos; carteirinha mais recente
 
 
 def test_trajetoria_de_um_paciente(repo):

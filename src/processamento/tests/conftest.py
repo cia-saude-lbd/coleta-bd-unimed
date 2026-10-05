@@ -98,12 +98,14 @@ def base(tmp_path):
     # comorbidade). Paciente 1 (sentinela 2020-01-10): 2 comorbidades antes e 1 depois + 1 programa.
     nsa = "NAO SE APLICA"
     rcs = lambda i, d, dt, cl: (i, nsa, nsa, None, f"{dt} 00:00:00", d, cl, "RCS")           # noqa: E731
-    cuidado = lambda i, cod: (i, cod, '{"ParticipaAD":"NÃO"}', "2026-09-17 11:24:35", nsa, nsa, nsa,  # noqa: E731
-                              "CUIDADO")
+    cuidado = lambda i, cod, attr='{"ParticipaAD":"NÃO"}': (i, cod, attr, "2026-09-17 11:24:35",  # noqa: E731
+                                                              nsa, nsa, nsa, "CUIDADO")
     partes = {"00": [],
               "01": [rcs(1, "Hipertensão não complicada", "2018-03-01", "OURO"),
                      rcs(1, "Diabetes não complicada", "2019-11-20", "PRATA"),
-                     rcs(1, "DPOC", "2020-03-01", "BRONZE"), cuidado(1, "HAS")],
+                     rcs(1, "DPOC", "2020-03-01", "BRONZE"),
+                     cuidado(1, "HAS", '{"Categoria":"CARDIO","ComLesao":"true","DatAtendimento":"2019-08-05",'
+                                       '"DataLesao":"2019-09-01","Fonte":"RCS","Identificador":"I10"}')],
               "02": [rcs(2, "Hipertensão não complicada", "2017-06-01", "OURO"), cuidado(2, "UNIMEDBH")]}
     colunas = ["id_pessoa", "codigo", "atributos", "data_atualizacao", "dat_evento", "dsc_comorbidade",
                "dsc_classificacao", "dsc_origem"]

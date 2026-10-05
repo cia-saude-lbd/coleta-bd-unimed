@@ -15,11 +15,17 @@ DIAS_POR_MES = 30.4375
 
 
 def idade_em(nascimento, data):
-    """Anos completos em `data` (como se conta idade: só faz aniversário no dia)."""
+    """Anos completos em `data` (como se conta idade: só faz aniversário no dia). `data` pode ser
+    uma data só ou uma coluna de datas (uma por pessoa)."""
     nasc = pd.to_datetime(nascimento)
-    data = pd.Timestamp(data)
-    antes_do_aniversario = (nasc.dt.month > data.month) | ((nasc.dt.month == data.month) & (nasc.dt.day > data.day))
-    return (data.year - nasc.dt.year - antes_do_aniversario.astype(int)).astype("Int64")
+    if isinstance(data, pd.Series):
+        data = pd.to_datetime(data)
+        ano, mes, dia = data.dt.year, data.dt.month, data.dt.day
+    else:
+        data = pd.Timestamp(data)
+        ano, mes, dia = data.year, data.month, data.day
+    antes_do_aniversario = (nasc.dt.month > mes) | ((nasc.dt.month == mes) & (nasc.dt.day > dia))
+    return (ano - nasc.dt.year - antes_do_aniversario.astype(int)).astype("Int64")
 
 
 @dataclass
@@ -114,13 +120,17 @@ class RepositorioTrajetorias:
 
     def pacientes(self):
         """Tabela de pacientes + `idade_atual`, calculada hoje pela data de nascimento (a coluna
-        `idade` da view pessoa é a idade no dia da extração, inclusive de quem já saiu do plano)."""
+        `idade` da view pessoa é a idade no dia da extração, inclusive de quem já saiu do plano).
+        `idade_no_sentinela` é refeita em anos completos (processamentos antigos gravaram com decimal)."""
         if self._pac is None:
             self._pac = pd.read_parquet(self.layout.pacientes)
             if "data_nascimento" in self._pac:
                 pos = self._pac.columns.get_loc("data_nascimento") + 1
                 self._pac.insert(pos, "idade_atual",
                                  idade_em(self._pac["data_nascimento"], pd.Timestamp.today().normalize()))
+                if "sentinela_data" in self._pac:
+                    self._pac["idade_no_sentinela"] = idade_em(self._pac["data_nascimento"],
+                                                               self._pac["sentinela_data"])
         return self._pac
 
     def coorte(self, grupo="cancer", tipo=None):

@@ -61,15 +61,17 @@ def figura_comparada(t, comorb, granularidade="mês", rotulos=None, top=5, inici
     if fim is not None:
         s = s[s.index <= pd.Timestamp(fim)]
     nomes = comorb.groupby("comorbidade")["data"].min().sort_values().index.tolist()   # 1ª registrada em cima
-    alt_cima, alt_baixo = 330, max(150, 34 * len(nomes) + 50)
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08,
+    # alturas em pixels: painel de cima, vão (eixo + legenda dos eventos + título de baixo), painel de baixo
+    alt_cima, vao, alt_baixo = 330, 140, max(150, 34 * len(nomes) + 50)
+    area = alt_cima + vao + alt_baixo
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=vao / area,
                         row_heights=[alt_cima, alt_baixo],
                         subplot_titles=(f"Trajetória — eventos por {granularidade}",
                                         "Comorbidades — data de cada registro"))
 
     for c in s.columns:
         total = c == "total"
-        fig.add_trace(go.Scatter(x=s.index, y=s[c], name=c, mode="lines+markers", legendgroup="eventos",
+        fig.add_trace(go.Scatter(x=s.index, y=s[c], name=c, mode="lines+markers", legend="legend",
                                  line=dict(width=3 if total else 1.5, color="#444" if total else None,
                                            dash="dot" if total else "solid")), row=1, col=1)
 
@@ -91,7 +93,7 @@ def figura_comparada(t, comorb, granularidade="mês", rotulos=None, top=5, inici
             pts = comorb[m]
             if len(pts):
                 fig.add_trace(go.Scatter(
-                    x=pts["data"], y=pts["comorbidade"], mode="markers", name=nome,
+                    x=pts["data"], y=pts["comorbidade"], mode="markers", name=nome, legend="legend2",
                     customdata=pts[["classificacao"]].to_numpy(),
                     marker=dict(symbol="diamond", size=13, color=cor, line=dict(color="white", width=1)),
                     hovertemplate="<b>%{y}</b><br>%{x|%d/%m/%Y}<br>classificação: %{customdata[0]}"
@@ -122,6 +124,72 @@ def figura_comparada(t, comorb, granularidade="mês", rotulos=None, top=5, inici
     fig.update_xaxes(tickformat="%m/%Y" if granularidade == "mês" else "%d/%m/%Y", row=2, col=1)
     fig.update_yaxes(title_text="eventos", row=1, col=1)
     fig.update_yaxes(categoryorder="array", categoryarray=list(reversed(nomes)), row=2, col=1)
-    fig.update_layout(height=alt_cima + alt_baixo + 110, hovermode="closest",
-                      margin=dict(l=10, r=10, t=40, b=10), legend=dict(orientation="h", y=-0.08))
+    fundo_cima = fig.layout.yaxis.domain[0]                      # base do painel de cima
+    fig.update_layout(
+        height=area + 40 + 90, hovermode="closest", margin=dict(l=10, r=10, t=40, b=90),
+        legend=dict(orientation="h", x=0, xanchor="left", y=fundo_cima - 35 / area, yanchor="top",
+                    title=dict(text="Eventos: ")),
+        legend2=dict(orientation="h", x=0, xanchor="left", y=-35 / area, yanchor="top",
+                     title=dict(text="Comorbidades: ")),
+    )
     return fig
+
+
+# Programas de cuidado (origem CUIDADO): os detalhes vêm num JSON em `atributos`.
+CHAVES_DATA_PROGRAMA = ("DatAtendimento", "DataEntrada", "DataMarcacao", "DatPrimeiroCid", "DataDocumento",
+                        "DataAbertura")
+CHAVES_FORA = ("NumeroProcesso",)                  # nº de processo judicial: não é dado clínico
+
+
+def _json(texto):
+    import json
+    try:
+        d = json.loads(texto)
+        return d if isinstance(d, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def separar(df, sentinela=None):
+    """Linhas da view -> (comorbidades, programas de cuidado), cada uma numa tabela legível.
+    comorbidades: data, comorbidade, classificacao, mes_relativo_sentinela.
+    programas: programa, data, cid, lesao_orgao_alvo, categoria_lesao, data_lesao,
+    atencao_domiciliar, outros (demais atributos)."""
+    import re
+    import numpy as np
+    from .repositorio import DIAS_POR_MES
+
+    tem_desc = df["dsc_comorbidade"].notna() if "dsc_comorbidade" in df else pd.Series(False, index=df.index)
+    com = df[tem_desc]
+    col_data = (colunas_de_data(com) or [None])[0]
+    comorb = pd.DataFrame({
+        "data": pd.to_datetime(com[col_data], errors="coerce") if col_data else pd.NaT,
+        "comorbidade": com["dsc_comorbidade"].astype("string"),
+        "classificacao": com[COL_CLASSIFICACAO].astype("string") if COL_CLASSIFICACAO in com else pd.NA,
+    }).sort_values("data").reset_index(drop=True)
+    if sentinela is not None and pd.notna(sentinela):
+        dias = (comorb["data"] - pd.Timestamp(sentinela)).dt.days
+        comorb["mes_relativo_sentinela"] = np.floor(dias / DIAS_POR_MES).astype("Int64")
+
+    prog = df[~tem_desc]
+    linhas = []
+    for _, r in prog.iterrows():
+        a = _json(r.get("atributos"))
+        cid = a.get("COD_CID") or a.get("Identificador")
+        cid = cid if isinstance(cid, str) and re.fullmatch(r"[A-Z]\d{2,3}", cid.strip()) else None
+        usadas = {"COD_CID", "Identificador", "ComLesao", "Categoria", "DataLesao", "FonteLesao",
+                  "ParticipaAD", *CHAVES_DATA_PROGRAMA, *CHAVES_FORA}
+        data = next((a[k] for k in CHAVES_DATA_PROGRAMA if a.get(k)), None)
+        linhas.append({
+            "programa": r.get("codigo"),
+            "data": pd.to_datetime(data, errors="coerce"),
+            "cid": cid,
+            "lesao_orgao_alvo": {"true": "sim", "false": "não"}.get(str(a.get("ComLesao")).lower()),
+            "categoria_lesao": a.get("Categoria"),
+            "data_lesao": pd.to_datetime(a.get("DataLesao"), errors="coerce"),
+            "atencao_domiciliar": a.get("ParticipaAD"),
+            "outros": "; ".join(f"{k}: {v}" for k, v in a.items() if k not in usadas) or None,
+        })
+    programas = pd.DataFrame(linhas, columns=["programa", "data", "cid", "lesao_orgao_alvo", "categoria_lesao",
+                                              "data_lesao", "atencao_domiciliar", "outros"])
+    return comorb, programas.sort_values(["data", "programa"], na_position="last").reset_index(drop=True)
