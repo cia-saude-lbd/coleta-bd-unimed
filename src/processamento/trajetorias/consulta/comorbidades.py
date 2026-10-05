@@ -160,6 +160,8 @@ def separar(df, sentinela=None):
     import numpy as np
     from .repositorio import DIAS_POR_MES
 
+    if "dsc_comorbidade" not in df:                          # paciente sem nenhum registro
+        df = df.assign(dsc_comorbidade=pd.Series(dtype="string"))
     tem_desc = df["dsc_comorbidade"].notna() if "dsc_comorbidade" in df else pd.Series(False, index=df.index)
     com = df[tem_desc]
     col_data = (colunas_de_data(com) or [None])[0]
