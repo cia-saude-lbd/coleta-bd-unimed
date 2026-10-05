@@ -85,7 +85,10 @@ class ResumoLimpeza:
                 if chave in self.c:
                     col[desc] = int(self.c[chave])
                     self._usados.add(chave)
-            for chave, desc in ((f"detalhe_{v}_linhas", "linhas guardadas na ficha do paciente"),
+            guardadas = [(f"detalhe_{v}_linhas", "linhas guardadas na ficha do paciente")]
+            if v == "comorbidades":
+                guardadas.append(("detalhe_programas_linhas", "programas de cuidado guardados na ficha"))
+            for chave, desc in (*guardadas,
                                 (f"pacientes_sem_{v}", "pacientes da base sem registro nesta view")):
                 if chave in self.c:
                     col[desc] = int(self.c[chave])
@@ -93,6 +96,7 @@ class ResumoLimpeza:
             dados[v] = col
         df = pd.DataFrame(dados)
         ordem = [d for _, d in CONTADORES_DIMENSAO] + ["linhas guardadas na ficha do paciente",
+                                                       "programas de cuidado guardados na ficha",
                                                        "pacientes da base sem registro nesta view"]
         return df.reindex([o for o in ordem if o in df.index]).astype("Int64")
 

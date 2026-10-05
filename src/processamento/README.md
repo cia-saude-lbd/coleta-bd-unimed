@@ -76,11 +76,11 @@ src/processamento/
 │   │   ├── fonte.py           leitura das views baixadas (mês, view inteira, fatias)
 │   │   ├── qualidade.py       sentinelas -> nulo, colunas sem informação, RelatorioQualidade
 │   │   ├── eventos.py         rótulos, eventos de um mês, deduplicação, resumo por paciente
+│   │   ├── comorbidades.py    ConstrutorComorbidades: view -> tabelas comorbidades e programas
 │   │   └── pacientes.py       dimensões (pessoa, endereco, drg, comorbidades), sentinela, montagem
 │   ├── consulta/              LÊ o que o pipeline gravou
 │   │   ├── repositorio.py     Trajetoria (1 paciente) + RepositorioTrajetorias
 │   │   ├── sankey.py          AnaliseSankey: janelas antes do sentinela, filtros, figura
-│   │   ├── comorbidades.py    comorbidades como linha do tempo, abaixo da trajetória
 │   │   └── limpeza.py         ResumoLimpeza: funil de descartes, dimensões, grupos
 │   └── interface/
 │       ├── cli.py             main.py: processar, qualidade, app
@@ -113,7 +113,7 @@ a.ranking([("-3 a 0m", "tomografia")])
 | Arquivo | Conteúdo |
 |---|---|
 | `eventos/bucket=BB.parquet` | 1 linha por evento (formato longo, ordenado por paciente e data): 15 colunas padronizadas (`id_pessoa, data, rotulo, procedimento, tipo, especialidade, oncologico, valor_unitario, n_linhas, competencia_mes…`) |
-| `detalhes/<view>/bucket=BB/` | **todas as linhas e colunas** de `pessoa`, `endereco`, `drg` e `comorbidades`, particionadas por paciente (consulta: `repo.detalhe(view, id)`) |
+| `detalhes/<tabela>/bucket=BB/` | por paciente: `pessoa`, `endereco`, `drg` (linhas originais das views), `comorbidades` (data, comorbidade, classificação) e `programas` (programas de cuidado, com o JSON `atributos` aberto), separadas da view comorbidades. Consulta: `repo.detalhe(tabela, id)` |
 | `pacientes.parquet` | 1 linha por paciente: resumo dos eventos, sexo/nascimento, cidade, DRG (`cancer_<tipo>`, internações, dias), comorbidades, `sentinela_data`, `sentinela_evento`, `tipo_cancer`, `grupo`, `idade_no_sentinela` |
 | `qualidade.json` | tudo o que foi descartado/colapsado e colunas removidas |
 | `manifesto.json` | regras usadas (assinatura), competências, totais, grupos |

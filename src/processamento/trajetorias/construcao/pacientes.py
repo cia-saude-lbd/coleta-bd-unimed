@@ -9,7 +9,8 @@ import shutil
 
 import pandas as pd
 
-from ..config.armazenamento import LINHAS_POR_BLOCO, VIEWS_DETALHE
+from ..config.armazenamento import LINHAS_POR_BLOCO, TABELAS_DETALHE, VIEWS_DETALHE
+from . import comorbidades
 from .qualidade import ints, limpar_sentinelas, norm_txt
 
 
@@ -259,12 +260,19 @@ class ConstrutorPacientes:
         return pac.sort_values("id_pessoa").reset_index(drop=True)
 
 
+def _tabelas_detalhe(view, df):
+    """Linhas da view -> {nome da tabela em detalhes/: tabela}. pessoa, endereco e drg vão como
+    vieram; comorbidades vira duas tabelas limpas (comorbidades e programas de cuidado)."""
+    return comorbidades.tabelas(df) if view == "comorbidades" else {view: df}
+
+
 def gravar_detalhes(fonte, layout, n_buckets, relatorio):
-    """Todas as linhas e colunas de cada dimensão, particionadas por paciente (como os
-    eventos), para a consulta de um paciente ler só o seu bucket."""
-    for view in VIEWS_DETALHE:
+    """Tabelas de detalhe de cada paciente, particionadas por paciente (como os eventos), para
+    a consulta de um paciente ler só o seu bucket."""
+    for nome_tabela in TABELAS_DETALHE:
         for b in range(n_buckets):
-            shutil.rmtree(layout.detalhe_bucket(view, b), ignore_errors=True)
+            shutil.rmtree(layout.detalhe_bucket(nome_tabela, b), ignore_errors=True)
+    for view in VIEWS_DETALHE:
         if not fonte.existe(view):
             continue
         for nome, df in fonte.pedacos(view):
@@ -274,9 +282,10 @@ def gravar_detalhes(fonte, layout, n_buckets, relatorio):
             df["id_pessoa"] = ints(df["id_pessoa"])
             df = df[(df["id_pessoa"].notna() & (df["id_pessoa"] > 0)).to_numpy(dtype=bool)]
             df["id_pessoa"] = df["id_pessoa"].astype("int64")
-            for b, parte in df.groupby(df["id_pessoa"] % n_buckets):
-                pasta = layout.detalhe_bucket(view, b)
-                pasta.mkdir(parents=True, exist_ok=True)
-                parte.sort_values("id_pessoa", kind="stable").to_parquet(
-                    pasta / f"{nome}.parquet", index=False, row_group_size=LINHAS_POR_BLOCO)
-            relatorio.somar(f"detalhe_{view}_linhas", len(df))
+            for nome_tabela, tabela in _tabelas_detalhe(view, df).items():
+                for b, parte in tabela.groupby(tabela["id_pessoa"] % n_buckets):
+                    pasta = layout.detalhe_bucket(nome_tabela, b)
+                    pasta.mkdir(parents=True, exist_ok=True)
+                    parte.sort_values("id_pessoa", kind="stable").to_parquet(
+                        pasta / f"{nome}.parquet", index=False, row_group_size=LINHAS_POR_BLOCO)
+                relatorio.somar(f"detalhe_{nome_tabela}_linhas", len(tabela))

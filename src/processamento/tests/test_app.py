@@ -131,7 +131,7 @@ def test_toda_coluna_tem_dica(repo):
     tabelas = {
         "eventos": repo.trajetoria(1).relativa(),
         "pacientes": repo.pacientes(),
-        **{v: repo.detalhe(v, 1) for v in ("pessoa", "endereco", "drg", "comorbidades")},
+        **{v: repo.detalhe(v, 1) for v in ("pessoa", "endereco", "drg", "comorbidades", "programas")},
         "funil": lz.funil(), "grupos": lz.grupos(),
         "ranking": AnaliseSankey(repo.eventos_de(ids), repo.pacientes()).ranking(),
     }
@@ -254,7 +254,7 @@ def test_app_guia_do_sankey(repo, monkeypatch):
 
 def test_app_trajetoria_com_comorbidades(repo, monkeypatch):
     at = _abrir(repo, monkeypatch)                     # paciente 1: 3 comorbidades com data
-    assert any("Comorbidades pela coluna `dat_evento`: 3 registro(s)" in c.value for c in at.caption)
+    assert any("Comorbidades: 3 registro(s) de 3 comorbidade(s)" in c.value for c in at.caption)
     at.text_input[0].set_value("3").run()              # paciente 3: sem comorbidades
     assert not at.exception, at.exception
     assert any("Sem comorbidades registradas" in c.value for c in at.caption)

@@ -3,7 +3,8 @@
     <saida>/
       eventos/bucket=BB.parquet     1 linha por evento (colunas padronizadas)
       pacientes.parquet             1 linha por paciente (resumo + dimensões + sentinela)
-      detalhes/<view>/bucket=BB/    todas as linhas e colunas de pessoa, endereco, drg, comorbidades
+      detalhes/<tabela>/bucket=BB/  por paciente: pessoa, endereco, drg (linhas originais das views),
+                                    comorbidades e programas (a view comorbidades, limpa e separada)
       qualidade.json                o que foi descartado/colapsado/removido
       manifesto.json                regras usadas, competências, totais
       _regras.json                  assinatura das regras do último processamento
@@ -16,9 +17,14 @@ from pathlib import Path
 
 
 # Mudou o que é gravado (não as regras)? Suba a versão: o pipeline exige --forcar.
-VERSAO_FORMATO = 4
+VERSAO_FORMATO = 5
 
-VIEWS_DETALHE = ("pessoa", "endereco", "drg", "comorbidades")
+VIEWS_DETALHE = ("pessoa", "endereco", "drg", "comorbidades")                # views lidas
+TABELAS_DETALHE = ("pessoa", "endereco", "drg", "comorbidades", "programas")  # o que fica em detalhes/
+
+COLUNAS_COMORBIDADE = ["id_pessoa", "data", "comorbidade", "classificacao"]
+COLUNAS_PROGRAMA = ["id_pessoa", "programa", "data", "cid", "lesao_orgao_alvo", "categoria_lesao",
+                    "data_lesao", "atencao_domiciliar", "outros"]
 
 # Blocos (row groups) pequenos + arquivo ordenado por id_pessoa: ler 1 paciente lê 1 bloco.
 LINHAS_POR_BLOCO = 65_536

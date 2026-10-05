@@ -11,6 +11,7 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -30,9 +31,8 @@ if getattr(sys.modules.get("trajetorias"), "_versao", VERSAO_CODIGO) != VERSAO_C
         del sys.modules[_m]
 import trajetorias  # noqa: E402
 trajetorias._versao = VERSAO_CODIGO
+from trajetorias.config.armazenamento import VERSAO_FORMATO  # noqa: E402
 from trajetorias.config.config import Config  # noqa: E402
-from trajetorias.consulta.comorbidades import (coluna_descricao, colunas_de_data, figura_comparada,  # noqa: E402
-                                               linha_do_tempo, separar)
 from trajetorias.consulta.limpeza import ResumoLimpeza  # noqa: E402
 from trajetorias.interface.dicionario import colunas, descricao  # noqa: E402
 from trajetorias.interface.introducao import AJUDA_GRUPO, guia_sankey, introducao, nota_grupos  # noqa: E402
@@ -116,6 +116,9 @@ except FileNotFoundError as e:
 man = repo.manifesto
 st.sidebar.caption(f"Processado em {man['gerado_em']} · regras {man['config']['assinatura']}")
 st.sidebar.write({k: v for k, v in man["grupos"].items()})
+if man["config"].get("versao_formato") != VERSAO_FORMATO:
+    st.warning("Este processamento foi feito numa versão anterior do formato: rode "
+               "`python main.py processar --forcar` para ver as tabelas novas (comorbidades e programas).")
 
 aba_intro, aba_sankey, aba_paciente, aba_limpeza = st.tabs(
     ["Introdução", "Sankey", "Paciente", "Limpeza dos dados"])
@@ -218,6 +221,16 @@ def _data(v):
     return "-" if v is None or pd.isna(v) else f"{pd.Timestamp(v):%d/%m/%Y}"
 
 
+def _valor_cartao(v):
+    if v is None or (not isinstance(v, str) and pd.isna(v)):
+        return "-"
+    if isinstance(v, (pd.Timestamp, np.datetime64)):
+        return _data(v)
+    if isinstance(v, (int, np.integer)):
+        return f"{v:,}"
+    return str(v)
+
+
 def escolher_paciente():
     """Filtros + lista dos pacientes mais ativos; a busca por id tem prioridade."""
     nota_grupos(man.get("grupos", {}))
@@ -255,25 +268,18 @@ def grafico(t):
         inicio, fim = c3.select_slider("Período", options=periodos, value=(inicio, fim),
                                        format_func=lambda p: f"{p:{fmt}}", key=f"per::{t.id_pessoa}::{gran}")
 
-    # Comorbidades logo abaixo, no mesmo eixo de tempo, para comparar com a trajetória.
+    # Comorbidades (uma tabela do paciente, como pessoa ou drg) logo abaixo, no mesmo eixo de tempo.
     com = carregar_detalhe(PASTA, VERSAO, "comorbidades", t.id_pessoa)
-    datas = colunas_de_data(com) if not com.empty else []
-    if not datas:
+    com = com.dropna(subset=["data"]) if "data" in com else com.iloc[0:0]
+    if com.empty:
         st.plotly_chart(t.figura_linhas(gran, rotulos, inicio=inicio, fim=fim), width="stretch")
-        st.caption("Sem comorbidades registradas para este paciente." if com.empty else
-                   "As comorbidades deste paciente não têm data; veja a lista na aba Comorbidades.")
+        st.caption("Sem comorbidades registradas para este paciente.")
         return
-    col_data = datas[0]
-    if len(datas) > 1:
-        col_data = st.selectbox("Data da comorbidade", datas, key=f"dtcom::{t.id_pessoa}",
-                                help="A view comorbidades tem mais de uma coluna de data; escolha qual usar.")
-    tl = linha_do_tempo(com, col_data, coluna_descricao(com))
     completo = inicio == periodos[0] and fim == periodos[-1]     # período inteiro: mostra todas as comorbidades
-    st.plotly_chart(figura_comparada(t, tl, gran, rotulos, inicio=inicio, fim=fim, expandir=completo),
+    st.plotly_chart(t.figura_com_comorbidades(com, gran, rotulos, inicio=inicio, fim=fim, expandir=completo),
                     width="stretch")
-    fora = 0 if completo else int(((tl["data"] < inicio) | (tl["data"] > fim + pd.Timedelta(days=31))).sum())
-    st.caption(f"Comorbidades pela coluna `{col_data}`: {len(tl):,} registro(s) de "
-               f"{tl['comorbidade'].nunique():,} comorbidade(s)"
+    fora = 0 if completo else int(((com["data"] < inicio) | (com["data"] > fim + pd.Timedelta(days=31))).sum())
+    st.caption(f"Comorbidades: {len(com):,} registro(s) de {com['comorbidade'].nunique():,} comorbidade(s)"
                + (f" · {fora} fora do período escolhido" if fora else "")
                + ". Losango azul-turquesa = registrada antes do sentinela; magenta vazado = depois. "
                  "A faixa vermelha clara marca os 24 meses antes do sentinela.")
@@ -282,33 +288,32 @@ def grafico(t):
 COLUNAS_PRINCIPAIS = ["data", "rotulo", "procedimento", "especialidade", "oncologico",
                       "mes_relativo_sentinela"]
 TITULOS_DETALHE = {"pessoa": "Cadastro (pessoa)", "endereco": "Endereços", "drg": "Internações (DRG)"}
-ABAS_FICHA = ["Eventos", "Comorbidades", "Resumo"] + list(TITULOS_DETALHE.values())
+ABAS_PACIENTE = ["Eventos", "Comorbidades", "Resumo"] + list(TITULOS_DETALHE.values())
 
 
-def aba_comorbidades(pid, sentinela, esconder):
-    """A view mistura comorbidades e programas de cuidado: uma tabela para cada."""
-    det = carregar_detalhe(PASTA, VERSAO, "comorbidades", pid).drop(columns="id_pessoa", errors="ignore")
-    if det.empty:
-        st.info("Sem registros de comorbidades para este paciente.")
-        return
-    comorb, programas = separar(det, sentinela)
+def aba_comorbidades(t, esconder):
+    """Duas tabelas do paciente: comorbidades (com o mês em relação ao sentinela) e programas de cuidado."""
+    comorb = carregar_detalhe(PASTA, VERSAO, "comorbidades", t.id_pessoa).drop(columns="id_pessoa", errors="ignore")
+    programas = carregar_detalhe(PASTA, VERSAO, "programas", t.id_pessoa).drop(columns="id_pessoa", errors="ignore")
+    if "comorbidade" not in comorb:                       # sem registro (ou processamento antigo)
+        comorb = pd.DataFrame(columns=["data", "comorbidade", "classificacao"])
+    comorb = t.relativo(comorb)
     st.markdown(f"**Comorbidades** — {len(comorb):,} registro(s) de {comorb['comorbidade'].nunique():,} "
                 "comorbidade(s), em ordem de data")
     if comorb.empty:
         st.caption("Nenhuma comorbidade registrada.")
     else:
         tab = _sem_vazias(comorb, esconder)
-        st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(tab))
+        st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(
+            tab, data="Data do evento clínico que registrou a comorbidade (dat_evento)"))
     st.markdown(f"**Programas de cuidado** — {len(programas):,} programa(s) em que o paciente está "
                 "(linhas de cuidado e produtos; não são comorbidades)")
     if programas.empty:
         st.caption("Nenhum programa de cuidado.")
     else:
         tab = _sem_vazias(programas, esconder)
-        st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(tab))
-    with st.expander(f"Linhas originais da view ({len(det):,})"):
-        tab = _sem_vazias(det, esconder)
-        st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(tab))
+        st.dataframe(tab, hide_index=True, width="stretch", column_config=colunas(
+            tab, data="Data do programa (atendimento, entrada ou marcação), quando informada"))
 
 
 # Campos que repetem outro: o sentinela É o 1º evento oncológico de quem tem DRG de câncer, e
@@ -353,13 +358,9 @@ def paciente():
         else:
             st.caption(t.resumo())
             m = t.meta
-            k = st.columns(6)
-            k[0].metric("Grupo", str(m.get("grupo", "-")))
-            k[1].metric("Câncer", "-" if pd.isna(m.get("tipo_cancer")) else str(m.get("tipo_cancer")))
-            k[2].metric("Sentinela", _data(t.sentinela))
-            k[3].metric("Eventos", f"{len(t.eventos):,}")
-            k[4].metric("Primeiro evento", _data(m.get("primeiro_evento")))
-            k[5].metric("Último evento", _data(m.get("ultimo_evento")))
+            cartoes = t.cartoes()                       # os mesmos de repo.trajetoria(id).cartoes()
+            for col, (rotulo, valor) in zip(st.columns(len(cartoes)), cartoes.items()):
+                col.metric(rotulo, _valor_cartao(valor))
 
             if t.eventos.empty:
                 st.info("Paciente sem eventos no período processado.")
@@ -369,14 +370,14 @@ def paciente():
 
             st.subheader("Ficha do paciente")
             esconder = st.toggle("Esconder colunas vazias", value=True, key=f"vazias::{pid}")
-            abas = st.tabs(ABAS_FICHA)
+            abas = st.tabs(ABAS_PACIENTE)
             with abas[0]:
                 if t.eventos.empty:
                     st.info("Sem eventos.")
                 else:
                     tabela_paginada(t, esconder)
             with abas[1]:
-                aba_comorbidades(pid, t.sentinela, esconder)
+                aba_comorbidades(t, esconder)
             with abas[2]:
                 campos = campos_do_resumo(m)
                 resumo = pd.DataFrame({"campo": campos.index,

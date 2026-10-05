@@ -116,32 +116,6 @@ def test_idade_atual_pela_data_de_nascimento(repo):
 
 
 
-def test_comorbidades_como_linha_do_tempo(repo):
-    from trajetorias.consulta.comorbidades import (coluna_descricao, colunas_de_data, figura_comparada,
-                                                   linha_do_tempo)
-    com = repo.detalhe("comorbidades", 1)
-    assert colunas_de_data(com) == ["dat_evento"]                      # data_atualizacao não é clínica
-    assert coluna_descricao(com) == "dsc_comorbidade"
-    tl = linha_do_tempo(com, "dat_evento", "dsc_comorbidade")
-    assert tl["comorbidade"].tolist() == ["Hipertensão não complicada", "Diabetes não complicada", "DPOC"]
-    assert tl["classificacao"].tolist() == ["OURO", "PRATA", "BRONZE"]           # programa HAS ficou fora
-    fig = figura_comparada(repo.trajetoria(1), tl, "mês")
-    nomes = {tr.name for tr in fig.data}
-    assert {"registrada antes do sentinela", "registrada depois do sentinela"} <= nomes
-    antes = next(tr for tr in fig.data if tr.name == "registrada antes do sentinela")
-    assert list(antes.y) == ["Hipertensão não complicada", "Diabetes não complicada"]  # DPOC é depois
-    assert any(sh.type == "rect" for sh in fig.layout.shapes)                        # faixa dos 24 meses
-    rng = fig.layout.xaxis.range
-    assert pd.Timestamp(rng[0]) < pd.Timestamp("2018-03-01")                         # eixo cobre as comorbidades
-
-
-def test_comorbidades_escolhe_coluna_de_data_pelo_nome():
-    from trajetorias.consulta.comorbidades import colunas_de_data
-    df = pd.DataFrame({"id_pessoa": [1], "dat_atualizacao": ["2020-01-01"], "dat_diagnostico": ["2019-01-01"],
-                       "dat_vazia": [None], "dsc_comorbidade": ["X"]})
-    assert colunas_de_data(df) == ["dat_diagnostico"]                    # atualização não é data clínica
-
-
 def test_idade_no_sentinela_em_anos_completos(repo, tmp_path):
     """Também corrige processamentos antigos, que gravaram a idade com decimal (ex.: 83.4)."""
     from trajetorias.consulta.repositorio import RepositorioTrajetorias, idade_em
@@ -158,20 +132,23 @@ def test_idade_no_sentinela_em_anos_completos(repo, tmp_path):
 
 
 
-def test_separa_comorbidades_de_programas(repo):
-    from trajetorias.consulta.comorbidades import separar
-    comorb, prog = separar(repo.detalhe("comorbidades", 1), pd.Timestamp("2020-01-10"))
-    assert comorb["comorbidade"].tolist() == ["Hipertensão não complicada", "Diabetes não complicada", "DPOC"]
-    assert comorb["mes_relativo_sentinela"].tolist() == [-23, -2, 1]
-    has = prog.iloc[0]
-    assert has["programa"] == "HAS" and has["cid"] == "I10" and has["lesao_orgao_alvo"] == "sim"
-    assert has["categoria_lesao"] == "CARDIO" and has["data"] == pd.Timestamp("2019-08-05")
-    assert has["outros"] == "Fonte: RCS"
+def test_grupos_e_cartoes(repo):
+    g = repo.grupos()
+    assert g["pacientes"].sum() == len(repo.pacientes()) and g.loc["cancer", "pacientes"] == 2
+    assert g.loc["controle", "significado"].startswith("nem DRG")
+    c = repo.trajetoria(1).cartoes()
+    assert list(c.index) == ["Grupo", "Câncer", "Sentinela", "Eventos", "Primeiro evento", "Último evento"]
+    assert c["Grupo"] == "cancer" and c["Sentinela"] == pd.Timestamp("2020-01-10") and c["Eventos"] == 4
 
 
-def test_programa_sem_processo_judicial():
-    from trajetorias.consulta.comorbidades import separar
-    df = pd.DataFrame({"codigo": ["UNIMEDBH"], "atributos": ['{"ComLiminarAberta":"SIM","NumeroProcesso":"5161274-07"}'],
-                       "dsc_comorbidade": [None]})
-    _, prog = separar(df)
-    assert "5161274" not in str(prog["outros"].iloc[0]) and "ComLiminarAberta: SIM" in prog["outros"].iloc[0]
+def test_comorbidades_em_relacao_ao_sentinela_e_no_grafico(repo):
+    """Comorbidades é uma tabela do paciente; o Trajetoria só a posiciona no tempo e desenha."""
+    t = repo.trajetoria(1)
+    com = repo.detalhe("comorbidades", 1)
+    assert t.relativo(com)["mes_relativo_sentinela"].tolist() == [-23, -2, 1]
+    fig = t.figura_com_comorbidades(com, "mês")
+    antes = next(tr for tr in fig.data if tr.name == "registrada antes do sentinela")
+    assert list(antes.y) == ["Hipertensão não complicada", "Diabetes não complicada"]  # DPOC é depois
+    assert any(sh.type == "rect" for sh in fig.layout.shapes)                        # faixa dos 24 meses
+    assert pd.Timestamp(fig.layout.xaxis.range[0]) < pd.Timestamp("2018-03-01")     # eixo cobre as comorbidades
+

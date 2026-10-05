@@ -171,9 +171,10 @@ def test_detalhes_das_dimensoes(repo):
     end = repo.detalhe("endereco", 2)
     assert end["id_pessoa"].tolist() == [2] and end["nom_cidade"].tolist() == ["CONTAGEM"]
     assert len(repo.detalhe("drg", 6)) == 1                            # paciente só com DRG
-    com = repo.detalhe("comorbidades", 2)
-    assert com["dsc_comorbidade"].dropna().tolist() == ["Hipertensão não complicada"]
-    assert set(com["dsc_origem"]) == {"RCS", "CUIDADO"}                  # ficha mostra os dois
+    com = repo.detalhe("comorbidades", 2)                  # a view vira duas tabelas limpas
+    assert list(com.columns) == ["id_pessoa", "data", "comorbidade", "classificacao"]
+    assert com["comorbidade"].tolist() == ["Hipertensão não complicada"]
+    assert repo.detalhe("programas", 2)["programa"].tolist() == ["UNIMEDBH"]
     assert repo.detalhe("pessoa", 999).empty
 
 
@@ -197,3 +198,23 @@ def test_rotulo_internacao_nao_pega_vida_diaria():
 def test_id_solic_menos_um_vira_nulo(repo):
     ev = repo.eventos_paciente(3)
     assert ev["id_solic"].isna().sum() == 2 and not (ev["id_solic"] == -1).any()
+
+
+def test_tabelas_de_comorbidades_e_programas(repo):
+    com = repo.detalhe("comorbidades", 1)
+    assert com["comorbidade"].tolist() == ["Hipertensão não complicada", "Diabetes não complicada", "DPOC"]
+    assert com["classificacao"].tolist() == ["OURO", "PRATA", "BRONZE"]
+    has = repo.detalhe("programas", 1).iloc[0]                       # o JSON atributos aberto
+    assert has["programa"] == "HAS" and has["cid"] == "I10" and has["lesao_orgao_alvo"] == "sim"
+    assert has["categoria_lesao"] == "CARDIO" and has["data"] == pd.Timestamp("2019-08-05")
+    assert has["outros"] == "Fonte: RCS"
+    assert repo.qualidade()["contagens"]["detalhe_programas_linhas"] == 2
+
+
+def test_programa_sem_processo_judicial():
+    from trajetorias.construcao.comorbidades import ConstrutorComorbidades
+    df = pd.DataFrame({"id_pessoa": [1], "codigo": ["UNIMEDBH"], "dsc_comorbidade": [None],
+                       "atributos": ['{"ComLiminarAberta":"SIM","NumeroProcesso":"5161274-07"}']})
+    outros = ConstrutorComorbidades().programas(df)["outros"].iloc[0]
+    assert "5161274" not in outros and outros == "ComLiminarAberta: SIM"   # nº do processo não é gravado
+
