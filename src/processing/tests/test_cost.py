@@ -1,0 +1,107 @@
+"""Cost processing: requisitante view (the same as the clinical one) -> procedures (all items, each with
+its cost) and cost series. The executante view is only read for the CID."""
+import json
+
+import pandas as pd
+import pytest
+
+from trajectories.cost.build.series import ALL_CANCERS
+from trajectories.cost.pipeline import CostPipeline
+from trajectories.cost.query.cleaning import ProcedureCleaning
+from trajectories.cost.query.repository import CostRepository, cost_by_cancer_figure, fill_gaps
+
+
+@pytest.fixture
+def cost(base_cost):
+    CostPipeline(base_cost).run()
+    return CostRepository(base_cost.output)
+
+
+def test_procedures_come_from_requisitante(cost, base_cost):
+    assert (base_cost.output / "procedimentos").is_dir() and not (base_cost.output / "eventos").exists()
+    man = json.loads((base_cost.output / "manifesto.json").read_text(encoding="utf-8"))
+    assert man["config"]["view_itens"] == "requisitante" and man["config"]["nome_itens"] == "procedimentos"
+    assert man["config"]["tipos_item"] == []
+    # 22 rows in Jan - id -1 - dates 1900/9999 - 1 identical row = 18, + the rebilled biopsy in Feb
+    assert man["n_procedimentos"] == 19
+
+
+def test_all_items_every_charge_counts(cost):
+    p1 = cost.patient_items(1)
+    assert len(p1) == 6                                       # the rebilled biopsy counts twice (cost)
+    assert "MATERIAL" in set(p1["tipo"])                      # material enters (events drop it)
+    syringe = p1[p1["tipo"] == "MATERIAL"].iloc[0]
+    assert pd.isna(syringe["custo"]) and not syringe["oncologico"]               # -1 = no value
+    assert p1["custo"].sum() == 50 and p1.loc[p1["oncologico"], "custo"].sum() == 20
+    carbo = cost.patient_items(2).set_index("procedimento").loc["CARBOPLATINA (QUIMIOTERAPIA)"]
+    assert bool(carbo["oncologico"]) and pd.isna(carbo["custo"])
+    c = cost.quality()["contagens"]
+    assert c["dup_linhas_identicas"] == 1 and c["descartado_paciente_invalido"] == 1
+    assert c["procedimentos_sem_valor"] == 2 and "dup_entre_competencias" not in c
+
+
+def test_same_groups_as_clinical(cost, repo):
+    """The cohort (DRG + CID) is the same in both processings."""
+    pc = cost.patients().set_index("id_pessoa")
+    pk = repo.patients().set_index("id_pessoa")
+    for pid in pk.index:
+        assert pc.loc[pid, "grupo"] == pk.loc[pid, "grupo"]
+        assert str(pc.loc[pid, "tipo_cancer"]) == str(pk.loc[pid, "tipo_cancer"])
+    assert pc.loc[2, "custo_total"] == 20 and pc.loc[2, "n_sem_valor"] == 1
+    assert pc.loc[1, "custo_total"] == 50 and pc.loc[7, "n_procedimentos"] == 0     # 7: CID only
+    assert pc.loc[2, "sentinela_data"] == pk.loc[2, "sentinela_data"]
+
+
+def test_rebuild_patients_of_cost(cost, base_cost):
+    man = CostPipeline(base_cost).rebuild_patients()
+    assert man["n_procedimentos"] == 19 and man["grupos"]["cancer"] == 3
+
+
+def test_cleaning_like_the_clinical_one(cost):
+    cs = ProcedureCleaning(cost.quality(), cost.manifest)
+    f = cs.funnel().set_index("etapa")
+    assert f.loc["Linhas lidas", "motivo"].startswith("view requisitante")
+    assert f["restantes"].iloc[-1] == cost.manifest["n_procedimentos"] == 19
+    assert cs.groups()["grupo"].tolist() == ["cancer", "cancer_sem_data", "onco_sem_drg", "controle"]
+    assert cs.others().empty                                                 # every counter has a place
+    assert cs.funnel_figure().data[0].x[-1] == "Procedimentos finais"
+
+
+def test_patient_cost_series_per_month_and_year(cost):
+    t = cost.trajectory(1)                     # 06/2019, 09/2019, 12/2019: R$ 10 each; 01/2020: 2 biopsies + syringe
+    month = t.cost_series("month")
+    assert month["mes"].tolist() == list(pd.date_range("2019-06-01", "2020-01-01", freq="MS"))
+    jan = month.set_index("mes").loc["2020-01-01"]
+    assert jan["custo"] == 20 and jan["custo_oncologico"] == 20
+    assert jan["n_procedimentos"] == 3 and jan["n_sem_valor"] == 1
+    assert month["custo"].sum() == 50 and (month["custo"] == 0).sum() == 4      # empty months = 0
+    year = t.cost_series("year").set_index("ano")
+    assert year["custo"].to_dict() == {2019: 30, 2020: 20}
+    assert len(t.cost_series("month", complete=False)) == 4                     # saved: only months with items
+    t.cost_figure("month"), t.cost_figure("year")
+    c = t.cards()
+    assert c["Custo total (R$)"] == 50 and c["Procedimentos"] == 6 and c["Sem valor"] == "1 (17%)"
+    assert fill_gaps(t.monthly, "month").equals(month)
+
+
+def test_cost_by_cancer(cost):
+    month = cost.cost_by_cancer("month").set_index(["cancer", "mes"])
+    # lung: patients 1 (R$ 20 in 2020-01) and 2 (only the chemotherapy, without value, in 2020-01)
+    lung = month.loc[("pulmao", pd.Timestamp("2020-01-01"))]
+    assert lung["custo"] == 20 and lung["n_pacientes"] == 2
+    assert month.loc[("colorretal", pd.Timestamp("2019-11-01")), "custo"] == 10
+    # every cancer has every month of the data; a month without procedures = 0
+    assert month.loc["pulmao"].index.tolist() == list(pd.date_range("2019-03-01", "2020-01-01", freq="MS"))
+    empty = month.loc[("pulmao", pd.Timestamp("2019-04-01"))]
+    assert empty["custo"] == 0 and empty["n_pacientes"] == 0
+    assert "custo_por_paciente" not in month.columns
+    # rules order, the 3 together last; prostate (patient 7) has no procedure in requisitante
+    assert list(dict.fromkeys(cost.cost_by_cancer("month")["cancer"])) == ["pulmao", "colorretal", ALL_CANCERS]
+    year = cost.cost_by_cancer("year").set_index(["cancer", "ano"])
+    assert year.loc[(ALL_CANCERS, 2019), "custo"] == 60 and year.loc[(ALL_CANCERS, 2020), "n_pacientes"] == 2
+    s = cost.cancer_summary().set_index("cancer")
+    assert s.loc["pulmao", "pacientes"] == 3                 # 1, 2 and 6 (6 has no procedure)
+    assert s.loc["prostata", "pacientes"] == 1 and s.loc["prostata", "custo"] == 0
+    assert s.loc[ALL_CANCERS, "custo"] == 80                 # 1 (50) + 2 (20) + 4 (10)
+    fig = cost_by_cancer_figure(cost.cost_by_cancer("month"), "month", "custo_oncologico")
+    assert fig.layout.xaxis.dtick == "M1"                    # one tick per month: no repeated labels

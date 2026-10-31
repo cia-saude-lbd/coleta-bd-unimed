@@ -1,0 +1,311 @@
+"""Cost explorer (Streamlit). Open with `python main.py cost app`.
+Introdução tab: how the cost is computed, groups, caveats.
+Custo por câncer tab: cost of all patients of each cancer, month by month or year by year.
+Paciente tab: pick a patient; cost per month or year, series and procedures.
+Limpeza dos dados tab: what was dropped in the processing.
+
+Everything comes ready from series/ (saved in the processing); the app only reads. Each tab is a
+fragment and the reads are cached, renewed when the processing or the code changes.
+Everything the user sees stays in Portuguese."""
+import argparse
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+PACKAGE = Path(__file__).resolve().parents[2]                   # src/processing/trajectories
+sys.path.insert(0, str(PACKAGE.parent))
+
+
+def code_version():
+    return max(p.stat().st_mtime for p in PACKAGE.rglob("*.py"))
+
+
+# Streamlit only reloads this file: if another .py of the package changed with the app open,
+# drop the old modules to import the new ones.
+CODE_VERSION = code_version()
+if getattr(sys.modules.get("trajectories"), "_version", CODE_VERSION) != CODE_VERSION:
+    for _m in [m for m in sys.modules if m == "trajectories" or m.startswith("trajectories.")]:
+        del sys.modules[_m]
+import trajectories  # noqa: E402
+trajectories._version = CODE_VERSION
+from trajectories.config.rules import GROUPS, in_group_order  # noqa: E402
+from trajectories.cost.interface.dictionary import columns, description  # noqa: E402
+from trajectories.cost.interface.intro import (MEASURE_HELP, cost_by_cancer_guide, intro,  # noqa: E402
+                                               patient_guide)
+from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
+from trajectories.cost.query.cleaning import ProcedureCleaning  # noqa: E402
+from trajectories.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
+from trajectories.config.storage import PERIOD_COLUMN  # noqa: E402
+
+st.set_page_config(page_title="Custo", layout="wide")
+LIST_LIMIT = 1000          # the selection list shows only the N patients with the highest cost
+PERIODS = {label: period for period, label in PERIOD_LABEL.items()}      # "mês" -> "month"
+MEASURES = {"Custo total": "custo", "Custo oncológico": "custo_oncologico"}
+REAIS = "R$ %.2f"
+GROUP_HELP = "\n\n".join(f"**{g}**: {t}" for g, t in GROUPS.items())
+
+
+def reais(v):
+    """1234.5 -> 'R$ 1.234,50'."""
+    if v is None or pd.isna(v):
+        return "-"
+    return "R$ " + f"{v:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def _args():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pasta", default=os.getenv("PROCEDIMENTOS_PASTA"))
+    return ap.parse_known_args(sys.argv[1:])[0]
+
+
+@st.cache_resource
+def load_repo(folder, version):
+    return CostRepository(folder)
+
+
+def cache_version(folder):
+    """Changes when the processing is redone or any .py of the package changes."""
+    manifest = load_repo(folder, CODE_VERSION).layout.manifest
+    return (manifest.stat().st_mtime if manifest.exists() else 0, CODE_VERSION)
+
+
+@st.cache_data
+def cost_by_cancer(folder, version, period):
+    return load_repo(folder, version).cost_by_cancer(period)
+
+
+@st.cache_data
+def cancer_summary(folder, version):
+    return load_repo(folder, version).cancer_summary()
+
+
+@st.cache_data
+def available_groups(folder, version):
+    return in_group_order(load_repo(folder, version).patients()["grupo"].dropna().unique())
+
+
+@st.cache_data(max_entries=32)
+def patient_list(folder, version, group, cancer_type):
+    """{id_pessoa: custo_total} of the LIST_LIMIT patients with the highest cost in the filter."""
+    pat = load_repo(folder, version).patients()
+    m = pd.Series(True, index=pat.index) if group == "todos" else pat["grupo"].eq(group)
+    if cancer_type != "todos":
+        m &= pat[f"cancer_{cancer_type}"].fillna(False).astype(bool)
+    top = (pat.loc[m, ["id_pessoa", "custo_total"]].fillna({"custo_total": 0})
+           .nlargest(LIST_LIMIT, "custo_total", keep="first"))
+    return dict(zip(top["id_pessoa"].astype(int), top["custo_total"].astype(float)))
+
+
+@st.cache_resource(max_entries=32)
+def load_trajectory(folder, version, pid):
+    return load_repo(folder, version).trajectory(pid)
+
+
+try:
+    FOLDER = _args().pasta
+    VERSION = cache_version(FOLDER)
+    repo = load_repo(FOLDER, VERSION)
+except FileNotFoundError as e:
+    st.error(str(e))
+    st.stop()
+
+man = repo.manifest
+st.sidebar.caption(f"Processado em {man['gerado_em']} · regras {man['config']['assinatura']}")
+st.sidebar.write(in_group_order(man["grupos"]))
+if not repo.has_series:
+    st.warning("Este processamento ainda não tem as séries de custo. Gere com "
+               "`python main.py cost process --patients-only` (não relê a view requisitante).")
+    st.stop()
+
+tab_intro, tab_cancer, tab_patient, tab_cleaning = st.tabs(
+    ["Introdução", "Custo por câncer", "Paciente", "Limpeza dos dados"])
+
+with tab_intro:
+    intro(man)
+
+
+@st.fragment
+def by_cancer():
+    cost_by_cancer_guide(man["config"])
+    c1, c2, c3 = st.columns([1, 1, 2])
+    period_label = c1.radio("Agrupar por", list(PERIODS), horizontal=True, key="cancer::periodo")
+    period = PERIODS[period_label]
+    col = PERIOD_COLUMN[period]
+    measure_label = c2.selectbox("Medida", list(MEASURES), key="cancer::medida",
+                                 help="\n\n".join(f"**{k}**: {v}" for k, v in MEASURE_HELP.items()))
+    measure = MEASURES[measure_label]
+    tab = cost_by_cancer(FOLDER, VERSION, period)
+    cancers = list(dict.fromkeys(tab["cancer"]))
+    chosen = c3.multiselect("Câncer", cancers, default=cancers, key="cancer::tipos")
+    tab = tab[tab["cancer"].isin(chosen)]
+    if tab.empty:
+        st.info("Nenhum custo para os cânceres escolhidos.")
+        return
+    st.plotly_chart(cost_by_cancer_figure(tab, period, measure), width="stretch")
+    st.caption(f"**{measure_label}**: {MEASURE_HELP[measure_label]} Todo o custo dos pacientes de cada "
+               "câncer (não só o do câncer), em qualquer data; quem tem dois tipos entra nas duas linhas e, "
+               "em **3 cânceres**, uma vez só. Material, medicamento, taxa e diária não têm valor nos dados "
+               "e não entram no custo. Mais detalhes no guia acima do gráfico.")
+
+    st.subheader("No período inteiro")
+    summary = cancer_summary(FOLDER, VERSION)
+    summary = summary[summary["cancer"].isin(chosen)]
+    st.dataframe(summary, hide_index=True, width="stretch", column_config=columns(
+        summary, formats={"pacientes": "localized", "custo": REAIS, "custo_oncologico": REAIS,
+                          "n_procedimentos": "localized", "n_sem_valor": "localized"},
+        pacientes="Nº de pacientes com o câncer (DRG ou CID), com ou sem procedimento"))
+
+    st.subheader(f"Por {period_label}")
+    wide = tab.pivot(index=col, columns="cancer", values=measure).reset_index()
+    if period == "month":
+        wide[col] = wide[col].dt.strftime("%m/%Y")
+    st.dataframe(wide, hide_index=True, width="stretch", column_config=columns(
+        wide, formats={c: REAIS for c in wide.columns if c != col},
+        **{c: f"{measure_label} dos pacientes de {c} no {period_label}" for c in wide.columns if c != col}))
+
+
+with tab_cancer:
+    by_cancer()
+
+
+def _card_value(label, v):
+    if v is None or (not isinstance(v, str) and pd.isna(v)):
+        return "-"
+    if label.startswith("Custo"):
+        return reais(v)
+    if isinstance(v, (pd.Timestamp, np.datetime64)):
+        return f"{pd.Timestamp(v):%d/%m/%Y}"
+    if isinstance(v, (int, np.integer)):
+        return f"{v:,}"
+    return str(v)
+
+
+def choose_patient():
+    """Filters + list of the patients with the highest cost; the id search has priority."""
+    f1, f2, f3 = st.columns([1, 1, 2])
+    groups = ["todos"] + available_groups(FOLDER, VERSION)
+    group = f1.selectbox("Grupo", groups, index=groups.index("cancer") if "cancer" in groups else 0,
+                         help=GROUP_HELP)
+    cancer_type = f2.selectbox("Câncer", ["todos", *man["config"]["canceres_drg"]], key="tipo_paciente")
+    search = f3.text_input("Buscar por id_pessoa", placeholder="ex.: 196573").strip()
+    if search:
+        if not search.isdigit():
+            st.error("Digite só números.")
+            return None
+        return int(search)
+    costs = patient_list(FOLDER, VERSION, group, cancer_type)
+    if not costs:
+        st.info("Nenhum paciente com esses filtros.")
+        return None
+    return st.selectbox(f"Paciente ({len(costs):,} de maior custo do filtro)", list(costs),
+                        format_func=lambda i: f"{i}  ·  {reais(costs[i])}")
+
+
+def chart(t):
+    patient_guide()
+    c1, c2 = st.columns([1, 3])
+    period_label = c1.radio("Agrupar por", list(PERIODS), horizontal=True, key=f"per::{t.id_pessoa}")
+    period = PERIODS[period_label]
+    periods = t.cost_series(period)[PERIOD_COLUMN[period]].tolist()
+    start, end = periods[0], periods[-1]
+    if len(periods) > 1:
+        fmt = (lambda p: f"{p:%m/%Y}") if period == "month" else str
+        start, end = c2.select_slider("Período", options=periods, value=(start, end), format_func=fmt,
+                                      key=f"faixa::{t.id_pessoa}::{period}")
+    st.plotly_chart(t.cost_figure(period, start, end), width="stretch")
+    st.caption("Vermelho = custo oncológico (biópsia, anatomopatológico, consulta com oncologista, "
+               "radioterapia...); azul = demais. Itens sem valor (material, medicamento, taxa, diária) não "
+               "entram no custo; o nº deles está na dica de cada barra.")
+
+
+def paged_table(tab, key):
+    c1, c2, c3 = st.columns([1, 1, 3])
+    size = c1.selectbox("Linhas por página", [10, 25, 50, 100], key=f"tam::{key}")
+    n_pages = max(1, -(-len(tab) // size))
+    page = c2.number_input("Página", min_value=1, max_value=n_pages, value=1, step=1, key=f"pag::{key}::{size}")
+    first = (page - 1) * size
+    c3.caption(f"Linhas {first + 1:,}–{min(first + size, len(tab)):,} de {len(tab):,} · página {page} de {n_pages}")
+    rows = tab.iloc[first:first + size]
+    st.dataframe(rows, hide_index=True, width="stretch", column_config=columns(
+        rows, formats={"custo": REAIS, "custo_oncologico": REAIS}))
+
+
+PROCEDURE_COLUMNS = ["data", "rotulo", "procedimento", "tipo", "custo", "oncologico", "tipo_atendimento",
+                     "cid", "especialidade", "mes_relativo_sentinela"]
+REPEATS = {"primeiro_onco_data": "sentinela_data", "primeiro_onco_evento": "sentinela_evento"}
+SUMMARIZED_IN_TYPE = ("cancer_pulmao", "cancer_prostata", "cancer_colorretal", "cancer_drg", "cancer_cid",
+                      "drg_pulmao", "drg_prostata", "drg_colorretal")
+
+
+def summary_fields(meta):
+    m = meta.drop(["id_pessoa", *SUMMARIZED_IN_TYPE], errors="ignore")
+    repeated = [c for c, same in REPEATS.items()
+                if c in m and same in m and pd.notna(m[c]) and str(m[c]) == str(m[same])]
+    return m.drop(repeated)
+
+
+def _without_empty(df, hide):
+    return df.dropna(axis=1, how="all") if hide else df
+
+
+@st.fragment
+def patient():
+    pid = choose_patient()
+    if pid is None:
+        return
+    t = load_trajectory(FOLDER, VERSION, pid)
+    if t.meta.empty and t.items.empty:
+        st.warning(f"Paciente {pid} não está no processamento.")
+        return
+    st.caption(t.summary())
+    cards = t.cards()                           # the same as repo.trajectory(id).cards()
+    for col, (label, value) in zip(st.columns(len(cards)), cards.items()):
+        col.metric(label, _card_value(label, value))
+    if t.items.empty:
+        st.info("Paciente sem procedimentos no período processado.")
+    else:
+        st.subheader("Custo ao longo do tempo")
+        chart(t)
+
+    st.subheader("Ficha do paciente")
+    hide = st.toggle("Esconder colunas vazias", value=True, key=f"vazias::{pid}")
+    tabs = st.tabs(["Custo por mês", "Custo por ano", "Procedimentos", "Resumo"])
+    for tab, period in zip(tabs[:2], ("month", "year")):
+        with tab:
+            series = t.cost_series(period, complete=False)
+            if series.empty:
+                st.info("Sem procedimentos.")
+                continue
+            st.caption(f"{len(series):,} {'meses' if period == 'month' else 'anos'} com procedimento "
+                       "(sem os períodos vazios)")
+            paged_table(series, f"{period}::{pid}")
+    with tabs[2]:
+        if t.items.empty:
+            st.info("Sem procedimentos.")
+        else:
+            proc = t.relative_items()
+            paged_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}")
+    with tabs[3]:
+        fields = summary_fields(t.meta)
+        summary = pd.DataFrame({"campo": fields.index,
+                                "valor": [None if pd.isna(v) else str(v) for v in fields],
+                                "descrição": [description(c) for c in fields.index]})
+        summary = summary.dropna(subset=["valor"]) if hide else summary
+        st.dataframe(summary, hide_index=True, width="stretch", column_config=columns(summary))
+
+
+with tab_patient:
+    patient()
+
+with tab_cleaning:
+    counts = repo.quality().get("contagens", {})
+    cleaning_tab(ProcedureCleaning(repo.quality(), man), man, columns,
+                 final_help="linhas que viraram procedimento depois dos cortes abaixo (nada é colapsado: "
+                            "cada cobrança conta)",
+                 extra_metrics=[("Sem valor", f"{int(counts.get('procedimentos_sem_valor', 0)):,}",
+                                 "vlr_unid_proced = -1 (material, medicamento, taxa, diária): não entram "
+                                 "no custo")])

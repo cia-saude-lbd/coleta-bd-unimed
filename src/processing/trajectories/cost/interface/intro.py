@@ -1,0 +1,160 @@
+"""Texts that explain the cost app (shown to the user, in Portuguese): Introdução tab, the guide at
+the top of the Custo por câncer tab and the guide of the Paciente tab."""
+import streamlit as st
+
+from trajectories.clinical.interface.intro import terms
+from trajectories.config.rules import GROUPS
+
+# What each measure of the charts is: the glossary, the guides and the "Medida" tooltip use this.
+MEASURE_HELP = {
+    "Custo total": "Soma do **valor** de todos os itens com valor dos pacientes, no período (mês ou ano).",
+    "Custo oncológico": "A parte do custo total que vem de **itens oncológicos**: biópsia, "
+                        "anatomopatológico, quimioterapia, radioterapia, consulta com oncologista... "
+                        "Não é o custo \"do câncer\": é só o custo desses itens.",
+}
+
+
+def _list(pattern):
+    return ", ".join(f"`{t}`" for t in terms(pattern))
+
+
+def glossary(cfg):
+    """What each cost is, with the rules of this processing (from the manifest)."""
+    st.markdown(f"""
+| Medida | O que é | Exemplo |
+|---|---|---|
+| **Custo** (de um item) | o **valor** do item (`vlr_unid_proced`), como veio da view requisitante — a mesma dos eventos do app clínico. Cada linha é 1 item (a view não tem quantidade) | um hemograma: R$ 7,22 |
+| **Custo total** | {MEASURE_HELP["Custo total"]} | no mês: consulta R$ 100 + biópsia de pulmão R$ 150 = **R$ 250** |
+| **Custo oncológico** | {MEASURE_HELP["Custo oncológico"]} | no mesmo mês: só a biópsia = **R$ 150** |
+| **Demais** | custo total − custo oncológico: tudo que não é oncológico (consultas comuns, exames de rotina...) | R$ 250 − R$ 150 = **R$ 100** (a consulta) |
+| **Sem valor** | itens que a view traz **sem valor** (-1): não entram em nenhum custo acima | uma diária ou um quimioterápico |
+
+**Quando um item é oncológico** (a mesma regra do app clínico):
+
+- **o procedimento contém** {_list(cfg["padrao_oncologico"])};
+- **ou a especialidade** do prestador contém {_list(cfg["especialidades_oncologicas"])};
+- **e o procedimento não contém** {_list(cfg["excluir_oncologico"])} (antibiograma, endoscopia de rotina...).
+
+> ⚠️ **O custo oncológico está subestimado.** Os medicamentos (inclusive os quimioterápicos) não têm
+> valor nos dados: entram como oncológicos quando a descrição diz (ex.: `QT ORAL`), mas com custo vazio. Na prática, o custo oncológico é o de
+> biópsias, anatomopatológicos, consultas com oncologista, sessões e honorários de radioterapia e
+> quimioterapia.
+""")
+
+
+def intro(man):
+    cfg = man["config"]
+    st.header("Custo dos pacientes — como ler este app")
+    st.markdown(f"""
+Este app mostra **quanto custou cada paciente**, a partir de **todos os itens executados** (consultas,
+exames, honorários, materiais, medicamentos, taxas, diárias...) da view **requisitante** — a mesma dos
+eventos do app clínico, só que com **todos os itens** e o custo de cada um — entre
+**{cfg['data_inicio'][:4]} e {cfg['data_fim'][:4]}**. Ao todo, **{man.get('n_pacientes', 0):,} pacientes**
+e **{man.get('n_procedimentos', 0):,} procedimentos**.
+
+O foco é o **câncer de pulmão, próstata e colorretal**. Os pacientes e os grupos são identificados
+**como no app clínico** (DRG ou CID de câncer; sentinela = o que vier primeiro entre o 1º CID e o
+1º evento oncológico).
+""")
+
+    st.subheader("1. O que é cada custo")
+    glossary(cfg)
+
+    st.subheader("2. Como o custo é contado")
+    st.markdown("""
+- **Cada cobrança conta**: não colapsamos repetições nem refaturamentos (no app clínico, sim). Só a
+  linha idêntica repetida na view é descartada.
+- **Por mês e por ano**: soma do custo dos procedimentos do paciente com data de atendimento naquele
+  mês/ano. Mês sem procedimento = 0.
+""")
+
+    st.subheader("3. Os grupos de pacientes")
+    st.markdown("\n".join(f"- **`{g}`** — {t}" for g, t in GROUPS.items()))
+
+    st.subheader("4. Cuidados ao interpretar")
+    st.markdown("""
+- **Material, medicamento, taxa, diária e gabarito não têm valor nos dados**: a view traz -1 em todos
+  eles. Esses itens **não entram no custo** (contam em `n_sem_valor`). Por isso o custo de quimioterapia
+  com medicamento e de internação está **subestimado**: o custo aqui é, na prática, o de consultas,
+  serviços complementares (exames, procedimentos) e honorários.
+- **Custo por câncer**: quem tem dois tipos de câncer entra nas duas linhas; na linha **"3 cânceres"**
+  cada paciente conta uma vez só. Entra **todo o custo** do paciente, não só o do câncer, e em
+  **qualquer data** (antes e depois do sentinela).
+- **Datas** são as do atendimento, não as do faturamento.
+""")
+
+    st.subheader("5. As abas")
+    st.markdown("""
+| Aba | Para quê |
+|---|---|
+| **Custo por câncer** | Custo de todos os pacientes de cada câncer, mês a mês ou ano a ano, em todo o período |
+| **Paciente** | Escolha um paciente: custo por mês ou por ano (oncológico e demais, com o sentinela), séries e procedimentos |
+| **Limpeza dos dados** | O que foi descartado entre a view requisitante e os procedimentos finais |
+
+Como usar e como ler cada gráfico: veja o guia no topo das abas **Custo por câncer** e **Paciente**.
+Passe o mouse no **cabeçalho de qualquer tabela** para ver o que cada coluna significa.
+""")
+
+
+def cost_by_cancer_guide(cfg):
+    """Explanation at the top of the Custo por câncer tab."""
+    with st.expander("Como usar e como ler o gráfico de custo por câncer", expanded=False):
+        st.markdown("""
+#### O que ele mostra
+Quanto custaram, **somados**, todos os pacientes de cada câncer, **mês a mês** (ou ano a ano), em todo o
+período dos dados. Cada linha é um câncer:
+
+| Linha | Quem entra |
+|---|---|
+| **pulmao**, **prostata**, **colorretal** | pacientes com DRG ou CID daquele câncer (grupos `cancer` e `cancer_sem_data`) |
+| **3 cânceres** | os pacientes dos 3 juntos, **cada um uma vez só** (quem tem pulmão e colorretal conta uma vez) |
+
+Entra **todo o custo** desses pacientes (não só o do tratamento do câncer), **antes e depois** do
+diagnóstico.
+
+#### As medidas
+""")
+        glossary(cfg)
+        st.markdown("""
+#### Controles
+| Controle | O que faz |
+|---|---|
+| **Agrupar por** | mês ou ano no eixo horizontal |
+| **Medida** | custo total ou custo oncológico |
+| **Câncer** | quais linhas aparecem (tire "3 cânceres" para comparar só os tipos) |
+
+#### Como ler
+- **Altura** do ponto = a medida escolhida naquele mês. Passe o mouse para ver também quantos pacientes
+  e procedimentos houve.
+- **Custo total** cresce com o **nº de pacientes**: um câncer mais comum custa mais no total. Compare
+  com o nº de pacientes de cada câncer na tabela **No período inteiro**.
+- Abaixo do gráfico: o **período inteiro** (uma linha por câncer, com o nº total de pacientes) e a
+  **tabela mês a mês** do que está no gráfico.
+
+#### Exemplo de uso
+*"Quanto do custo dos pacientes de pulmão é oncológico?"*
+1. Em **Câncer**, deixe só **pulmao**.
+2. Em **Medida**, veja o **Custo total** e depois troque para **Custo oncológico**: a diferença entre os
+   dois é o custo dos demais atendimentos (consultas comuns, exames de rotina, outras doenças).
+
+#### Cuidados
+- Medicamentos, materiais, taxas e diárias **não têm valor** nos dados: o custo real é maior,
+  principalmente o oncológico (quimioterápicos) e o de internação.
+- O custo é por **data de atendimento**: um mês com poucos dados (início ou fim da base) parece mais
+  barato.
+""")
+
+
+def patient_guide():
+    """Explanation at the top of the patient chart."""
+    with st.expander("Como ler o custo do paciente", expanded=False):
+        st.markdown("""
+- Cada **barra** é o custo do paciente no mês (ou ano): **vermelho = custo oncológico** (biópsia,
+  anatomopatológico, consulta com oncologista, radioterapia...), **azul = demais** (todo o resto). A
+  altura total da barra é o custo total.
+- A linha **tracejada vermelha** é o **sentinela** (a data que tratamos como o diagnóstico).
+- Passe o mouse numa barra para ver quantos procedimentos houve e quantos vieram **sem valor**
+  (medicamentos, materiais, diárias: não entram no custo).
+- Nas abas abaixo: **Custo por mês** e **Custo por ano** (só os períodos com procedimento),
+  **Procedimentos** (cada item cobrado, com o seu custo) e **Resumo**.
+""")
