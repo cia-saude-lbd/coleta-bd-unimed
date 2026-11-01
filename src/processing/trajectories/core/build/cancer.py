@@ -1,9 +1,9 @@
-"""Who has lung, prostate or colorectal cancer, of which type and since when. Two sources
-(rules in config/rules.py), joined per patient, without counting anyone twice:
-  DRG  description of the DRG group of some hospitalization (no date)
-  CID  id_diag_cid of the encounters (with date). Other neoplasm CIDs, metastasis included,
-       only flag "another cancer".
-Sentinel = whichever comes first: 1st cancer CID or 1st oncological event."""
+"""Quem tem câncer de pulmão, próstata ou colorretal, de qual tipo e desde quando. Duas fontes
+(regras em config/rules.py), juntadas por paciente, sem contar ninguém duas vezes:
+  DRG  descrição do grupo DRG de alguma internação (sem data)
+  CID  id_diag_cid dos atendimentos (com data). Outros CIDs de neoplasia, metástase incluída,
+       só marcam "outro câncer".
+Sentinela = o que vier primeiro: 1º CID de câncer ou 1º evento oncológico."""
 import re
 
 import pandas as pd
@@ -11,17 +11,17 @@ import pandas as pd
 from trajectories.core.build.quality import norm_text
 
 OTHER = "outro"
-CID_SENTINEL = "CID de câncer"      # sentinela_evento when the date came from the CID
+CID_SENTINEL = "CID de câncer"      # sentinela_evento quando a data veio do CID
 
 
 def norm_cid(series):
-    """'c34.9 ' -> 'C349'; empty and 'NI' -> null."""
+    """'c34.9 ' -> 'C349'; vazio e 'NI' -> nulo."""
     s = series.astype("string").str.upper().str.replace(r"[.\s]", "", regex=True)
     return s.where(~s.isin(["", "NI", "NA", "-1"]))
 
 
 class DrgCancerClassifier:
-    """Flags, in each DRG row, which cancers the description matches (drg_<type>)."""
+    """Marca, em cada linha de DRG, quais cânceres a descrição casa (drg_<type>)."""
 
     def __init__(self, cfg):
         self.patterns = {c: [re.compile(p) for p in ps] for c, ps in cfg.drg_cancers.items()}
@@ -49,7 +49,7 @@ class DrgCancerClassifier:
 
 
 class CidCancerClassifier:
-    """Normalized CID -> 'pulmao' | 'prostata' | 'colorretal' | 'outro' (other neoplasm) | null."""
+    """CID normalizado -> 'pulmao' | 'prostata' | 'colorretal' | 'outro' (outra neoplasia) | nulo."""
 
     def __init__(self, cfg):
         self.patterns = {c: re.compile(p) for c, p in cfg.cid_cancers.items()}
@@ -71,11 +71,11 @@ class CidCancerClassifier:
 
 
 class SentinelDetector:
-    """Joins DRG (drg_<type>) and CID (cid_<type>_data) per patient and sets type, sentinel and group:
-        cancer           DRG or CID of one of the 3 cancers, with a sentinel date
-        cancer_sem_data  cancer DRG, no oncological event nor CID (no date)
-        onco_sem_drg     oncological event, no DRG nor CID of the 3 cancers
-        controle         no signal"""
+    """Junta DRG (drg_<type>) e CID (cid_<type>_data) por paciente e define tipo, sentinela e grupo:
+        cancer           DRG ou CID de um dos 3 cânceres, com data sentinela
+        cancer_sem_data  DRG de câncer, sem evento oncológico nem CID (sem data)
+        onco_sem_drg     evento oncológico, sem DRG nem CID dos 3 cânceres
+        controle         nenhum sinal"""
 
     def __init__(self, types):
         self.types = list(types)
@@ -101,7 +101,7 @@ class SentinelDetector:
         ).replace("", pd.NA).astype("string")
         cancer = pat[cols].any(axis=1)
 
-        # sentinel: whichever comes first; a tie goes to the oncological event (more informative)
+        # sentinela: o que vier primeiro; empate fica com o evento oncológico (mais informativo)
         cid_date = pat[[f"cid_{t}_data" for t in self.types]].min(axis=1)
         onco = pd.to_datetime(pat["primeiro_onco_data"]) if "primeiro_onco_data" in pat else pd.NaT
         by_cid = cid_date.notna() & (onco.isna() | (cid_date < onco))

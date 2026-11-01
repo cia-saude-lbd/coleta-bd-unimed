@@ -1,4 +1,4 @@
-"""Query of the saved processings (recomputes nothing)."""
+"""Consulta dos processamentos gravados (não recalcula nada)."""
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,8 +13,8 @@ DAYS_PER_MONTH = 30.4375
 
 
 def age_at(birth, date):
-    """Whole years at `date` (as age is counted: the birthday only counts on the day). `date` can be
-    a single date or a column of dates (one per person)."""
+    """Anos completos em `date` (como se conta idade: o aniversário só conta no dia). `date` pode ser
+    uma data única ou uma coluna de datas (uma por pessoa)."""
     birth = pd.to_datetime(birth)
     if isinstance(date, pd.Series):
         date = pd.to_datetime(date)
@@ -30,7 +30,7 @@ def age_at(birth, date):
 class Trajectory:
     id_pessoa: int
     meta: pd.Series
-    items: pd.DataFrame          # events (clinical) or procedures (cost)
+    items: pd.DataFrame          # eventos (clinical) ou procedimentos (cost)
 
     @property
     def sentinel(self):
@@ -38,9 +38,9 @@ class Trajectory:
         return None if pd.isna(v) else pd.Timestamp(v)
 
     def relative(self, table, column="data"):
-        """Any table of the patient with dates (events, comorbidities...) + `mes_relativo_sentinela`:
-        whole month relative to the sentinel. 0 = from the sentinel day to 30 days after; 1 = 30 to 60
-        days after; -1 = in the 30 days before. Empty if the patient has no sentinel."""
+        """Qualquer tabela do paciente com datas (eventos, comorbidades...) + `mes_relativo_sentinela`:
+        mês inteiro relativo ao sentinela. 0 = do dia do sentinela até 30 dias depois; 1 = de 30 a 60
+        dias depois; -1 = nos 30 dias antes. Vazio se o paciente não tem sentinela."""
         out = table.copy()
         s = self.sentinel
         days = (pd.to_datetime(out[column]) - (s if s else pd.NaT)).dt.days
@@ -48,11 +48,11 @@ class Trajectory:
         return out
 
     def relative_items(self):
-        """Items with `mes_relativo_sentinela` (see relative)."""
+        """Itens com `mes_relativo_sentinela` (ver relative)."""
         return self.relative(self.items)
 
     def cards(self):
-        """The cards at the top of the Paciente tab (the app shows exactly these)."""
+        """Os cartões do topo da aba Paciente (o app mostra exatamente estes)."""
         m = self.meta
         return pd.Series({
             "Grupo": m.get("grupo"), "Câncer": m.get("tipo_cancer"), "Sentinela": self.sentinel,
@@ -71,7 +71,7 @@ class Trajectory:
 
     GRANULARITIES = {"day": "D", "week": "W-MON", "month": "MS", "year": "YS"}      # date_range freq
     PERIODS = {"day": "D", "week": "W", "month": "M", "year": "Y"}                  # to_period freq
-    GRANULARITY_LABELS = {"day": "dia", "week": "semana", "month": "mês", "year": "ano"}   # shown in the app
+    GRANULARITY_LABELS = {"day": "dia", "week": "semana", "month": "mês", "year": "ano"}   # exibido no app
     TICK_FORMATS = {"day": "%d/%m/%Y", "week": "%d/%m/%Y", "month": "%m/%Y", "year": "%Y"}
     PERIOD_LENGTH = {"day": pd.Timedelta(days=1), "week": pd.Timedelta(days=7),
                      "month": pd.Timedelta(days=31), "year": pd.Timedelta(days=366)}
@@ -80,11 +80,11 @@ class Trajectory:
     DAY_MS = 86_400_000
 
     def time_axis(self, granularity, periods):
-        """x axis settings: a fixed step between ticks of at least one period, so zooming in never
-        shows two ticks with the same label (e.g. 04/07/2024 every few hours), and at most about
-        MAX_TICKS ticks over the whole range."""
+        """Ajustes do eixo x: passo fixo entre ticks de pelo menos um período, para que o zoom nunca
+        mostre dois ticks com o mesmo rótulo (ex.: 04/07/2024 a cada poucas horas), e no máximo cerca
+        de MAX_TICKS ticks em todo o intervalo."""
         periods = pd.DatetimeIndex(periods)
-        step = max(1, -(-len(periods) // self.MAX_TICKS))          # periods between two ticks
+        step = max(1, -(-len(periods) // self.MAX_TICKS))          # períodos entre dois ticks
         if granularity in ("month", "year"):
             dtick = f"M{step * (12 if granularity == 'year' else 1)}"
         else:
@@ -93,7 +93,7 @@ class Trajectory:
                     tick0=periods[0] if len(periods) else None)
 
     def period_end(self, start, granularity):
-        """Last moment covered by the period that starts at `start` (e.g. a year: the whole year)."""
+        """Último instante coberto pelo período que começa em `start` (ex.: um ano: o ano inteiro)."""
         return pd.Timestamp(start) + self.PERIOD_LENGTH[granularity]
 
     def auto_granularity(self):
@@ -101,8 +101,8 @@ class Trajectory:
         return "day" if days <= 60 else "week" if days <= 540 else "month"
 
     def series(self, granularity="month", labels=None, top=5):
-        """Items per period: column `total` + one per label (default: the `top` most frequent).
-        Periods without items enter with 0."""
+        """Itens por período: coluna `total` + uma por rótulo (padrão: os `top` mais frequentes).
+        Períodos sem itens entram com 0."""
         it = self.items
         if it.empty:
             return pd.DataFrame(columns=["total"])
@@ -139,14 +139,14 @@ class Trajectory:
                           margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))
         return fig
 
-    MONTHS_BEFORE = 24           # band highlighted before the sentinel in the chart (the same as the Sankey)
+    MONTHS_BEFORE = 24           # faixa destacada antes do sentinela no gráfico (a mesma do Sankey)
 
     def figure_with_comorbidities(self, comorbidities, granularity="month", labels=None, top=5, start=None,
                                   end=None, expand=True):
-        """Two panels sharing the time axis: on top the trajectory (as line_figure), below one lane
-        per comorbidity (the table repo.detail("comorbidades", id): data, comorbidade,
-        classificacao). The sentinel crosses both panels and the MONTHS_BEFORE months before it are
-        shaded. expand=True: the axis also covers comorbidities outside the period of the items."""
+        """Dois painéis com o eixo do tempo compartilhado: em cima a trajetória (como line_figure), embaixo
+        uma raia por comorbidade (a tabela repo.detail("comorbidades", id): data, comorbidade,
+        classificacao). O sentinela atravessa os dois painéis e os MONTHS_BEFORE meses antes dele ficam
+        sombreados. expand=True: o eixo também cobre comorbidades fora do período dos itens."""
         import plotly.graph_objects as go
         from plotly.subplots import make_subplots
 
@@ -157,8 +157,9 @@ class Trajectory:
         if end is not None:
             s = s[s.index <= pd.Timestamp(end)]
         comorb = comorbidities.dropna(subset=["data", "comorbidade"])
-        names = comorb.groupby("comorbidade")["data"].min().sort_values().index.tolist()   # 1st recorded on top
-        # heights in pixels: top panel, gap (axis + events legend + bottom title), bottom panel
+        names = comorb.groupby("comorbidade")["data"].min().sort_values().index.tolist()   # 1ª a surgir no topo
+        # alturas em pixels: painel de cima, vão (eixo + legenda dos eventos + título de baixo), painel
+        # de baixo
         top_h, gap, bottom_h = 330, 140, max(150, 34 * len(names) + 50)
         area = top_h + gap + bottom_h
         fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=gap / area,
@@ -173,7 +174,7 @@ class Trajectory:
                                                dash="dot" if total else "solid")), row=1, col=1)
 
         if len(comorb):
-            # lane: thin line from the 1st to the last record of each comorbidity
+            # raia: linha fina do 1º ao último registro de cada comorbidade
             ext = comorb.groupby("comorbidade")["data"].agg(["min", "max"])
             xs, ys = [], []
             for name, (first, last) in ext.iterrows():
@@ -182,8 +183,8 @@ class Trajectory:
             fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color="rgba(150,150,150,0.5)", width=6),
                                      hoverinfo="skip", showlegend=False), row=2, col=1)
             sent = self.sentinel
-            # colors outside the palette of the event lines and that do not recall GOLD/SILVER (the
-            # classification); filled = before the sentinel, open = after
+            # cores fora da paleta das linhas de eventos e que não lembram OURO/PRATA (a
+            # classificação); cheio = antes do sentinela, vazado = depois
             phases = ([("registrada antes do sentinela", comorb["data"] < sent, "#17becf", "diamond"),
                        ("registrada depois do sentinela", comorb["data"] >= sent, "#d62790", "diamond-open")]
                       if sent is not None else [("comorbidade", pd.Series(True, index=comorb.index), "#17becf", "diamond")])
@@ -202,14 +203,14 @@ class Trajectory:
             fig.add_vrect(x0=sent - pd.DateOffset(months=self.MONTHS_BEFORE), x1=sent, row="all", col=1,
                           fillcolor="red", opacity=0.06, line_width=0, layer="below")
             fig.add_vline(x=sent, row="all", col=1, line_dash="dash", line_color="red")
-            # labels inside the top panel (outside it they collide with the title)
+            # rótulos dentro do painel de cima (fora dele colidem com o título)
             fig.add_annotation(x=sent, y=0.99, xref="x", yref="y domain", text=" sentinela", showarrow=False,
                                font=dict(color="red"), xanchor="left", yanchor="top")
             fig.add_annotation(x=sent, y=0.91, xref="x", yref="y domain", text=f"◀ {self.MONTHS_BEFORE} meses antes",
                                showarrow=False, font=dict(color="rgba(220,80,80,0.9)", size=11),
                                xanchor="right", yanchor="top")
 
-        # ~1 month of slack before the 1st point: without it, items in a single month stick to the edge
+        # ~1 mês de folga antes do 1º ponto: sem ela, itens num único mês ficam colados na borda
         x0 = s.index.min() - pd.Timedelta(days=31) if len(s) else (comorb["data"].min() if len(comorb) else None)
         x1 = s.index.max() + pd.Timedelta(days=31) if len(s) else (comorb["data"].max() if len(comorb) else None)
         if expand and len(comorb):
@@ -223,7 +224,7 @@ class Trajectory:
         fig.update_xaxes(row=2, col=1, **tick)
         fig.update_yaxes(title_text="eventos", row=1, col=1)
         fig.update_yaxes(categoryorder="array", categoryarray=list(reversed(names)), row=2, col=1)
-        top_bottom = fig.layout.yaxis.domain[0]                      # bottom of the top panel
+        top_bottom = fig.layout.yaxis.domain[0]                      # base do painel de cima
         fig.update_layout(
             height=area + 40 + 90, hovermode="closest", margin=dict(l=10, r=10, t=40, b=90),
             legend=dict(orientation="h", x=0, xanchor="left", y=top_bottom - 35 / area, yanchor="top",
@@ -238,8 +239,8 @@ class Trajectory:
 
 
 class TrajectoryRepository:
-    """Reads a saved processing, clinical (rows = events) or cost (rows = procedures): the kind comes
-    from the manifest. folder=None: the clinical one (TRAJETORIAS_PASTA)."""
+    """Lê um processamento gravado, clinical (linhas = eventos) ou cost (linhas = procedimentos): o tipo
+    vem do manifesto. folder=None: o clinical (TRAJETORIAS_PASTA)."""
 
     def __init__(self, folder=None):
         self.folder = Path(folder) if folder else default_output(resolve_views_base())
@@ -259,9 +260,9 @@ class TrajectoryRepository:
         return json.loads(self.layout.quality.read_text(encoding="utf-8"))
 
     def patients(self):
-        """Patients table + `idade_atual`, computed today from the birth date (the `idade` column of
-        the pessoa view is the age on the extraction day, even for those who left the plan).
-        `idade_no_sentinela` is recomputed in whole years (old processings saved it with decimals)."""
+        """Tabela de pacientes + `idade_atual`, calculada hoje a partir da data de nascimento (a coluna `idade`
+        da view pessoa é a idade no dia da extração, mesmo para quem saiu do plano).
+        `idade_no_sentinela` é recalculada em anos completos (processamentos antigos gravavam com decimais)."""
         if self._patients is None:
             self._patients = pd.read_parquet(self.layout.patients)
             if "data_nascimento" in self._patients:
@@ -274,7 +275,7 @@ class TrajectoryRepository:
         return self._patients
 
     def groups(self):
-        """Patients per group (cancer first, controle last), with % and the meaning of each group."""
+        """Pacientes por grupo (cancer primeiro, controle por último), com % e o significado de cada grupo."""
         from trajectories.config.rules import GROUPS, in_group_order
         g = self.patients()["grupo"].value_counts()
         g = g.reindex(in_group_order(list(g.index))).rename_axis("grupo").to_frame("pacientes")
@@ -283,7 +284,7 @@ class TrajectoryRepository:
         return g
 
     def cohort(self, group="cancer", cancer_type=None):
-        """ids of the group, optionally only of one type (pulmao, prostata, colorretal)."""
+        """ids do grupo, opcionalmente só de um tipo (pulmao, prostata, colorretal)."""
         p = self.patients()
         m = p["grupo"].eq(group) if group else pd.Series(True, index=p.index)
         if cancer_type:
@@ -291,7 +292,7 @@ class TrajectoryRepository:
         return p.loc[m, "id_pessoa"].tolist()
 
     def patient_items(self, id_pessoa):
-        """Rows (events or procedures) of 1 patient, in date order."""
+        """Linhas (eventos ou procedimentos) de 1 paciente, em ordem de data."""
         f = self.layout.items_bucket(OutputLayout.bucket_of(id_pessoa, self.n_buckets))
         if not f.exists():
             return pd.DataFrame(columns=self.item_columns)
@@ -306,18 +307,18 @@ class TrajectoryRepository:
         return Trajectory(int(id_pessoa), self._meta(id_pessoa), self.patient_items(id_pessoa))
 
     def detail(self, table, id_pessoa):
-        """All rows and columns of a detail table (pessoa, endereco, drg, comorbidades, programas)
-        for the patient."""
+        """Todas as linhas e colunas de uma tabela de detalhe (pessoa, endereco, drg, comorbidades,
+        programas) do paciente."""
         folder = self.layout.detail_bucket(table, OutputLayout.bucket_of(id_pessoa, self.n_buckets))
         read = [pd.read_parquet(f, filters=[("id_pessoa", "==", int(id_pessoa))])
                 for f in sorted(folder.glob("*.parquet"))]
         parts = [p for p in read if len(p)]
         if parts:
             return pd.concat(parts, ignore_index=True)
-        return read[0] if read else pd.DataFrame()       # no rows, but with the table's columns
+        return read[0] if read else pd.DataFrame()       # sem linhas, mas com as colunas da tabela
 
     def items_of(self, ids=None, columns=None):
-        """Rows of several patients; reads only the needed buckets. ids=None: all."""
+        """Linhas de vários pacientes; lê só os buckets necessários. ids=None: todos."""
         if ids is None:
             files = sorted(self.layout.items_dir.glob("bucket=*.parquet"))
             parts = [pd.read_parquet(f, columns=columns) for f in files]

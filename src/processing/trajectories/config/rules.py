@@ -1,35 +1,35 @@
-"""Business rules of both processings (clinical and cost), in one place: item labels, what is
-oncological, how the 3 cancers are identified (DRG and CID), patient groups, and which item types
-each processing keeps. Patterns are regex over upper-case text without accents. Changing anything
-here requires reprocessing (see the CLI).
+"""Regras de negócio dos dois processamentos (clinical e cost), num só lugar: rótulos dos itens, o que é
+oncológico, como os 3 cânceres são identificados (DRG e CID), grupos de pacientes e quais tipos de item
+cada processamento mantém. Os padrões são regex sobre texto em maiúsculas sem acento. Mudar qualquer
+coisa aqui exige reprocessar (ver a CLI).
 
-The values (regex, labels, group names) are data and stay in Portuguese."""
+Os valores (regex, rótulos, nomes de grupo) são dados e ficam em português."""
 
-# ---------------------------------------------------------------- item labels (both processings)
-# Consultations with these specialties are labelled just "consulta".
+# ---------------------------------------------------------------- rótulos dos itens (ambos)
+# Consultas com estas especialidades recebem só o rótulo "consulta".
 EMPTY_SPECIALTIES = ("GENERICA", "NAO INFORMADO", "NAO SE APLICA", "")
 
-# Label = first rule that matches (order matters); no rule -> "outros: <tipo>".
+# Rótulo = primeira regra que casa (a ordem importa); nenhuma regra -> "outros: <tipo>".
 PROCEDURE_GROUPS = [
-    # antibiogram mentions "quimioterápicos" (antimicrobials): must come before oncology
+    # antibiograma cita "quimioterápicos" (antimicrobianos): tem de vir antes da oncologia
     (r"ANTIBIOGRAMA", "cultura"),
-    # oncology before the generic rules
+    # oncologia antes das regras genéricas
     (r"QUIMIOTERAP|ANTINEOPLAS|\bQT ORAL\b|TERAPIA ONCOLOGICA", "quimioterapia"),
     (r"RADIOTERAP|BRAQUITERAP|ACELERADOR LINEAR|RADIOCIRURGIA", "radioterapia"),
     (r"ANATOMO.?PATOLOG|IMUNO.?HISTOQUIM|CITOPATOLOG", "anatomopatologico"),
-    # endoscopic exam before biopsy: the procedure says more; the biopsy stays in `oncologico`
+    # exame endoscópico antes da biópsia: o procedimento diz mais; a biópsia fica em `oncologico`
     (r"COLONOSCOPIA|RETOSSIGMOIDOSCOPIA", "colonoscopia"),
     (r"BRONCOSCOPIA", "broncoscopia"),
     (r"ENDOSCOPIA", "endoscopia"),
     (r"BIOPSIA", "biopsia"),
     (r"ANTIGENO PROSTATICO|\bPSA\b", "psa"),
     (r"\bCEA\b|ANTIGENO CARCINOEMBRIONARIO|\bCA ?125\b|\bCA ?19.?9\b|ALFA.?FETOPROTEINA", "marcador tumoral"),
-    # consultation / hospitalization / emergency
+    # consulta / internação / urgência
     (r"^CONSULTA|CONSULTA EM CONSULTORIO", "consulta"),
-    # "DIARIA" alone matched "VIDA DIARIA" (physiotherapy) and "CURVA TENSIONAL DIARIA"
+    # "DIARIA" sozinho casava "VIDA DIARIA" (fisioterapia) e "CURVA TENSIONAL DIARIA"
     (r"VISITA HOSPITALAR|INTENSIVISTA|\bUTI\b|CLINICA DIARIA|^DIARIA\b", "internacao"),
     (r"URGENCIA|EMERGENCIA|PRONTO.?SOCORRO", "urgencia"),
-    # imaging and functional exams
+    # exames de imagem e funcionais
     (r"MAMOGRAFIA", "mamografia"),
     (r"TOMOGRAFIA|\bTC\b", "tomografia"),
     (r"RESSONANCIA|\bRM\b", "ressonancia"),
@@ -38,7 +38,7 @@ PROCEDURE_GROUPS = [
     (r"\bECG\b|ELETROCARDIOGRAMA|HOLTER|ERGOMETRIC", "exame cardiaco"),
     (r"\bRX\b|RADIOGRAFIA|RAIO.?X", "raio-x"),
     (r"ESPIROMETRIA|PROVA DE FUNCAO PULMONAR", "funcao pulmonar"),
-    # laboratory
+    # laboratório
     (r"HEMOGRAMA", "hemograma"),
     (r"GLICOSE|GLICEMIA|HEMOGLOBINA GLICADA|\bHBA1C\b", "glicemia"),
     (r"COLESTEROL|TRIGLICERID|\bHDL\b|\bLDL\b", "perfil lipidico"),
@@ -52,45 +52,45 @@ PROCEDURE_GROUPS = [
     (r"CULTURA|ANTIBIOGRAMA", "cultura"),
     (r"URINA", "urina"),
     (r"VITAMINA|FERRITINA|FERRO SERICO|ACIDO FOLICO", "vitaminas e ferro"),
-    # therapies
+    # terapias
     (r"FISIO", "fisioterapia"),
     (r"PSICOTERAP|PSICOLOG", "psicologia"),
 ]
 
-# ---------------------------------------------------------------- oncological items (both)
-# WHEN: the first oncological event (procedure or specialty) is the sentinel date.
+# ---------------------------------------------------------------- itens oncológicos (ambos)
+# QUANDO: o primeiro evento oncológico (procedimento ou especialidade) é a data sentinela.
 ONCOLOGY_PATTERN = (r"QUIMIOTERAP|ANTINEOPLAS|\bQT ORAL\b|TERAPIA ONCOLOGICA|RADIOTERAP"
                     r"|BRAQUITERAP|ACELERADOR LINEAR|BIOPSIA|ANATOMO.?PATOLOG|IMUNO.?HISTOQUIM")
-# Match the pattern above but are not oncological: antibiogram ("quimioterápicos" =
-# antimicrobials) and routine endoscopy ("com ou sem biópsia", urease test/H. pylori).
+# Casam o padrão acima mas não são oncológicos: antibiograma ("quimioterápicos" =
+# antimicrobianos) e endoscopia de rotina ("com ou sem biópsia", teste da urease/H. pylori).
 ONCOLOGY_EXCLUDE = r"ANTIBIOGRAMA|COM OU SEM BIOPSIA|C OU SEM BIOPSIA|UREASE|HELICOBACTER"
 ONCOLOGY_SPECIALTIES = r"ONCOLOG|CANCEROLOG|RADIOTERAP"
 
-# ---------------------------------------------------------------- the 3 cancers (both)
-# WHO: description of the DRG group. DRG groups by body system, so this is an approximation.
+# ---------------------------------------------------------------- os 3 cânceres (ambos)
+# QUEM: descrição do grupo DRG. O DRG agrupa por sistema do corpo, então é uma aproximação.
 DRG_CANCERS = {
     "pulmao": [r"NEOPLASIA.*RESPIRAT", r"RESPIRAT.*NEOPLASIA"],
     "prostata": [r"NEOPLASIA.*REPRODUTIVO MASCULIN", r"REPRODUTIVO MASCULIN.*NEOPLASIA"],
     "colorretal": [r"NEOPLASIA.*DIGEST", r"DIGEST.*NEOPLASIA"],
 }
-# E.g. "DOENCAS DO FIGADO EXCETO NEOPLASIA" is not cancer.
+# Ex.: "DOENCAS DO FIGADO EXCETO NEOPLASIA" não é câncer.
 DRG_EXCLUDE = r"EXCETO|NAO ONCOLOG|NAO NEOPLAS|SEM NEOPLAS"
 
-# WHO, also by CID (id_diag_cid of the utilization views; cod_cid is empty). Without the dot:
-# C34.9 -> C349. Primary cancer of the organ (C) + carcinoma in situ and uncertain behavior (D).
+# QUEM, também por CID (id_diag_cid das views de utilização; cod_cid vem vazio). Sem o ponto:
+# C34.9 -> C349. Câncer primário do órgão (C) + carcinoma in situ e comportamento incerto (D).
 CID_CANCERS = {
-    "pulmao": r"^(C34|D022|D381)",                      # C34; D02.2 in situ; D38.1 uncertain
-    "prostata": r"^(C61|D075|D400)",                    # C61; D07.5 in situ; D40.0 uncertain
+    "pulmao": r"^(C34|D022|D381)",                      # C34; D02.2 in situ; D38.1 incerto
+    "prostata": r"^(C61|D075|D400)",                    # C61; D07.5 in situ; D40.0 incerto
     "colorretal": r"^(C1[89]|C2[01]|D01[0-3]|D37[3-5])",  # C18-C21; D01.0-D01.3; D37.3-D37.5
 }
-# Any other neoplasm CID (chapter C and D00-D48), metastasis included (C77-C79): not one of the
-# 3 cancers, it only flags that the patient has "another cancer".
+# Qualquer outro CID de neoplasia (capítulo C e D00-D48), metástase incluída (C77-C79): não é um
+# dos 3 cânceres, só marca que o paciente tem "outro câncer".
 CID_ANY_CANCER = r"^(C\d|D[0-4]\d)"
-# Utilization views searched for the CID (both: requisitante has ~19% CID, executante ~41%).
+# Views de utilização onde se busca o CID (ambas: requisitante tem ~19% de CID, executante ~41%).
 CID_VIEWS = ("requisitante", "executante")
 
-# Patient groups (the same definition in both processings). The order is the display order
-# everywhere: cancer first, controle last.
+# Grupos de pacientes (a mesma definição nos dois processamentos). A ordem é a de exibição em
+# todo lugar: cancer primeiro, controle por último.
 GROUPS = {
     "cancer": "DRG ou CID de câncer (pulmão, próstata ou colorretal) e data de sentinela",
     "cancer_sem_data": "DRG de câncer, sem evento oncológico nem CID (sem data)",
@@ -100,23 +100,23 @@ GROUPS = {
 
 
 def in_group_order(groups):
-    """Group names (or a {group: n} dict) in the GROUPS order; unknown groups go at the end."""
+    """Nomes de grupo (ou um dict {grupo: n}) na ordem de GROUPS; grupos desconhecidos vão para o fim."""
     rank = {g: i for i, g in enumerate(GROUPS)}
     names = sorted(groups, key=lambda g: (rank.get(g, len(rank)), str(g)))
     return {g: groups[g] for g in names} if isinstance(groups, dict) else names
 
-# ---------------------------------------------------------------- item types per processing
-# Clinical (requisitante -> events): item types that become events. Material, medication, fee
-# and daily rate stay out, unless they are oncological.
+# ---------------------------------------------------------------- tipos de item por processamento
+# Clinical (requisitante -> eventos): tipos de item que viram eventos. Material, medicamento, taxa
+# e diária ficam de fora, a menos que sejam oncológicos.
 CLINICAL_ITEM_TYPES = ("CONSULTA", "SERVICO COMPLEMENTAR", "HONORARIO")
 
-# Cost (requisitante -> procedures): empty = ALL items (material, medication, fee, daily rate...).
-# Warning: in the views, vlr_unid_proced is -1 (no value) in 100% of material, medication, fee,
-# daily rate and gabarito; only consultation, complementary service and fee have a value. For those
-# items the cost stays empty (never -1, which would give a negative cost).
+# Cost (requisitante -> procedimentos): vazio = TODOS os itens (material, medicamento, taxa, diária...).
+# Atenção: nas views, vlr_unid_proced é -1 (sem valor) em 100% de material, medicamento, taxa,
+# diária e gabarito; só consulta, serviço complementar e honorário têm valor. Nesses itens o custo
+# fica vazio (nunca -1, que daria custo negativo).
 COST_ITEM_TYPES = ()
 
 # ---------------------------------------------------------------- placeholders
-# Filler values treated as null.
+# Valores de preenchimento tratados como nulo.
 NULL_TEXTS = ("NAO INFORMADO", "NAO SE APLICA", "NAO IDENTIFICADO", "NI", "NA")
 NULL_DATE_PREFIXES = ("1900-01-01", "9999-12-31")

@@ -1,11 +1,11 @@
-"""Texts that explain the cost app (shown to the user, in Portuguese): Introdução tab, the guide at
-the top of the Custo por câncer tab and the guide of the Paciente tab."""
+"""Textos que explicam o app de custo (mostrados ao usuário, em português): aba Introdução, o guia no
+topo da aba Custo por câncer e o guia da aba Paciente."""
 import streamlit as st
 
-from trajectories.clinical.interface.intro import terms
+from trajectories.domains.clinical.interface.intro import terms
 from trajectories.config.rules import GROUPS
 
-# What each measure of the charts is: the glossary, the guides and the "Medida" tooltip use this.
+# O que é cada medida dos gráficos: o glossário, os guias e o tooltip de "Medida" usam isto.
 MEASURE_HELP = {
     "Custo total": "Soma do **valor** de todos os itens com valor dos pacientes, no período (mês ou ano).",
     "Custo oncológico": "A parte do custo total que vem de **itens oncológicos**: biópsia, "
@@ -19,7 +19,7 @@ def _list(pattern):
 
 
 def glossary(cfg):
-    """What each cost is, with the rules of this processing (from the manifest)."""
+    """O que é cada custo, com as regras deste processamento (do manifesto)."""
     st.markdown(f"""
 | Medida | O que é | Exemplo |
 |---|---|---|
@@ -97,7 +97,7 @@ Passe o mouse no **cabeçalho de qualquer tabela** para ver o que cada coluna si
 
 
 def cost_by_cancer_guide(cfg):
-    """Explanation at the top of the Custo por câncer tab."""
+    """Explicação no topo da aba Custo por câncer."""
     with st.expander("Como usar e como ler o gráfico de custo por câncer", expanded=False):
         st.markdown("""
 #### O que ele mostra
@@ -146,7 +146,7 @@ diagnóstico.
 
 
 def patient_guide():
-    """Explanation at the top of the patient chart."""
+    """Explicação no topo do gráfico do paciente."""
     with st.expander("Como ler o custo do paciente", expanded=False):
         st.markdown("""
 - Cada **barra** é o custo do paciente no mês (ou ano): **vermelho = custo oncológico** (biópsia,

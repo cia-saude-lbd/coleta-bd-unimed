@@ -1,4 +1,4 @@
-"""Build: isolated pieces (labels, cleaning, sentinel) and the full pipeline."""
+"""Construção: peças isoladas (rótulos, limpeza, sentinela) e o pipeline completo."""
 import json
 import shutil
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from trajectories.clinical.pipeline import ClinicalPipeline
+from trajectories.domains.clinical.pipeline import ClinicalPipeline
 from trajectories.config.config import Config
 from trajectories.config.storage import EVENT_COLUMNS, FORMAT_VERSION, OutputLayout
 from trajectories.core.build.cancer import CidCancerClassifier, DrgCancerClassifier, SentinelDetector
@@ -31,7 +31,7 @@ def test_labeler():
 
 
 def test_oncological_false_positives():
-    """Real cases from the sample that the rule wrongly caught (and those it must keep catching)."""
+    """Casos reais da amostra que a regra pegava por engano (e os que ela deve continuar pegando)."""
     r = Labeler(Config(views_base="."))
     proc = pd.Series([
         "ANTIBIOGRAMA (TESTE DE SENSIBILIDADE E ANTIBIOTICOS E QUIMIOTERAPICOS), POR BACTERIA",
@@ -62,7 +62,7 @@ def test_clear_placeholders():
     assert out["txt"].isna().tolist() == [True, False, True]
     assert out["data"].isna().tolist() == [True, False, True]
     assert out["dias"].isna().tolist() == [True, False, False]
-    assert out["id"].tolist() == [-1, 2, 3]           # the key is not touched
+    assert out["id"].tolist() == [-1, 2, 3]           # a chave não é mexida
 
 
 def test_useless_columns():
@@ -106,22 +106,22 @@ def test_config_one_class_for_both_processings(tmp_path):
     assert (clinical.items_name, clinical.view_items, clinical.item_types) == (
         "eventos", "requisitante", ("CONSULTA", "SERVICO COMPLEMENTAR", "HONORARIO"))
     assert (cost.items_name, cost.view_items, cost.item_types) == ("procedimentos", "requisitante", ())
-    # the rules are saved with the keys of the first version: same rules, same signature
+    # as regras são gravadas com as chaves da primeira versão: mesmas regras, mesma assinatura
     assert "tipos_evento" in clinical.rules_dict() and "tipos_item" in cost.rules_dict()
     assert {"data_inicio", "canceres_drg", "versao_formato"} <= set(clinical.to_json())
 
 
 def test_quality_and_duplicates(repo):
     c = repo.quality()["contagens"]
-    assert c["dup_linhas_identicas"] == 1          # biopsy repeated in the same row
-    assert c["dup_entre_competencias"] == 1        # biopsy rebilled in February
+    assert c["dup_linhas_identicas"] == 1          # biópsia repetida na mesma linha
+    assert c["dup_entre_competencias"] == 1        # biópsia refaturada em fevereiro
     assert c["descartado_paciente_invalido"] == 1  # id -1
-    assert c["descartado_data_sentinela"] == 2     # 1900-01-01 and 9999-12-31
+    assert c["descartado_data_sentinela"] == 2     # 1900-01-01 e 9999-12-31
     assert c["descartado_fora_periodo"] == 0
-    assert c["descartado_item_nao_clinico"] == 1   # syringe
+    assert c["descartado_item_nao_clinico"] == 1   # seringa
     assert c["pessoa_linhas_colapsadas"] == 1
     assert c["pessoa_titularidade_ambigua"] == 1
-    # no duplicated event is left
+    # não sobra evento duplicado
     ev = repo.items_of()
     assert not ev.duplicated(["id_pessoa", "data", "id_solic", "cod_prod_med"]).any()
 
@@ -130,18 +130,18 @@ def test_groups_and_sentinel(repo):
     p = repo.patients().set_index("id_pessoa")
     assert p["grupo"].to_dict() == {1: "cancer", 2: "cancer", 3: "controle",
                                     4: "cancer_sem_data", 5: "onco_sem_drg", 6: "cancer_sem_data",
-                                    7: "cancer"}                       # 7: CID only
+                                    7: "cancer"}                       # 7: só CID
     assert p.loc[1, "sentinela_data"] == pd.Timestamp("2020-01-10")
     assert p.loc[1, "sentinela_evento"] == "biopsia"
-    assert p.loc[2, "sentinela_evento"] == "quimioterapia"   # oncological MEDICAMENTO kept
+    assert p.loc[2, "sentinela_evento"] == "quimioterapia"   # MEDICAMENTO oncológico mantido
     assert p.loc[4, "tipo_cancer"] == "colorretal"
     assert p.loc[6, "n_eventos"] == 0
-    assert p.loc[1, "n_comorbidades"] == 3 and p.loc[3, "n_comorbidades"] == 0     # a program does not count
+    assert p.loc[1, "n_comorbidades"] == 3 and p.loc[3, "n_comorbidades"] == 0     # programa não conta
     assert p.loc[2, "comorbidades"] == "Hipertensão não complicada"
     assert repo.quality()["contagens"]["comorbidades_linhas_sem_comorbidade"] == 2
-    assert p.loc[2, "cidade"] == "CONTAGEM"                  # endereco.id_pessoa was float
-    assert pd.isna(p.loc[2, "dias_internacao_total"])        # -1 became null
-    assert p.loc[1, "idade_no_sentinela"] == 68       # whole years; most recent card
+    assert p.loc[2, "cidade"] == "CONTAGEM"                  # endereco.id_pessoa era float
+    assert pd.isna(p.loc[2, "dias_internacao_total"])        # -1 virou nulo
+    assert p.loc[1, "idade_no_sentinela"] == 68       # anos completos; carteirinha mais recente
 
 
 def test_trajectory_of_one_patient(repo):
@@ -155,11 +155,11 @@ def test_trajectory_of_one_patient(repo):
 
 
 def test_resumable_and_rules(base, repo):
-    # the 2nd run does not reprocess months (markers exist) and reaches the same result
+    # a 2ª execução não reprocessa meses (os marcadores existem) e chega ao mesmo resultado
     before = repo.patients()
     ClinicalPipeline(base).run()
     pd.testing.assert_frame_equal(before, TrajectoryRepository(base.output).patients())
-    # changing a rule without force=True is blocked
+    # mudar uma regra sem force=True é bloqueado
     base.item_types = ("CONSULTA",)
     with pytest.raises(RuntimeError, match="rules changed"):
         ClinicalPipeline(base).run()
@@ -181,12 +181,12 @@ def test_events_only_with_standard_columns(repo):
 
 def test_dimension_details(repo):
     person = repo.detail("pessoa", 1)
-    assert len(person) == 2                                            # the 2 cards
+    assert len(person) == 2                                            # as 2 carteirinhas
     assert {"seq_individuo", "idade", "dsc_titularidade", "dat_exclusao_cliente"} <= set(person.columns)
     address = repo.detail("endereco", 2)
     assert address["id_pessoa"].tolist() == [2] and address["nom_cidade"].tolist() == ["CONTAGEM"]
-    assert len(repo.detail("drg", 6)) == 1                             # patient with DRG only
-    com = repo.detail("comorbidades", 2)                   # the view becomes two clean tables
+    assert len(repo.detail("drg", 6)) == 1                             # paciente só com DRG
+    com = repo.detail("comorbidades", 2)                   # a view vira duas tabelas limpas
     assert list(com.columns) == ["id_pessoa", "data", "comorbidade", "classificacao"]
     assert com["comorbidade"].tolist() == ["Hipertensão não complicada"]
     assert repo.detail("programas", 2)["programa"].tolist() == ["UNIMEDBH"]
@@ -195,7 +195,7 @@ def test_dimension_details(repo):
 
 def test_one_patient_per_row_and_explicit_holder(repo):
     p = repo.patients()
-    assert p["id_pessoa"].is_unique                       # joins do not duplicate patients
+    assert p["id_pessoa"].is_unique                       # joins não duplicam pacientes
     holder = p.set_index("id_pessoa")["titularidade"]
     assert holder[1] == "DEPENDENTE | TITULAR" and holder[2] == "TITULAR"
 
@@ -219,7 +219,7 @@ def test_comorbidity_and_program_tables(repo):
     com = repo.detail("comorbidades", 1)
     assert com["comorbidade"].tolist() == ["Hipertensão não complicada", "Diabetes não complicada", "DPOC"]
     assert com["classificacao"].tolist() == ["OURO", "PRATA", "BRONZE"]
-    has = repo.detail("programas", 1).iloc[0]                        # the atributos JSON opened
+    has = repo.detail("programas", 1).iloc[0]                        # o JSON de atributos aberto
     assert has["programa"] == "HAS" and has["cid"] == "I10" and has["lesao_orgao_alvo"] == "sim"
     assert has["categoria_lesao"] == "CARDIO" and has["data"] == pd.Timestamp("2019-08-05")
     assert has["outros"] == "Fonte: RCS"
@@ -230,14 +230,14 @@ def test_program_without_lawsuit_number():
     df = pd.DataFrame({"id_pessoa": [1], "codigo": ["UNIMEDBH"], "dsc_comorbidade": [None],
                        "atributos": ['{"ComLiminarAberta":"SIM","NumeroProcesso":"5161274-07"}']})
     others = ComorbidityBuilder().programs(df)["outros"].iloc[0]
-    assert "5161274" not in others and others == "ComLiminarAberta: SIM"   # the lawsuit number is not saved
+    assert "5161274" not in others and others == "ComLiminarAberta: SIM"   # o número do processo não é gravado
 
 
 def test_rebuild_patients_without_reprocessing_events(base, repo):
-    """Simulates a processing in the previous format and updates only patients and details."""
+    """Simula um processamento no formato anterior e atualiza só pacientes e detalhes."""
     before = repo.patients().drop(columns="idade_atual")
     events_before = {f.name: f.stat().st_mtime for f in repo.layout.items_dir.glob("*.parquet")}
-    for f in (repo.layout.manifest, repo.layout.rules):              # old format
+    for f in (repo.layout.manifest, repo.layout.rules):              # formato antigo
         d = json.loads(f.read_text(encoding="utf-8"))
         (d["config"] if "config" in d else d)["versao_formato"] = 4
         f.write_text(json.dumps(d), encoding="utf-8")
@@ -249,27 +249,27 @@ def test_rebuild_patients_without_reprocessing_events(base, repo):
     pd.testing.assert_frame_equal(before, new.patients().drop(columns="idade_atual"))
     assert new.detail("programas", 1)["programa"].tolist() == ["HAS"]
     assert {f.name: f.stat().st_mtime for f in new.layout.items_dir.glob("*.parquet")} == events_before
-    assert new.quality()["contagens"]["descartado_item_nao_clinico"] == 1   # event counters kept
+    assert new.quality()["contagens"]["descartado_item_nao_clinico"] == 1   # contadores de eventos mantidos
 
-    base.item_types = ("CONSULTA",)                                   # the event rule changed: requires --force
+    base.item_types = ("CONSULTA",)                                   # a regra de eventos mudou: exige --force
     with pytest.raises(RuntimeError, match="--force"):
         ClinicalPipeline(base).rebuild_patients()
 
 
 def test_cancer_by_cid_without_duplicating_drg_patients(repo):
     p = repo.patients().set_index("id_pessoa")
-    # 1: lung DRG + CID -> a single row, source drg+cid; a date tie goes to the biopsy
+    # 1: DRG de pulmão + CID -> uma única linha, fonte drg+cid; empate de data fica com a biópsia
     assert p.loc[1, "fonte_cancer"] == "drg+cid" and p.loc[1, "tipo_cancer"] == "pulmao"
     assert p.loc[1, "sentinela_origem"] == "evento oncológico" and p.loc[1, "sentinela_evento"] == "biopsia"
     assert p.loc[1, "cid_codigo"] == "C349"
-    # 7: only prostate CID in situ (D07.5), in executante, no DRG nor clinical event
+    # 7: só CID de próstata in situ (D07.5), no executante, sem DRG nem evento clínico
     assert p.loc[7, "fonte_cancer"] == "cid" and p.loc[7, "tipo_cancer"] == "prostata"
     assert p.loc[7, "sentinela_data"] == pd.Timestamp("2019-05-02") and p.loc[7, "sentinela_origem"] == "CID"
     assert p.loc[7, "sentinela_evento"] == "CID de câncer" and p.loc[7, "n_eventos"] == 0
-    # 5: lung metastasis (C78.0) is not lung cancer, only "another cancer"
+    # 5: metástase pulmonar (C78.0) não é câncer de pulmão, só "outro câncer"
     assert p.loc[5, "grupo"] == "onco_sem_drg" and bool(p.loc[5, "cid_outro_cancer"])
     assert pd.isna(p.loc[5, "tipo_cancer"])
-    # 2 and 4: DRG only
+    # 2 e 4: só DRG
     assert p.loc[2, "fonte_cancer"] == "drg" and p.loc[4, "fonte_cancer"] == "drg"
     assert repo.patients()["id_pessoa"].is_unique
 
@@ -284,7 +284,7 @@ def test_cid_classifier():
 
 
 def test_base_only_adds_who_has_cancer_drg_or_cid(repo):
-    """Regression: drg_mais_frequente (text) must not bring every patient with some hospitalization."""
+    """Regressão: drg_mais_frequente (texto) não pode trazer todo paciente com alguma internação."""
     p = repo.patients().set_index("id_pessoa")
     without_rows = set(p.index[p["n_eventos"] == 0])
-    assert without_rows == {6, 7}                     # 6: lung DRG; 7: prostate CID
+    assert without_rows == {6, 7}                     # 6: DRG de pulmão; 7: CID de próstata

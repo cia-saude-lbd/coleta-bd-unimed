@@ -1,11 +1,11 @@
-"""What each column shown in the app is: it becomes the tooltip on the header. The descriptions
-are shown to the user and stay in Portuguese. A column without a description here gets a generic
-one from the name prefix (dat_, qtd_, ...)."""
+"""O que é cada coluna mostrada no app: vira o tooltip do cabeçalho. As descrições são mostradas
+ao usuário e ficam em português. Uma coluna sem descrição aqui recebe uma genérica pelo prefixo
+do nome (dat_, qtd_, ...)."""
 import pandas as pd
 import streamlit as st
 
 DESCRIPTIONS = {
-    # --- events (requisitante view, standardized)
+    # --- eventos (view do requisitante, padronizada)
     "data": "Data do atendimento (dat_atendimento)",
     "id_solic": "Número da guia/solicitação do atendimento; vazio quando a view traz -1",
     "cod_prod_med": "Código do procedimento ou item faturado",
@@ -25,7 +25,7 @@ DESCRIPTIONS = {
     "mes_relativo_sentinela": "Mês em relação ao sentinela: negativo = antes (-1 = 30 dias antes), "
                               "0 = do sentinela a 30 dias depois, positivo = depois",
 
-    # --- patient (patients table, Resumo tab)
+    # --- paciente (tabela de pacientes, aba Resumo)
     "id_pessoa": "Identificador do paciente: um por pessoa, mesmo com várias carteirinhas",
     "n_eventos": "Nº de eventos clínicos do paciente no período",
     "n_dias_com_evento": "Nº de dias diferentes com algum evento",
@@ -72,7 +72,7 @@ DESCRIPTIONS = {
     "n_comorbidades": "Nº de comorbidades registradas",
     "comorbidades": "Comorbidades registradas, separadas por ;",
 
-    # --- pessoa view
+    # --- view pessoa
     "seq_individuo": "Número da carteirinha (um por carteirinha)",
     "id_usr_contr": "Identificador do usuário no contrato (um por carteirinha)",
     "dat_inclusao_cliente": "Data de entrada no plano",
@@ -85,7 +85,7 @@ DESCRIPTIONS = {
     "cod_tipo_sexo": "Sexo",
     "dsc_titularidade": "TITULAR ou DEPENDENTE no contrato",
 
-    # --- endereco view
+    # --- view endereco
     "cod_tipo_endereco": "Código do tipo de endereço",
     "dsc_tipo_endereco": "Tipo de endereço (residencial, comercial...)",
     "num_grau_latitude": "Latitude do endereço",
@@ -96,7 +96,7 @@ DESCRIPTIONS = {
     "nom_cidade": "Cidade",
     "id_cidade": "Identificador da cidade",
 
-    # --- drg view (hospitalization classification, done by IAG)
+    # --- view drg (classificação das internações, feita pelo IAG)
     "id_procedimento_drg": "Identificador da internação classificada pelo DRG",
     "cod_drg_brasil": "Código do grupo DRG Brasil",
     "dsc_drg_brasil": "Grupo DRG Brasil: classifica a internação por diagnóstico e procedimento",
@@ -108,7 +108,7 @@ DESCRIPTIONS = {
     "qtd_dias_perman_prev_alt_refin": "Permanência prevista pelo DRG refinado, em dias (referência da alta)",
     "qtd_dias_permanencia_real": "Dias que o paciente de fato ficou internado",
 
-    # --- comorbidades view (mixes comorbidities, origin RCS, and care programs, origin CUIDADO)
+    # --- view comorbidades (mistura comorbidades, origem RCS, e programas de cuidado, origem CUIDADO)
     "dsc_comorbidade": "Nome da comorbidade (só nas linhas de origem RCS; vazio nos programas de cuidado)",
     "dat_evento": "Data do evento clínico que registrou a comorbidade (só na origem RCS)",
     "dsc_classificacao": "Classificação do registro da comorbidade: OURO, PRATA ou BRONZE (origem RCS)",
@@ -132,7 +132,7 @@ DESCRIPTIONS = {
     "pct": "% de pacientes",
     "%": "% de pacientes",
 
-    # --- data cleaning tab
+    # --- aba de limpeza dos dados
     "etapa": "Etapa da limpeza, na ordem em que acontece",
     "motivo": "Por que as linhas saíram nesta etapa",
     "removidas": "Linhas removidas nesta etapa",
@@ -142,7 +142,7 @@ DESCRIPTIONS = {
     "view": "View de origem",
     "coluna": "Coluna da view",
 
-    # --- Resumo tab
+    # --- aba Resumo
     "campo": "Coluna da tabela de pacientes",
     "valor": "Valor para este paciente",
     "descrição": "O que é o campo",
@@ -168,8 +168,8 @@ def description(column):
 
 
 def columns(df, formats=None, **specific):
-    """column_config with a tooltip on every column of `df`. `formats`: {column: number format}
-    (e.g. "localized", "%.1f%%"); `specific` replaces the description of a column in this table."""
+    """column_config com tooltip em toda coluna de `df`. `formats`: {coluna: formato numérico}
+    (ex.: "localized", "%.1f%%"); `specific` substitui a descrição de uma coluna nesta tabela."""
     formats = formats or {}
     cfg = {}
     for c in df.columns:

@@ -1,20 +1,20 @@
-"""Minimal synthetic base in the SAME format as the downloaded views, with one case of each:
+"""Base sintética mínima no MESMO formato das views baixadas, com um caso de cada:
 
-patient 1  lung (DRG) + biopsy on 2020-01-10 -> group cancer; has a duplicated row, an event
-           repeated in 2 billing months and a material item (dropped). The biopsy has CID C34.9 on
-           the same day: source drg+cid, the sentinel stays the biopsy (tie)
-patient 2  lung (DRG) + chemotherapy (oncological MEDICAMENTO) -> cancer
-patient 3  no cancer DRG, nothing oncological                  -> controle; has hospitalization
-           items (ATENDIMENTO HOSPITALAR) and 2 exams without id_solic (-1)
-patient 4  colorectal (DRG), no oncological event              -> cancer_sem_data
-patient 5  biopsy, but DRG denied ("EXCETO NEOPLASIA")          -> onco_sem_drg; CID C78.0
-           (lung metastasis): only "another cancer", not lung
-patient 6  lung (DRG), no event at all                         -> cancer_sem_data, n_eventos 0
-patient 7  only CID D07.5 (prostate in situ) in executante, no DRG nor clinical event
-           -> cancer (source cid), sentinel by the CID on 2019-05-02
-requisitante view is also the cost one (all items; material and medication without value, as in
-           the real data). executante view: only read for the CID (patient 7)
-rows with id -1, date 1900 and 9999                             -> dropped
+paciente 1  pulmão (DRG) + biópsia em 2020-01-10 -> grupo cancer; tem uma linha duplicada, um evento
+            repetido em 2 competências e um item de material (descartado). A biópsia tem CID C34.9 no
+            mesmo dia: fonte drg+cid, o sentinela continua sendo a biópsia (empate)
+paciente 2  pulmão (DRG) + quimioterapia (MEDICAMENTO oncológico) -> cancer
+paciente 3  sem DRG de câncer, nada oncológico                  -> controle; tem itens de internação
+            (ATENDIMENTO HOSPITALAR) e 2 exames sem id_solic (-1)
+paciente 4  colorretal (DRG), sem evento oncológico             -> cancer_sem_data
+paciente 5  biópsia, mas DRG negado ("EXCETO NEOPLASIA")         -> onco_sem_drg; CID C78.0
+            (metástase pulmonar): só "outro câncer", não pulmão
+paciente 6  pulmão (DRG), nenhum evento                         -> cancer_sem_data, n_eventos 0
+paciente 7  só CID D07.5 (próstata in situ) no executante, sem DRG nem evento clínico
+            -> cancer (fonte cid), sentinela pelo CID em 2019-05-02
+a view requisitante é também a de custo (todos os itens; material e medicamento sem valor, como nos
+            dados reais). view executante: só lida para o CID (paciente 7)
+linhas com id -1, data 1900 e 9999                              -> descartadas
 """
 import sys
 from pathlib import Path
@@ -23,7 +23,7 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from trajectories.clinical.pipeline import ClinicalPipeline  # noqa: E402
+from trajectories.domains.clinical.pipeline import ClinicalPipeline  # noqa: E402
 from trajectories.config.config import Config  # noqa: E402
 from trajectories.core.query.repository import TrajectoryRepository  # noqa: E402
 
@@ -52,7 +52,7 @@ def _exec(pid, date, cod, dsc, kind, qty=1.0, value=10.0, cid="NI", chemo="N", a
 
 def _write(df, folder):
     folder.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(folder / "arquivo_sem_extensao", index=False)   # like the UNLOAD
+    df.to_parquet(folder / "arquivo_sem_extensao", index=False)   # como o UNLOAD
 
 
 @pytest.fixture
@@ -65,8 +65,8 @@ def base(tmp_path):
         _req(1, "2019-09-02", "40805026", "RX TORAX 2 INCIDENCIAS", "SERVICO COMPLEMENTAR"),
         _req(1, "2019-12-15", "41001060", "TOMOGRAFIA DE TORAX", "SERVICO COMPLEMENTAR"),
         _req(1, "2020-01-10", *biopsy, request=777, **cid_lung),
-        _req(1, "2020-01-10", *biopsy, request=777, **cid_lung),         # identical row
-        _req(1, "2020-01-10", "70000001", "SERINGA DESCARTAVEL 10 ML", "MATERIAL", value=-1),   # no value
+        _req(1, "2020-01-10", *biopsy, request=777, **cid_lung),         # linha idêntica
+        _req(1, "2020-01-10", "70000001", "SERINGA DESCARTAVEL 10 ML", "MATERIAL", value=-1),   # sem valor
         _req(2, "2019-03-01", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR"),
         _req(2, "2019-09-01", "41001060", "TOMOGRAFIA DE TORAX", "SERVICO COMPLEMENTAR"),
         _req(2, "2020-01-20", "90000001", "CARBOPLATINA (QUIMIOTERAPIA)", "MEDICAMENTO", value=-1),
@@ -87,7 +87,7 @@ def base(tmp_path):
         _req(3, "1900-01-01", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR"),
         _req(3, "9999-12-31", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR"),
     ]
-    fev = [_req(1, "2020-01-10", *biopsy, request=777, **cid_lung)]      # rebilled in Feb
+    fev = [_req(1, "2020-01-10", *biopsy, request=777, **cid_lung)]      # refaturada em fev
     _write(pd.DataFrame(jan), v / "requisitante" / "competencia_mes=2020-01")
     _write(pd.DataFrame(fev), v / "requisitante" / "competencia_mes=2020-02")
 
@@ -98,11 +98,11 @@ def base(tmp_path):
         _exec(2, "2020-01-20", "90000001", "CARBOPLATINA 450MG", "MEDICAMENTO", qty=2, value=-1, chemo="S"),
         _exec(2, "2020-01-20", "90000002", "FILGRASTIM 300MCG", "MEDICAMENTO", qty=1, value=-1, adjuvant="S"),
         _exec(2, "2020-01-21", *blood_count, qty=1, value=7.22),
-        _exec(2, "2020-01-21", *blood_count, qty=1, value=7.22),                       # identical row
-        _exec(2, "2020-01-22", *blood_count, qty=-1, value=7.22, record="CE"),       # reversal
+        _exec(2, "2020-01-21", *blood_count, qty=1, value=7.22),                       # linha idêntica
+        _exec(2, "2020-01-22", *blood_count, qty=-1, value=7.22, record="CE"),       # estorno
         _exec(7, "2019-05-02", "10101012", "CONSULTA EM CONSULTORIO", "CONSULTA", qty=1, value=100.0,
               cid="D075", spec="UROLOGIA"),
-        _exec(-1, "2020-01-05", *blood_count),                                       # no patient
+        _exec(-1, "2020-01-05", *blood_count),                                       # sem paciente
     ]
     _write(pd.DataFrame(executante), v / "executante" / "competencia_mes=2020-01")
 
@@ -112,7 +112,7 @@ def base(tmp_path):
         "dat_exclusao_cliente": [None] * 7, "ind_cliente_assistencial": [1] * 7,
         "cod_tipo_produto": ["UNIPAR"] * 7, "idade": [60] * 7,
         "dat_nascimento": [f"19{50 + i}-05-01 00:00:00" for i in range(7)], "cod_tipo_sexo": ["M", "M", "F", "F", "M", "F", "M"],
-        "dsc_titularidade": ["TITULAR", "DEPENDENTE"] + ["TITULAR"] * 5,   # 1: TITULAR and DEPENDENTE
+        "dsc_titularidade": ["TITULAR", "DEPENDENTE"] + ["TITULAR"] * 5,   # 1: TITULAR e DEPENDENTE
     }), v / "pessoa")
     _write(pd.DataFrame({
         "id_pessoa": [1.0, 2.0, 3.0], "nom_cidade": ["BELO HORIZONTE", "CONTAGEM", "BETIM"],
@@ -120,15 +120,15 @@ def base(tmp_path):
     }), v / "endereco")
     _write(pd.DataFrame({
         "id_procedimento_drg": [1, 2, 3, 4, 5, 6],
-        "id_pessoa": [1, 2, 4, 5, 6, 8],                  # 8: non-oncological hospitalization, no events
+        "id_pessoa": [1, 2, 4, 5, 6, 8],                  # 8: internação não oncológica, sem eventos
         "dsc_drg_brasil": ["NEOPLASIAS RESPIRATORIAS COM CC", "NEOPLASIAS RESPIRATORIAS SEM CC/MCC",
                            "NEOPLASIA DIGESTIVA COM CC", "DOENCAS DO FIGADO EXCETO NEOPLASIA COM CC",
                            "NEOPLASIAS RESPIRATORIAS COM MCC", "BRONQUITE E ASMA"],
         "dsc_drg_refinado": [None] * 6,
         "qtd_dias_permanencia_real": [5.0, -1.0, 3.0, 2.0, 7.0, 4.0],
     }), v / "drg")
-    # Like the real view: comorbidities (origin RCS) and care programs (origin CUIDADO, without a
-    # comorbidity). Patient 1 (sentinel 2020-01-10): 2 comorbidities before and 1 after + 1 program.
+    # Como a view real: comorbidades (origem RCS) e programas de cuidado (origem CUIDADO, sem
+    # comorbidade). Paciente 1 (sentinela 2020-01-10): 2 comorbidades antes e 1 depois + 1 programa.
     nsa = "NAO SE APLICA"
     rcs = lambda i, d, dt, cl: (i, nsa, nsa, None, f"{dt} 00:00:00", d, cl, "RCS")           # noqa: E731
     care_program = lambda i, cod, attr='{"ParticipaAD":"NÃO"}': (i, cod, attr, "2026-09-17 11:24:35",  # noqa: E731
@@ -159,6 +159,6 @@ def repo(base):
 
 @pytest.fixture
 def base_cost(base):
-    """Same views; cost processing (executante -> procedures) in another folder."""
+    """Mesmas views; processamento de custo (executante -> procedimentos) em outra pasta."""
     return Config("cost", views_base=base.views_base, output=base.output.parent / "saida_custo",
                   start_date="2015-01-01", end_date="2025-12-31", n_buckets=4)

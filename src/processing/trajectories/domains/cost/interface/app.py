@@ -1,12 +1,12 @@
-"""Cost explorer (Streamlit). Open with `python main.py cost app`.
-Introdução tab: how the cost is computed, groups, caveats.
-Custo por câncer tab: cost of all patients of each cancer, month by month or year by year.
-Paciente tab: pick a patient; cost per month or year, series and procedures.
-Limpeza dos dados tab: what was dropped in the processing.
+"""Explorador de custo (Streamlit). Abrir com `python main.py cost app`.
+Aba Introdução: como o custo é calculado, grupos, cuidados.
+Aba Custo por câncer: custo de todos os pacientes de cada câncer, mês a mês ou ano a ano.
+Aba Paciente: escolher um paciente; custo por mês ou ano, séries e procedimentos.
+Aba Limpeza dos dados: o que foi descartado no processamento.
 
-Everything comes ready from series/ (saved in the processing); the app only reads. Each tab is a
-fragment and the reads are cached, renewed when the processing or the code changes.
-Everything the user sees stays in Portuguese."""
+Tudo vem pronto de series/ (gravado no processamento); o app só lê. Cada aba é um fragment e
+as leituras ficam em cache, renovado quando o processamento ou o código muda.
+Tudo que o usuário vê fica em português."""
 import argparse
 import os
 import sys
@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-PACKAGE = Path(__file__).resolve().parents[2]                   # src/processing/trajectories
+PACKAGE = Path(__file__).resolve().parents[3]                   # src/processing/trajectories
 sys.path.insert(0, str(PACKAGE.parent))
 
 
@@ -24,8 +24,8 @@ def code_version():
     return max(p.stat().st_mtime for p in PACKAGE.rglob("*.py"))
 
 
-# Streamlit only reloads this file: if another .py of the package changed with the app open,
-# drop the old modules to import the new ones.
+# O Streamlit só recarrega este arquivo: se outro .py do pacote mudou com o app aberto,
+# descarta os módulos antigos para importar os novos.
 CODE_VERSION = code_version()
 if getattr(sys.modules.get("trajectories"), "_version", CODE_VERSION) != CODE_VERSION:
     for _m in [m for m in sys.modules if m == "trajectories" or m.startswith("trajectories.")]:
@@ -33,16 +33,16 @@ if getattr(sys.modules.get("trajectories"), "_version", CODE_VERSION) != CODE_VE
 import trajectories  # noqa: E402
 trajectories._version = CODE_VERSION
 from trajectories.config.rules import GROUPS, in_group_order  # noqa: E402
-from trajectories.cost.interface.dictionary import columns, description  # noqa: E402
-from trajectories.cost.interface.intro import (MEASURE_HELP, cost_by_cancer_guide, intro,  # noqa: E402
+from trajectories.domains.cost.interface.dictionary import columns, description  # noqa: E402
+from trajectories.domains.cost.interface.intro import (MEASURE_HELP, cost_by_cancer_guide, intro,  # noqa: E402
                                                patient_guide)
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
-from trajectories.cost.query.cleaning import ProcedureCleaning  # noqa: E402
-from trajectories.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
+from trajectories.domains.cost.query.cleaning import ProcedureCleaning  # noqa: E402
+from trajectories.domains.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
 from trajectories.config.storage import PERIOD_COLUMN  # noqa: E402
 
 st.set_page_config(page_title="Custo", layout="wide")
-LIST_LIMIT = 1000          # the selection list shows only the N patients with the highest cost
+LIST_LIMIT = 1000          # a lista de seleção mostra só os N pacientes de maior custo
 PERIODS = {label: period for period, label in PERIOD_LABEL.items()}      # "mês" -> "month"
 MEASURES = {"Custo total": "custo", "Custo oncológico": "custo_oncologico"}
 REAIS = "R$ %.2f"
@@ -68,7 +68,7 @@ def load_repo(folder, version):
 
 
 def cache_version(folder):
-    """Changes when the processing is redone or any .py of the package changes."""
+    """Muda quando o processamento é refeito ou qualquer .py do pacote muda."""
     manifest = load_repo(folder, CODE_VERSION).layout.manifest
     return (manifest.stat().st_mtime if manifest.exists() else 0, CODE_VERSION)
 
@@ -90,7 +90,7 @@ def available_groups(folder, version):
 
 @st.cache_data(max_entries=32)
 def patient_list(folder, version, group, cancer_type):
-    """{id_pessoa: custo_total} of the LIST_LIMIT patients with the highest cost in the filter."""
+    """{id_pessoa: custo_total} dos LIST_LIMIT pacientes de maior custo do filtro."""
     pat = load_repo(folder, version).patients()
     m = pd.Series(True, index=pat.index) if group == "todos" else pat["grupo"].eq(group)
     if cancer_type != "todos":
@@ -185,7 +185,7 @@ def _card_value(label, v):
 
 
 def choose_patient():
-    """Filters + list of the patients with the highest cost; the id search has priority."""
+    """Filtros + lista dos pacientes de maior custo; a busca por id tem prioridade."""
     f1, f2, f3 = st.columns([1, 1, 2])
     groups = ["todos"] + available_groups(FOLDER, VERSION)
     group = f1.selectbox("Grupo", groups, index=groups.index("cancer") if "cancer" in groups else 0,
@@ -262,7 +262,7 @@ def patient():
         st.warning(f"Paciente {pid} não está no processamento.")
         return
     st.caption(t.summary())
-    cards = t.cards()                           # the same as repo.trajectory(id).cards()
+    cards = t.cards()                           # o mesmo que repo.trajectory(id).cards()
     for col, (label, value) in zip(st.columns(len(cards)), cards.items()):
         col.metric(label, _card_value(label, value))
     if t.items.empty:

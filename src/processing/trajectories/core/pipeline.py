@@ -1,10 +1,10 @@
-"""Pipeline shared by both processings, in 4 stages, one partition at a time (1 month or 1 bucket):
-  1. rows           each billing month of the view -> rows per bucket in _staging/ (done months skipped)
-  2. consolidation  per bucket: joins the billing months, sorts, saves <items>/
-  3. patients       summary + dimensions (person, address, DRG, CID, comorbidities) + sentinel
-  4. details        per-patient tables in detalhes/ (+ whatever the subclass saves in after_patients)
-What changes between clinical and cost (which rows, how to consolidate and summarize) lives in
-the subclass."""
+"""Pipeline comum aos dois processamentos, em 4 etapas, uma partição por vez (1 mês ou 1 bucket):
+  1. linhas         cada competência da view -> linhas por bucket em _staging/ (meses prontos são pulados)
+  2. consolidação   por bucket: junta as competências, ordena, grava <items>/
+  3. pacientes      resumo + dimensões (pessoa, endereço, DRG, CID, comorbidades) + sentinela
+  4. detalhes       tabelas por paciente em detalhes/ (+ o que a subclasse grava em after_patients)
+O que muda entre clinical e cost (quais linhas, como consolidar e resumir) fica na
+subclasse."""
 import json
 import shutil
 from datetime import datetime
@@ -24,14 +24,14 @@ def log(msg):
 
 
 class PipelineBase:
-    """The subclass defines: PROCESSING, SOURCE_COLUMNS, SUMMARY_COLUMNS, SUMMARY_READ_COLUMNS,
-    N_ITEMS and the methods builder(report), consolidate(items, report) and summarize(items)."""
-    PROCESSING = "clinical"        # key of config.PROCESSINGS
-    SOURCE_COLUMNS = []            # columns read from the view
-    SUMMARY_COLUMNS = []           # columns of the per-patient summary (summarize)
-    SUMMARY_READ_COLUMNS = []      # columns of the saved rows that summarize() uses (--patients-only)
-    N_ITEMS = "n_eventos"          # summary column with the patient's number of rows
-    # counters of the rows stage: rebuild_patients keeps them from the saved processing
+    """A subclasse define: PROCESSING, SOURCE_COLUMNS, SUMMARY_COLUMNS, SUMMARY_READ_COLUMNS,
+    N_ITEMS e os métodos builder(report), consolidate(items, report) e summarize(items)."""
+    PROCESSING = "clinical"        # chave de config.PROCESSINGS
+    SOURCE_COLUMNS = []            # colunas lidas da view
+    SUMMARY_COLUMNS = []           # colunas do resumo por paciente (summarize)
+    SUMMARY_READ_COLUMNS = []      # colunas das linhas gravadas que summarize() usa (--patients-only)
+    N_ITEMS = "n_eventos"          # coluna do resumo com o número de linhas do paciente
+    # contadores da etapa de linhas: rebuild_patients os mantém do processamento gravado
     ITEM_COUNTERS = ("linhas_lidas", "dup_", "descartado_", "eventos_gerados", "procedimentos_")
 
     def __init__(self, cfg=None):
@@ -39,7 +39,7 @@ class PipelineBase:
         self.source = ParquetSource(self.cfg.views_base)
         self.layout = OutputLayout(self.cfg.output, self.cfg.items_name)
 
-    # ---- what the subclass defines
+    # ---- o que a subclasse define
     def builder(self, report):
         raise NotImplementedError
 
@@ -50,12 +50,12 @@ class PipelineBase:
         raise NotImplementedError
 
     def after_patients(self, patients):
-        """Extra tables that depend on the patients (e.g. cost series). Also runs with
+        """Tabelas extras que dependem dos pacientes (ex.: séries de custo). Também roda com
         --patients-only."""
 
-    # ---- stages
+    # ---- etapas
     def months(self):
-        """Includes the year after the end of the period (late billing)."""
+        """Inclui o ano seguinte ao fim do período (faturamento tardio)."""
         start = self.cfg.start_date[:7]
         end = f"{int(self.cfg.end_date[:4]) + 1}-12"
         return [m for m in self.source.months(self.cfg.view_items) if start <= m <= end]
@@ -112,9 +112,9 @@ class PipelineBase:
         write_details(self.source, self.layout, self.cfg.n_buckets, report)
         log("dimension details saved")
 
-    # ---- execution
+    # ---- execução
     def _check_rules(self, force):
-        """Did the rules change since the last processing? Only continues with force=True."""
+        """As regras mudaram desde o último processamento? Só continua com force=True."""
         if not self.layout.rules.exists():
             return
         previous = json.loads(self.layout.rules.read_text(encoding="utf-8"))["assinatura"]
@@ -151,9 +151,9 @@ class PipelineBase:
         self.layout.rules.write_text(json.dumps(self.cfg.to_json(), indent=2, default=str), encoding="utf-8")
 
     def run(self, force=False, months=None, clean_staging=False):
-        """Runs the 4 stages. Resumable: months already processed are skipped.
-        force=True deletes everything and reprocesses. clean_staging=True deletes _staging at the end
-        (saves disk; the next run reprocesses all months)."""
+        """Roda as 4 etapas. Retomável: meses já processados são pulados.
+        force=True apaga tudo e reprocessa. clean_staging=True apaga _staging no fim
+        (economiza disco; a próxima execução reprocessa todos os meses)."""
         if force and self.cfg.output.exists():
             shutil.rmtree(self.cfg.output)
         self._check_rules(force)
@@ -177,13 +177,13 @@ class PipelineBase:
         return manifest
 
     def rebuild_patients(self):
-        """Rebuilds only patients and details from the saved rows, without reading the utilization
-        view again. For when cancer rules (DRG/CID) or the format of those tables changed, but not
-        the row rules (much faster than force=True)."""
+        """Refaz só pacientes e detalhes a partir das linhas gravadas, sem ler de novo a view de
+        utilização. Para quando mudaram as regras de câncer (DRG/CID) ou o formato dessas tabelas, mas
+        não as regras das linhas (bem mais rápido que force=True)."""
         if not self.layout.manifest.exists():
             raise RuntimeError(f"No processing in {self.cfg.output}: run process first.")
         saved = json.loads(self.layout.rules.read_text(encoding="utf-8"))
-        saved.setdefault("view_itens", saved.get("view_eventos"))      # old name of the key
+        saved.setdefault("view_itens", saved.get("view_eventos"))      # nome antigo da chave
         current = json.loads(json.dumps(self.cfg.item_rules(), default=str))
         changed = [k for k, v in current.items() if saved.get(k) != v]
         if changed:

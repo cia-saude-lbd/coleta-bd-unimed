@@ -1,6 +1,6 @@
-"""Clinical processing: requisitante view -> clinical events (consultations, exams, fees and
-everything oncological), deduplicated, in TRAJETORIAS_PASTA. The stages are the core pipeline's."""
-from trajectories.clinical.build.events import (SOURCE_COLUMNS, EventBuilder, dedup_across_billing_months,
+"""Processamento clínico: view do requisitante -> eventos clínicos (consultas, exames, honorários e
+tudo que é oncológico), deduplicados, em TRAJETORIAS_PASTA. As etapas são as do pipeline do core."""
+from trajectories.domains.clinical.build.events import (SOURCE_COLUMNS, EventBuilder, dedup_across_billing_months,
                                                 summary_per_patient)
 from trajectories.config.storage import EVENT_SUMMARY_COLUMNS
 from trajectories.core.pipeline import PipelineBase

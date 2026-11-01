@@ -1,12 +1,12 @@
-"""Trajectory explorer (Streamlit). Open with `python main.py clinical app`.
-Introdução tab: how to read the app, how cancer is identified, the 4 groups, caveats.
-Sankey tab: one filter box per period before the sentinel (the nearest first).
-Paciente tab: pick a patient; events chart and paged table.
-Limpeza dos dados tab: what was dropped, collapsed or removed in the processing.
+"""Explorador de trajetórias (Streamlit). Abrir com `python main.py clinical app`.
+Aba Introdução: como ler o app, como o câncer é identificado, os 4 grupos, cuidados.
+Aba Sankey: uma caixa de filtro por período antes da sentinela (o mais próximo primeiro).
+Aba Paciente: escolher um paciente; gráfico de eventos e tabela paginada.
+Aba Limpeza dos dados: o que foi descartado, colapsado ou removido no processamento.
 
-Performance: each tab is a fragment (a click reruns only its own tab) and everything that reads
-disk or scans the base is cached, renewed when the processing or the code changes.
-Everything the user sees stays in Portuguese."""
+Desempenho: cada aba é um fragment (um clique reexecuta só a própria aba) e tudo que lê disco
+ou varre a base fica em cache, renovado quando o processamento ou o código muda.
+Tudo que o usuário vê fica em português."""
 import argparse
 import os
 import sys
@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-PACKAGE = Path(__file__).resolve().parents[2]                   # src/processing/trajectories
+PACKAGE = Path(__file__).resolve().parents[3]                   # src/processing/trajectories
 sys.path.insert(0, str(PACKAGE.parent))
 
 
@@ -24,18 +24,18 @@ def code_version():
     return max(p.stat().st_mtime for p in PACKAGE.rglob("*.py"))
 
 
-# Streamlit only reloads this file: if another .py of the package changed with the app open,
-# drop the old modules to import the new ones.
+# O Streamlit só recarrega este arquivo: se outro .py do pacote mudou com o app aberto,
+# descarta os módulos antigos para importar os novos.
 CODE_VERSION = code_version()
 if getattr(sys.modules.get("trajectories"), "_version", CODE_VERSION) != CODE_VERSION:
     for _m in [m for m in sys.modules if m == "trajectories" or m.startswith("trajectories.")]:
         del sys.modules[_m]
 import trajectories  # noqa: E402
 trajectories._version = CODE_VERSION
-from trajectories.clinical.interface.dictionary import columns, description  # noqa: E402
-from trajectories.clinical.interface.intro import GROUP_HELP, groups_note, intro, sankey_guide  # noqa: E402
-from trajectories.clinical.query.cleaning import EventCleaning  # noqa: E402
-from trajectories.clinical.query.sankey import (DEFAULT_WINDOWS, SENTINEL, SankeyAnalysis,  # noqa: E402
+from trajectories.domains.clinical.interface.dictionary import columns, description  # noqa: E402
+from trajectories.domains.clinical.interface.intro import GROUP_HELP, groups_note, intro, sankey_guide  # noqa: E402
+from trajectories.domains.clinical.query.cleaning import EventCleaning  # noqa: E402
+from trajectories.domains.clinical.query.sankey import (DEFAULT_WINDOWS, SENTINEL, SankeyAnalysis,  # noqa: E402
                                                 sankey_presence)
 from trajectories.config.config import Config  # noqa: E402
 from trajectories.config.rules import in_group_order  # noqa: E402
@@ -44,7 +44,7 @@ from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
 from trajectories.core.query.repository import Trajectory, TrajectoryRepository  # noqa: E402
 
 st.set_page_config(page_title="Trajetórias", layout="wide")
-LIST_LIMIT = 1000          # the selection list shows only the N most active patients
+LIST_LIMIT = 1000          # a lista de seleção mostra só os N pacientes mais ativos
 
 
 def _args():
@@ -54,8 +54,8 @@ def _args():
 
 
 def cache_version(folder):
-    """Changes when the processing is redone or any .py of the package changes: the cache does not
-    return objects created with the old class."""
+    """Muda quando o processamento é refeito ou qualquer .py do pacote muda: o cache não devolve
+    objetos criados com a classe antiga."""
     manifest = (Path(folder) if folder else Config().output) / "manifesto.json"
     return (manifest.stat().st_mtime if manifest.exists() else 0, CODE_VERSION)
 
@@ -90,7 +90,7 @@ def available_groups(folder, version):
 
 @st.cache_data(max_entries=32)
 def patient_list(folder, version, group, cancer_type):
-    """{id_pessoa: n_eventos} of the LIST_LIMIT most active patients of the filter."""
+    """{id_pessoa: n_eventos} dos LIST_LIMIT pacientes mais ativos do filtro."""
     pat = load_repo(folder, version).patients()
     m = pd.Series(True, index=pat.index) if group == "todos" else pat["grupo"].eq(group)
     if cancer_type != "todos":
@@ -167,7 +167,7 @@ def sankey():
                    "(precisa de DRG de câncer + evento oncológico). Veja a aba Paciente.")
         return
 
-    # One box per window (the nearest to the sentinel first) + one for the sentinel event.
+    # Uma caixa por janela (a mais próxima da sentinela primeiro) + uma para o evento sentinela.
     prefix = f"filtro::{cancer_type}::{ignore}"
     sentinel_key = f"{prefix}::{SENTINEL}"
     boxes = {w: f"{prefix}::{w}" for w in analysis.nearest_windows}
@@ -181,10 +181,10 @@ def sankey():
                 "Com mais de um evento escolhido, o paciente precisa ter tido **todos**. "
                 "Os eventos estão do mais para o menos frequente; quantos pacientes do filtro atual "
                 "tiveram cada um está na tabela abaixo do gráfico.")
-    # The browser keeps the selection by the option TEXT: it cannot change between one filter and
-    # another (e.g. counts in the text), or the previous selection is lost. Fixed options = base.
+    # O navegador guarda a seleção pelo TEXTO da opção: ele não pode mudar de um filtro para outro
+    # (ex.: contagens no texto), senão a seleção anterior se perde. Opções fixas = base.
     cols = st.columns(len(boxes) + 1)
-    # each patient has a single sentinel event: single choice
+    # cada paciente tem um único evento sentinela: escolha única
     cols[0].selectbox("Evento sentinela", [ALL] + analysis.sentinels().index.tolist(), key=sentinel_key)
     for col, (window, key) in zip(cols[1:], boxes.items()):
         options = base.loc[base["janela"].astype(str) == window, "rotulo"].tolist()
@@ -239,7 +239,7 @@ def _card_value(v):
 
 
 def choose_patient():
-    """Filters + list of the most active patients; the id search has priority."""
+    """Filtros + lista dos pacientes mais ativos; a busca por id tem prioridade."""
     groups_note(man.get("grupos", {}))
     f1, f2, f3 = st.columns([1, 1, 2])
     groups = ["todos"] + available_groups(FOLDER, VERSION)
@@ -276,16 +276,16 @@ def chart(t):
         start, end = c3.select_slider("Período", options=periods, value=(start, end),
                                       format_func=lambda p: f"{p:{fmt}}", key=f"per::{t.id_pessoa}::{gran}")
 
-    # Comorbidities (a patient table, like pessoa or drg) right below, on the same time axis.
+    # Comorbidades (uma tabela do paciente, como pessoa ou drg) logo abaixo, no mesmo eixo de tempo.
     com = load_detail(FOLDER, VERSION, "comorbidades", t.id_pessoa)
     com = com.dropna(subset=["data"]) if "data" in com else com.iloc[0:0]
     if OLD_FORMAT or com.empty:
         st.plotly_chart(t.line_figure(gran, labels, start=start, end=end), width="stretch")
-        # old format: we cannot know whether there are comorbidities; do not say "sem comorbidades"
+        # formato antigo: não dá para saber se há comorbidades; não dizer "sem comorbidades"
         st.caption("Comorbidades indisponíveis neste processamento (formato antigo)." if OLD_FORMAT
                    else "Sem comorbidades registradas para este paciente.")
         return
-    whole = start == periods[0] and end == periods[-1]          # whole period: shows all comorbidities
+    whole = start == periods[0] and end == periods[-1]          # período inteiro: mostra todas as comorbidades
     st.plotly_chart(t.figure_with_comorbidities(com, gran, labels, start=start, end=end, expand=whole),
                     width="stretch")
     outside = 0 if whole else int(((com["data"] < start) | (com["data"] > t.period_end(end, gran))).sum())
@@ -302,13 +302,13 @@ PATIENT_TABS = ["Eventos", "Comorbidades", "Resumo"] + list(DETAIL_TITLES.values
 
 
 def comorbidities_tab(t, hide):
-    """Two patient tables: comorbidities (with the month relative to the sentinel) and care programs."""
+    """Duas tabelas do paciente: comorbidades (com o mês relativo à sentinela) e programas de cuidado."""
     if OLD_FORMAT:
         st.warning(OLD_FORMAT_WARNING)
         return
     comorb = load_detail(FOLDER, VERSION, "comorbidades", t.id_pessoa).drop(columns="id_pessoa", errors="ignore")
     programs = load_detail(FOLDER, VERSION, "programas", t.id_pessoa).drop(columns="id_pessoa", errors="ignore")
-    if "comorbidade" not in comorb:                       # no record (or old processing)
+    if "comorbidade" not in comorb:                       # sem registro (ou processamento antigo)
         comorb = pd.DataFrame(columns=["data", "comorbidade", "classificacao"])
     comorb = t.relative(comorb)
     st.markdown(f"**Comorbidades** — {len(comorb):,} registro(s) de {comorb['comorbidade'].nunique():,} "
@@ -329,15 +329,15 @@ def comorbidities_tab(t, hide):
             tab, data="Data do programa (atendimento, entrada ou marcação), quando informada"))
 
 
-# Fields that repeat another: the sentinel IS the 1st oncological event of whoever has cancer, and
-# tipo_cancer already summarizes the cancer_<type> ones.
+# Campos que repetem outro: a sentinela É o 1º evento oncológico de quem tem câncer, e
+# tipo_cancer já resume os cancer_<tipo>.
 REPEATS = {"primeiro_onco_data": "sentinela_data", "primeiro_onco_evento": "sentinela_evento"}
 SUMMARIZED_IN_TYPE = ("cancer_pulmao", "cancer_prostata", "cancer_colorretal", "cancer_drg", "cancer_cid",
                       "drg_pulmao", "drg_prostata", "drg_colorretal")      # tipo_cancer + fonte_cancer
 
 
 def summary_fields(meta):
-    """Patient row without id_pessoa and without fields that repeat the value of another."""
+    """Linha do paciente sem id_pessoa e sem campos que repetem o valor de outro."""
     m = meta.drop(["id_pessoa", *SUMMARIZED_IN_TYPE], errors="ignore")
     repeated = [c for c, same in REPEATS.items()
                 if c in m and same in m and pd.notna(m[c]) and str(m[c]) == str(m[same])]
@@ -349,7 +349,7 @@ def _without_empty(df, hide):
 
 
 def paged_table(t, hide):
-    # empty columns are evaluated on the whole patient, so they do not change between pages
+    # colunas vazias são avaliadas no paciente inteiro, para não mudarem entre páginas
     ev = _without_empty(t.relative_items()[MAIN_COLUMNS], hide)
     c1, c2, c3 = st.columns([1, 1, 3])
     size = c1.selectbox("Linhas por página", [10, 25, 50, 100], key=f"tam::{t.id_pessoa}")
@@ -372,7 +372,7 @@ def patient():
         else:
             st.caption(t.summary())
             m = t.meta
-            cards = t.cards()                           # the same as repo.trajectory(id).cards()
+            cards = t.cards()                           # o mesmo que repo.trajectory(id).cards()
             for col, (label, value) in zip(st.columns(len(cards)), cards.items()):
                 col.metric(label, _card_value(value))
 
@@ -401,7 +401,7 @@ def patient():
                 st.dataframe(summary, hide_index=True, width="stretch", column_config=columns(summary))
             for tab, table in zip(tabs[3:], DETAIL_TITLES):
                 with tab:
-                    # the patient is already chosen above: id_pessoa does not need to show
+                    # o paciente já foi escolhido acima: id_pessoa não precisa aparecer
                     det = load_detail(FOLDER, VERSION, table, pid).drop(columns="id_pessoa", errors="ignore")
                     if det.empty:
                         st.info(f"Sem registros em `{table}` para este paciente.")

@@ -1,15 +1,15 @@
-"""Cost series: procedures -> cost of each patient per month and per year, and the cost of all
-patients of each cancer summed. Built after the patients (the cancer of each one comes from there)
-and saved in series/; the query only reads.
+"""Séries de custo: procedimentos -> custo de cada paciente por mês e por ano, e o custo de todos
+os pacientes de cada câncer somado. Construídas depois dos pacientes (o câncer de cada um vem de lá)
+e gravadas em series/; a consulta só lê.
 
-custo = sum of the known cost (items without value count 0 and go to n_sem_valor).
-Only periods with some procedure are saved; the query fills the empty ones with 0."""
+custo = soma do custo conhecido (itens sem valor contam 0 e vão para n_sem_valor).
+Só são gravados períodos com algum procedimento; a consulta preenche os vazios com 0."""
 import pandas as pd
 
 from trajectories.config.storage import COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, SERIES_COLUMNS, SERIES_MEASURES
 
 READ_COLUMNS = ["id_pessoa", "data", "custo", "oncologico"]
-ALL_CANCERS = "3 cânceres"             # the 3 together, each patient only once
+ALL_CANCERS = "3 cânceres"             # os 3 juntos, cada paciente uma vez só
 
 
 class CostSeriesBuilder:
@@ -18,7 +18,7 @@ class CostSeriesBuilder:
 
     @staticmethod
     def monthly(items):
-        """1 row per patient and month with a procedure."""
+        """1 linha por paciente e mês com procedimento."""
         if items.empty:
             return pd.DataFrame(columns=SERIES_COLUMNS["month"])
         df = pd.DataFrame({
@@ -39,7 +39,7 @@ class CostSeriesBuilder:
 
     @staticmethod
     def yearly(monthly):
-        """Monthly series summed per year."""
+        """Série mensal somada por ano."""
         if monthly.empty:
             return pd.DataFrame(columns=SERIES_COLUMNS["year"])
         out = (monthly.assign(ano=monthly["mes"].dt.year).groupby(["id_pessoa", "ano"])[SERIES_MEASURES]
@@ -47,7 +47,7 @@ class CostSeriesBuilder:
         return out[SERIES_COLUMNS["year"]]
 
     def cancer_groups(self, patients):
-        """{cancer: patient ids}. Who has 2 types enters both; in ALL_CANCERS, only once."""
+        """{câncer: ids dos pacientes}. Quem tem 2 tipos entra nos dois; em ALL_CANCERS, uma vez só."""
         flags = patients.set_index("id_pessoa")[[f"cancer_{t}" for t in self.cancer_types]]
         flags = flags.fillna(False).astype(bool)
         groups = {t: set(flags.index[flags[f"cancer_{t}"]]) for t in self.cancer_types}
@@ -56,9 +56,9 @@ class CostSeriesBuilder:
 
     @staticmethod
     def by_cancer(series, period, groups):
-        """Sum of the series of each set of patients per cancer and period; n_pacientes = patients
-        with a procedure in the period. Can run per bucket and be summed (each patient is in one
-        bucket only)."""
+        """Soma das séries de cada conjunto de pacientes por câncer e período; n_pacientes = pacientes
+        com procedimento no período. Pode rodar por bucket e ser somada (cada paciente está em um
+        bucket só)."""
         col = PERIOD_COLUMN[period]
         parts = []
         for cancer, ids in groups.items():
@@ -85,8 +85,8 @@ class CostSeriesBuilder:
 
 
 def write_series(layout, n_buckets, patients, cancer_types):
-    """Reads the procedures bucket by bucket and saves series/mensal, series/anual and the cost per
-    cancer."""
+    """Lê os procedimentos bucket a bucket e grava series/mensal, series/anual e o custo por
+    câncer."""
     builder = CostSeriesBuilder(cancer_types)
     groups = builder.cancer_groups(patients)
     totals = {p: [] for p in PERIOD_COLUMN}

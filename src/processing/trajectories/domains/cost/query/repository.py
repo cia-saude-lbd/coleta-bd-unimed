@@ -1,6 +1,6 @@
-"""Query of the cost processing (recomputes nothing): the core repository + the cost series saved in
-series/ (per patient, per month and year, and per cancer). Periods are "month" or "year"; the
-saved columns are "mes" and "ano"."""
+"""Consulta do processamento de custo (não recalcula nada): o repositório do core + as séries de custo
+gravadas em series/ (por paciente, por mês e ano, e por câncer). Os períodos são "month" ou "year";
+as colunas gravadas são "mes" e "ano"."""
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -9,15 +9,15 @@ from trajectories.config.config import PROCESSINGS, default_output, resolve_view
 from trajectories.config.storage import (COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, SERIES_COLUMNS, SERIES_MEASURES,
                                          OutputLayout)
 from trajectories.core.query.repository import Trajectory, TrajectoryRepository
-from trajectories.cost.build.series import ALL_CANCERS
+from trajectories.domains.cost.build.series import ALL_CANCERS
 
-PERIOD_LABEL = {"month": "mês", "year": "ano"}          # shown in the app
+PERIOD_LABEL = {"month": "mês", "year": "ano"}          # mostrado no app
 ONCO_COLOR, OTHER_COLOR = "#d62728", "#7f9fbf"
 
 
 def fill_gaps(series, period, start=None, end=None):
-    """Series of one patient with every period from `start` to `end` (default: 1st and last with a
-    procedure); periods without procedures enter with 0."""
+    """Série de um paciente com todos os períodos de `start` a `end` (padrão: 1º e último com
+    procedimento); períodos sem procedimentos entram com 0."""
     if series.empty:
         return series
     col = PERIOD_COLUMN[period]
@@ -29,9 +29,9 @@ def fill_gaps(series, period, start=None, end=None):
 
 
 def time_axis(period, values):
-    """x axis of the charts: one tick per month (every 3 or 12 months on long periods), one per year."""
+    """Eixo x dos gráficos: um tick por mês (a cada 3 ou 12 meses em períodos longos), um por ano."""
     n = len(pd.Series(values).dropna().unique())
-    step = max(1, -(-n // 12))                         # at most ~12 ticks; zooming in keeps the step
+    step = max(1, -(-n // 12))                         # no máximo ~12 ticks; o zoom mantém o passo
     if period == "year":
         return dict(dtick=step, tickformat="d")
     return dict(tickformat="%m/%Y", dtick=f"M{step}")
@@ -39,18 +39,18 @@ def time_axis(period, values):
 
 @dataclass
 class CostTrajectory(Trajectory):
-    """Procedures of 1 patient (in `items`, as in the clinical one) + the patient's cost series."""
+    """Procedimentos de 1 paciente (em `items`, como no clínico) + as séries de custo do paciente."""
     monthly: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=SERIES_COLUMNS["month"]))
     yearly: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=SERIES_COLUMNS["year"]))
 
     def cost_series(self, period="month", complete=True):
-        """Patient cost per month or year: custo, custo_oncologico, n_procedimentos, n_sem_valor.
-        complete=True: includes the periods without procedures (0)."""
+        """Custo do paciente por mês ou ano: custo, custo_oncologico, n_procedimentos, n_sem_valor.
+        complete=True: inclui os períodos sem procedimentos (0)."""
         s = self.monthly if period == "month" else self.yearly
         return fill_gaps(s, period) if complete else s.drop(columns="id_pessoa", errors="ignore")
 
     def cards(self):
-        """The cards at the top of the Paciente tab (the app shows exactly these)."""
+        """Os cards no topo da aba Paciente (o app mostra exatamente estes)."""
         m = self.meta
         n = len(self.items)
         no_value = int(self.items["custo"].isna().sum()) if n else 0
@@ -70,7 +70,7 @@ class CostTrajectory(Trajectory):
                 f"a {self.items['data'].max():%Y-%m-%d}")
 
     def cost_figure(self, period="month", start=None, end=None):
-        """Stacked bars: cost of the oncological procedures + of the others, per period."""
+        """Barras empilhadas: custo dos procedimentos oncológicos + dos demais, por período."""
         import plotly.graph_objects as go
         col = PERIOD_COLUMN[period]
         s = self.cost_series(period)
@@ -102,7 +102,7 @@ class CostTrajectory(Trajectory):
 
 
 class CostRepository(TrajectoryRepository):
-    """Reads the cost processing. folder=None: PROCEDIMENTOS_PASTA (or data/processamento/.../procedimentos)."""
+    """Lê o processamento de custo. folder=None: PROCEDIMENTOS_PASTA (ou data/processamento/.../procedimentos)."""
 
     def __init__(self, folder=None):
         super().__init__(folder or default_output(resolve_views_base(PROCESSINGS["cost"].view), "cost"))
@@ -112,7 +112,7 @@ class CostRepository(TrajectoryRepository):
         return self.layout.cost_by_cancer("month").exists()
 
     def series(self, period, id_pessoa):
-        """Saved series (only periods with a procedure) of 1 patient."""
+        """Série gravada (só períodos com procedimento) de 1 paciente."""
         f = self.layout.series_bucket(period, OutputLayout.bucket_of(id_pessoa, self.n_buckets))
         if not f.exists():
             return pd.DataFrame(columns=SERIES_COLUMNS[period])
@@ -127,9 +127,9 @@ class CostRepository(TrajectoryRepository):
                               monthly=self.series("month", id_pessoa), yearly=self.series("year", id_pessoa))
 
     def cost_by_cancer(self, period="month"):
-        """Cost of all patients of each cancer, per month or year. Every cancer has every period of
-        the data: a period without procedures has cost 0. Cancers in the rules order (pulmao,
-        prostata, colorretal), then the 3 together."""
+        """Custo de todos os pacientes de cada câncer, por mês ou ano. Todo câncer tem todos os períodos
+        dos dados: um período sem procedimentos tem custo 0. Cânceres na ordem das regras (pulmao,
+        prostata, colorretal), depois os 3 juntos."""
         col = PERIOD_COLUMN[period]
         f = self.layout.cost_by_cancer(period)
         tab = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=COST_BY_CANCER_COLUMNS[period])
@@ -144,8 +144,8 @@ class CostRepository(TrajectoryRepository):
         return tab
 
     def cancer_summary(self):
-        """1 row per cancer, over the whole period: patients with the cancer (with or without a
-        procedure), cost, oncological cost, procedures and without value."""
+        """1 linha por câncer, no período inteiro: pacientes com o câncer (com ou sem
+        procedimento), custo, custo oncológico, procedimentos e sem valor."""
         types = list(self.manifest["config"]["canceres_drg"])
         total = self.cost_by_cancer("year").groupby("cancer")[SERIES_MEASURES].sum()
         flags = self.patients()[[f"cancer_{t}" for t in types]].fillna(False).astype(bool)
@@ -156,7 +156,7 @@ class CostRepository(TrajectoryRepository):
 
 
 def cost_by_cancer_figure(tab, period="month", measure="custo"):
-    """One line per cancer over the period (tab = CostRepository.cost_by_cancer)."""
+    """Uma linha por câncer ao longo do período (tab = CostRepository.cost_by_cancer)."""
     import plotly.graph_objects as go
     col = PERIOD_COLUMN[period]
     titles = {"custo": "custo total (R$)", "custo_oncologico": "custo oncológico (R$)"}

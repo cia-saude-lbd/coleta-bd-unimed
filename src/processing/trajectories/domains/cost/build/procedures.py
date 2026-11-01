@@ -1,11 +1,11 @@
-"""Cost: rows of the requisitante view (the same view as the clinical events) -> procedures with
-their cost. Unlike the events, every item enters and each row stays as it came (no collapsing of
-repeats nor rebillings: for cost, every charge counts). Only a row repeated identically in the view
-is dropped. Every drop is counted in qualidade.json.
+"""Custo: linhas da view do requisitante (a mesma view dos eventos clínicos) -> procedimentos com
+seu custo. Diferente dos eventos, todo item entra e cada linha fica como veio (sem colapsar
+repetições nem refaturamentos: para custo, toda cobrança conta). Só cai a linha repetida idêntica na
+view. Todo descarte é contado em qualidade.json.
 
-The requisitante has no quantity: each row is one item, so custo = vlr_unid_proced of the row
-(empty when the view brings -1, which is always the case for material, medication, fee and daily
-rate)."""
+O requisitante não tem quantidade: cada linha é um item, então custo = vlr_unid_proced da linha
+(vazio quando a view traz -1, o que sempre acontece com material, medicamento, taxa e
+diária)."""
 import pandas as pd
 
 from trajectories.config.storage import PROCEDURE_COLUMNS, PROCEDURE_SUMMARY_COLUMNS
@@ -51,7 +51,7 @@ class ProcedureBuilder:
             "tipo": kind.astype("string"),
             "rotulo": self.labeler.label(proc, kind, spec),
             "oncologico": self.labeler.oncological(proc, spec),
-            "custo": value.where(value > 0),                          # -1 = no value (not a zero cost)
+            "custo": value.where(value > 0),                          # -1 = sem valor (não é custo zero)
             "tipo_atendimento": column(txt, "dsc_tipo_atendimento").astype("string"),
             "local_atendimento": column(txt, "dsc_tipo_local_atend").astype("string"),
             "tipo_registro": column(txt, "cod_tipo_registro").astype("string"),
@@ -79,7 +79,7 @@ def summary_per_patient(items):
         "n_dias_com_procedimento": g["data"].nunique(),
         "primeiro_procedimento": g["data"].min(),
         "ultimo_procedimento": g["data"].max(),
-        "custo_total": g["custo"].sum(min_count=1),                  # only the known cost
+        "custo_total": g["custo"].sum(min_count=1),                  # só o custo conhecido
         "n_sem_valor": items["custo"].isna().groupby(items["id_pessoa"]).sum(),
     })
     onco = (items[items["oncologico"]].sort_values(["id_pessoa", "data"], kind="stable")

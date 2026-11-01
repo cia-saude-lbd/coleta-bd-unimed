@@ -1,10 +1,10 @@
-"""Sankey relative to the sentinel. In each window the patient appears by the dominant event
-(the most frequent); a filter (window, label) keeps who HAD the event in the window, even if it
-is not the dominant one. Filters add up.
+"""Sankey relativo à sentinela. Em cada janela o paciente aparece pelo evento dominante
+(o mais frequente); um filtro (janela, rótulo) mantém quem TEVE o evento na janela, mesmo que não
+seja o dominante. Os filtros se somam.
 
-The base is the "presence" (id_pessoa, janela, rotulo, n): small next to the events, computed
-once (sankey_presence). Filters only pick patients, so the dominant event of each patient is
-computed once and reused. Window names and labels are what the app shows (Portuguese)."""
+A base é a "presença" (id_pessoa, janela, rotulo, n): pequena perto dos eventos, calculada
+uma vez (sankey_presence). Os filtros só escolhem pacientes, então o evento dominante de cada
+paciente é calculado uma vez e reaproveitado. Nomes de janela e rótulos são os que o app mostra."""
 import hashlib
 
 import pandas as pd
@@ -14,15 +14,15 @@ from trajectories.core.query.repository import DAYS_PER_MONTH
 DEFAULT_WINDOWS = (("-24 a -12m", -24, -12), ("-12 a -6m", -12, -6),
                    ("-6 a -3m", -6, -3), ("-3 a 0m", -3, 0))
 NO_EVENT = "sem evento"
-# Groups the events outside the window's top_k. Not to be confused with "outros: <tipo>" labels
-# (items no rule classified).
+# Agrupa os eventos fora do top_k da janela. Não confundir com os rótulos "outros: <tipo>"
+# (itens que nenhuma regra classificou).
 OTHERS = "demais eventos"
 SENTINEL = "sentinela"
 PRESENCE_COLUMNS = ["id_pessoa", "janela", "rotulo", "n"]
 
 
 def presence_per_window(events, patients, windows=DEFAULT_WINDOWS):
-    """Events -> (id_pessoa, janela, rotulo, n) of the patients with sentinela_data."""
+    """Eventos -> (id_pessoa, janela, rotulo, n) dos pacientes com sentinela_data."""
     sent = patients.dropna(subset=["sentinela_data"])[["id_pessoa", "sentinela_data"]]
     ev = events[["id_pessoa", "data", "rotulo"]].merge(sent, on="id_pessoa")
     if ev.empty:
@@ -36,9 +36,9 @@ def presence_per_window(events, patients, windows=DEFAULT_WINDOWS):
 
 
 def sankey_presence(repo, windows=None):
-    """(id_pessoa, janela, rotulo, n) of the repository's patients with a sentinel: the Sankey base.
-    Computed bucket by bucket the 1st time and saved in _cache/; redone when the processing is
-    redone or the windows change."""
+    """(id_pessoa, janela, rotulo, n) dos pacientes do repositório com sentinela: a base do Sankey.
+    Calculada bucket a bucket na 1ª vez e gravada em _cache/; refeita quando o processamento é
+    refeito ou as janelas mudam."""
     windows = tuple(windows or DEFAULT_WINDOWS)
     f = repo.layout.cache(f"sankey_presenca_{hashlib.sha1(repr(windows).encode()).hexdigest()[:8]}.parquet")
     if f.exists() and f.stat().st_mtime >= repo.layout.manifest.stat().st_mtime:
@@ -58,19 +58,19 @@ def sankey_presence(repo, windows=None):
     try:
         f.parent.mkdir(exist_ok=True)
         pres.to_parquet(f, index=False)
-    except OSError:                      # no write permission: it just is not saved
+    except OSError:                      # sem permissão de escrita: só não grava
         pass
     return pres
 
 
 class SankeyAnalysis:
     def __init__(self, events, patients, windows=DEFAULT_WINDOWS, ignore=()):
-        """Only patients with sentinela_data enter. `ignore`: labels to drop."""
+        """Só entram pacientes com sentinela_data. `ignore`: rótulos a descartar."""
         self._start(presence_per_window(events, patients, windows), patients, windows, ignore)
 
     @classmethod
     def from_presence(cls, presence, patients, windows=DEFAULT_WINDOWS, ignore=()):
-        """Without reading the events again. `patients` defines the cohort (e.g. only lung)."""
+        """Sem ler os eventos de novo. `patients` define a coorte (ex.: só pulmão)."""
         obj = cls.__new__(cls)
         obj._start(presence, patients, windows, ignore)
         return obj
@@ -85,8 +85,8 @@ class SankeyAnalysis:
         if ignore:
             p = p[~p["rotulo"].isin(ignore)]
         self.presence = p.reset_index(drop=True)
-        self._per_event = None           # (window, label) -> ids
-        self._dom = None                 # dominant event of all patients of the base
+        self._per_event = None           # (janela, rótulo) -> ids
+        self._dom = None                 # evento dominante de todos os pacientes da base
         self._cache = {}
 
     def _ids_with(self, window, label):
@@ -95,7 +95,7 @@ class SankeyAnalysis:
         return self._per_event.get((window, label), set())
 
     def patients(self, filters=()):
-        """ids that satisfy ALL filters [(window, label), ...]."""
+        """ids que satisfazem TODOS os filtros [(janela, rótulo), ...]."""
         ids = set(self.base)
         for window, label in filters:
             if window == SENTINEL:
@@ -106,18 +106,18 @@ class SankeyAnalysis:
 
     @property
     def nearest_windows(self):
-        """Window names from the nearest to the sentinel to the farthest."""
+        """Nomes das janelas da mais próxima da sentinela à mais distante."""
         return [w[0] for w in sorted(self.windows, key=lambda w: -w[2])]
 
     def ranking(self, filters=(), top=10):
-        """Per window (nearest to the sentinel first): most frequent labels, with number and % of
-        patients who had them. top=None: all labels."""
+        """Por janela (a mais próxima da sentinela primeiro): rótulos mais frequentes, com número e %
+        de pacientes que os tiveram. top=None: todos os rótulos."""
         key = ("ranking", tuple(filters), top)
         if key in self._cache:
             return self._cache[key].copy()
         ids = self.patients(filters)
         p = self.presence if not filters else self.presence[self.presence["id_pessoa"].isin(ids)]
-        # presence has 1 row per (patient, window, label): counting rows = counting patients
+        # a presença tem 1 linha por (paciente, janela, rótulo): contar linhas = contar pacientes
         r = p.groupby(["janela", "rotulo"]).size().rename("pacientes").reset_index()
         r["pct"] = (100 * r["pacientes"] / max(1, len(ids))).round(1)
         r["janela"] = pd.Categorical(r["janela"], categories=self.nearest_windows, ordered=True)
@@ -129,7 +129,7 @@ class SankeyAnalysis:
         return r.copy()
 
     def sentinels(self, filters=()):
-        """Number of patients per sentinel event, among those who satisfy the filters."""
+        """Número de pacientes por evento sentinela, entre os que satisfazem os filtros."""
         ids = self.patients(filters)
         return self.sentinel[self.sentinel.index.isin(ids)].value_counts()
 
@@ -146,12 +146,12 @@ class SankeyAnalysis:
         return self._dom
 
     def dominants(self, filters=()):
-        """Patient x window matrix with the dominant event (or 'sem evento')."""
+        """Matriz paciente x janela com o evento dominante (ou 'sem evento')."""
         dom = self._base_dominants()
         return dom.loc[sorted(self.patients(filters))].copy() if filters else dom.copy()
 
     def flows(self, filters=(), top_k=8):
-        """Node = (window, label); outside the window's top_k it becomes 'demais eventos'."""
+        """Nó = (janela, rótulo); fora do top_k da janela vira 'demais eventos'."""
         dom = self.dominants(filters)
         if dom.empty:
             return pd.DataFrame(columns=["janela", "rotulo"]), pd.DataFrame(
@@ -171,7 +171,7 @@ class SankeyAnalysis:
 
     @staticmethod
     def _colors(labels):
-        """The same event has the same color in every window."""
+        """O mesmo evento tem a mesma cor em todas as janelas."""
         from plotly import colors
         palette = colors.qualitative.Plotly + colors.qualitative.D3 + colors.qualitative.Set2
         fixed = {NO_EVENT: "#c8c8c8", OTHERS: "#9e9e9e"}
@@ -204,7 +204,7 @@ class SankeyAnalysis:
                 .combine(links.groupby("destino")["pacientes"].sum(), max, fill_value=0))
         nodes = nodes.assign(pacientes=size.reindex(nodes.index).fillna(0).astype(int))
 
-        # in the column: largest on top, 'demais eventos'/'sem evento' at the bottom
+        # na coluna: maiores em cima, 'demais eventos'/'sem evento' embaixo
         cols = list(dict.fromkeys(nodes["janela"]))
         xpos = {c: 0.001 + 0.998 * i / max(1, len(cols) - 1) for i, c in enumerate(cols)}
         nodes["x"] = nodes["janela"].map(xpos)
@@ -215,7 +215,7 @@ class SankeyAnalysis:
             sel = sel.sort_values(["_special", "pacientes"], ascending=[True, False])
             total = max(1, sel["pacientes"].sum())
             middle = (sel["pacientes"].cumsum() - sel["pacientes"] / 2) / total
-            nodes.loc[sel.index, "y"] = (0.04 + 0.88 * middle).to_numpy()   # slack for pad
+            nodes.loc[sel.index, "y"] = (0.04 + 0.88 * middle).to_numpy()   # folga para o pad
 
         color = self._colors(nodes["rotulo"])
         node_color = nodes["rotulo"].map(color)

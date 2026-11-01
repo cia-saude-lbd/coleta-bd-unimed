@@ -1,4 +1,4 @@
-"""Clinical app (Streamlit), run headless with AppTest. The UI texts asserted are in Portuguese."""
+"""App clínico (Streamlit), rodado sem tela com AppTest. Os textos de UI verificados estão em português."""
 import json
 import os
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 from streamlit.testing.v1 import AppTest
 
-APP = str(Path(__file__).resolve().parents[1] / "trajectories" / "clinical" / "interface" / "app.py")
+APP = str(Path(__file__).resolve().parents[1] / "trajectories" / "domains" / "clinical" / "interface" / "app.py")
 
 
 def _open(repo, monkeypatch):
@@ -24,20 +24,20 @@ def _metric(at, label):
 
 def test_app_sankey(repo, monkeypatch):
     at = _open(repo, monkeypatch)
-    assert any("3 pacientes" in m.value for m in at.markdown)        # 3 patients with a sentinel (1 by CID only)
+    assert any("3 pacientes" in m.value for m in at.markdown)        # 3 pacientes com sentinela (1 só por CID)
     assert len(at.get("plotly_chart")) >= 1
 
 
 def test_app_patient_dashboard(repo, monkeypatch):
     at = _open(repo, monkeypatch)
-    # default: group "cancer", the most active patient (id 1, 4 events)
+    # padrão: grupo "cancer", o paciente mais ativo (id 1, 4 eventos)
     assert _metric(at, "Grupo") == "cancer"
     assert _metric(at, "Eventos") == "4"
     assert _metric(at, "Sentinela") == "10/01/2020"
-    assert any("de 4 · página 1 de 1" in c.value for c in at.caption)   # paged table
-    assert len(at.get("plotly_chart")) >= 2                              # Sankey + lines
+    assert any("de 4 · página 1 de 1" in c.value for c in at.caption)   # tabela paginada
+    assert len(at.get("plotly_chart")) >= 2                              # Sankey + linhas
 
-    at.text_input[0].set_value("2").run()                                # search by id
+    at.text_input[0].set_value("2").run()                                # busca por id
     assert not at.exception, at.exception
     assert any("paciente 2" in c.value for c in at.caption)
 
@@ -46,7 +46,7 @@ def test_app_patient_dashboard(repo, monkeypatch):
 
 
 def test_app_without_cancer_shows_patient(repo, monkeypatch):
-    """With no 'cancer' patient, the Sankey warns and the Paciente tab keeps working."""
+    """Sem paciente 'cancer', o Sankey avisa e a aba Paciente continua funcionando."""
     p = repo.folder / "pacientes.parquet"
     pat = pd.read_parquet(p)
     pat["grupo"] = "controle"
@@ -67,27 +67,27 @@ def test_app_full_record(repo, monkeypatch):
     labels = [tab.label for tab in at.tabs]
     assert {"Eventos", "Resumo", "Cadastro (pessoa)", "Endereços", "Internações (DRG)",
             "Comorbidades"} <= set(labels)
-    assert any("2 linha(s)" in c.value for c in at.caption)           # pessoa: 2 cards
+    assert any("2 linha(s)" in c.value for c in at.caption)           # pessoa: 2 carteirinhas
 
 
 def test_app_hide_empty_columns(repo, monkeypatch):
     at = _open(repo, monkeypatch)
-    at.text_input[0].set_value("3").run()                    # controle: no sentinel
+    at.text_input[0].set_value("3").run()                    # controle: sem sentinela
 
-    def events():                                             # the record's events table
+    def events():                                             # a tabela de eventos da ficha
         return next(d.value for d in at.dataframe if {"data", "procedimento"} <= set(d.value.columns))
 
     assert "mes_relativo_sentinela" not in events().columns
-    at.toggle[0].set_value(False).run()                       # turns off "Esconder colunas vazias"
+    at.toggle[0].set_value(False).run()                       # desliga "Esconder colunas vazias"
     assert not at.exception, at.exception
     assert "mes_relativo_sentinela" in events().columns
 
-    at.text_input[0].set_value("1").run()                    # patient with a sentinel: always shown
+    at.text_input[0].set_value("1").run()                    # paciente com sentinela: sempre mostrada
     assert "mes_relativo_sentinela" in events().columns
 
 
 def test_app_renews_cache_when_reprocessed(repo, monkeypatch):
-    """App open + processing redone: shows the new data without restarting."""
+    """App aberto + processamento refeito: mostra os dados novos sem reiniciar."""
     at = _open(repo, monkeypatch)
     assert _metric(at, "Grupo") == "cancer"
     p = repo.folder / "pacientes.parquet"
@@ -95,19 +95,19 @@ def test_app_renews_cache_when_reprocessed(repo, monkeypatch):
     pat["grupo"] = "controle"
     pat.to_parquet(p, index=False)
     man = repo.folder / "manifesto.json"
-    os.utime(man, (time.time() + 5, time.time() + 5))     # as if the manifest was rewritten
+    os.utime(man, (time.time() + 5, time.time() + 5))     # como se o manifesto fosse regravado
     at.run()
     assert not at.exception, at.exception
     assert _metric(at, "Grupo") == "controle"
 
 
 def test_app_reloads_edited_code(repo, monkeypatch):
-    """Package code edited with the app open: modules and cache are renewed."""
+    """Código do pacote editado com o app aberto: módulos e cache são renovados."""
     at = _open(repo, monkeypatch)
     old = sys.modules["trajectories.core.query.repository"]
     f = Path(old.__file__)
     t = time.time() + 10
-    os.utime(f, (t, t))                                       # as if the file was saved
+    os.utime(f, (t, t))                                       # como se o arquivo fosse salvo
     at.run()
     assert not at.exception, at.exception
     assert sys.modules["trajectories.core.query.repository"] is not old
@@ -122,10 +122,10 @@ def test_app_data_cleaning(repo, monkeypatch):
 
 
 def test_every_column_has_a_tooltip(repo):
-    """Every column the app shows has a description (header with a tooltip)."""
-    from trajectories.clinical.interface.dictionary import columns, description
-    from trajectories.clinical.query.cleaning import EventCleaning
-    from trajectories.clinical.query.sankey import SankeyAnalysis
+    """Toda coluna que o app mostra tem descrição (cabeçalho com tooltip)."""
+    from trajectories.domains.clinical.interface.dictionary import columns, description
+    from trajectories.domains.clinical.query.cleaning import EventCleaning
+    from trajectories.domains.clinical.query.sankey import SankeyAnalysis
     ids = repo.cohort("cancer")
     cs = EventCleaning(repo.quality(), repo.manifest)
     tables = {
@@ -138,12 +138,12 @@ def test_every_column_has_a_tooltip(repo):
     missing = {name: [c for c in t.columns if not description(c)] for name, t in tables.items()}
     assert not any(missing.values()), missing
     cfg = columns(tables["eventos"])
-    assert cfg["data"]["type_config"]["format"] == "DD/MM/YYYY"            # formatted dates
+    assert cfg["data"]["type_config"]["format"] == "DD/MM/YYYY"            # datas formatadas
     assert "negativo = antes" in cfg["mes_relativo_sentinela"]["help"]
 
 
 def test_app_records_without_id_pessoa(repo, monkeypatch):
-    """The patient was already chosen at the top: the records do not repeat id_pessoa."""
+    """O paciente já foi escolhido no topo: as fichas não repetem id_pessoa."""
     at = _open(repo, monkeypatch)
     tables = [d.value for d in at.dataframe]
     person = next(t for t in tables if "seq_individuo" in t.columns)
@@ -155,19 +155,19 @@ def test_app_records_without_id_pessoa(repo, monkeypatch):
 
 def test_app_intro_and_groups_note(repo, monkeypatch):
     at = _open(repo, monkeypatch)
-    assert [tab.label for tab in at.tabs][0] == "Introdução"              # first tab
+    assert [tab.label for tab in at.tabs][0] == "Introdução"              # primeira aba
     text = " ".join(m.value for m in at.markdown)
     for group in ("cancer", "cancer_sem_data", "onco_sem_drg", "controle"):
         assert f"`{group}`" in text
-    assert "| `controle` | não | não | não | 1 (14.3%) |" in text          # live count
+    assert "| `controle` | não | não | não | 1 (14.3%) |" in text          # contagem ao vivo
     assert any(e.label == "O que significa cada grupo?" for e in at.expander)
     group = next(s for s in at.selectbox if s.label == "Grupo")
     assert "onco_sem_drg" in group.help
 
 
 def test_intro_shows_the_processing_rules(repo, monkeypatch):
-    """The intro lists the rules saved in the manifest (not a text that can get outdated)."""
-    from trajectories.clinical.interface.intro import terms
+    """A introdução lista as regras gravadas no manifesto (não um texto que pode ficar desatualizado)."""
+    from trajectories.domains.clinical.interface.intro import terms
     at = _open(repo, monkeypatch)
     text = " ".join(m.value for m in at.markdown)
     cfg = repo.manifest["config"]
@@ -178,11 +178,11 @@ def test_intro_shows_the_processing_rules(repo, monkeypatch):
         assert f"| **{kind}** |" in text
     assert "`NEOPLASIA` e `RESPIRAT`" in text and "pulmao|colorretal" in text
     for kind in cfg["canceres_cid"]:
-        assert f"| **{kind}** | C" in text                                # CID table
+        assert f"| **{kind}** | C" in text                                # tabela de CID
 
 
 def test_app_sankey_filter_per_period(repo, monkeypatch):
-    """One box per period (the nearest first); clear one or all."""
+    """Uma caixa por período (o mais próximo primeiro); limpar uma ou todas."""
     at = _open(repo, monkeypatch)
     labels = [m.label for m in at.multiselect]
     assert labels[1:5] == ["0 a 3 meses antes", "3 a 6 meses antes",
@@ -193,9 +193,9 @@ def test_app_sankey_filter_per_period(repo, monkeypatch):
     assert not at.exception, at.exception
     assert any("**1 pacientes** no filtro" in m.value for m in at.markdown)
 
-    sent = next(s for s in at.selectbox if s.label == "Evento sentinela")  # single choice
+    sent = next(s for s in at.selectbox if s.label == "Evento sentinela")  # escolha única
     assert sent.options == ["todos", "biopsia", "quimioterapia", "CID de câncer"]
-    sent.set_value("quimioterapia").run()                             # patient 2: nobody has both
+    sent.set_value("quimioterapia").run()                             # paciente 2: ninguém tem os dois
     assert any("**0 pacientes** no filtro" in m.value for m in at.markdown)
 
     next(b for b in at.button if b.label == "Limpar filtros").click().run()
@@ -205,14 +205,14 @@ def test_app_sankey_filter_per_period(repo, monkeypatch):
 
     titles = [m.value for m in at.markdown if m.value.startswith("**") and "meses antes**" in m.value]
     assert titles == ["**0 a 3 meses antes**", "**3 a 6 meses antes**", "**6 a 12 meses antes**",
-                      "**12 a 24 meses antes**"]                          # 1 table per period
+                      "**12 a 24 meses antes**"]                          # 1 tabela por período
     tab = next(d.value for d in at.dataframe if list(d.value.columns) == ["rotulo", "pacientes", "pct"])
-    assert tab["rotulo"].tolist() == ["tomografia"]                       # 0 to 3 months before
+    assert tab["rotulo"].tolist() == ["tomografia"]                       # 0 a 3 meses antes
 
 
 def test_app_sankey_several_filters_in_different_periods(repo, monkeypatch):
-    """Regression: the browser keeps the selection by the option text. If the text changes after
-    filtering (e.g. a count in the label), the 2nd selection drops the 1st. The text must be fixed."""
+    """Regressão: o navegador guarda a seleção pelo texto da opção. Se o texto muda depois de
+    filtrar (ex.: uma contagem no rótulo), a 2ª seleção derruba a 1ª. O texto tem que ser fixo."""
     at = _open(repo, monkeypatch)
 
     def boxes():
@@ -220,11 +220,11 @@ def test_app_sankey_several_filters_in_different_periods(repo, monkeypatch):
 
     before = {k: list(m.options) for k, m in boxes().items()}
     boxes()["0 a 3 meses antes"].set_value(["tomografia"]).run()
-    assert {k: list(m.options) for k, m in boxes().items()} == before        # texts did not change
+    assert {k: list(m.options) for k, m in boxes().items()} == before        # os textos não mudaram
     boxes()["3 a 6 meses antes"].set_value(before["3 a 6 meses antes"][:1]).run()
     assert not at.exception, at.exception
     assert {k: list(m.options) for k, m in boxes().items()} == before
-    assert boxes()["0 a 3 meses antes"].value == ["tomografia"]            # 1st filter stays
+    assert boxes()["0 a 3 meses antes"].value == ["tomografia"]            # o 1º filtro continua
     assert boxes()["3 a 6 meses antes"].value == before["3 a 6 meses antes"][:1]
     assert any("pacientes** no filtro" in m.value and "0 a 3 meses antes: tomografia" in m.value
                and "3 a 6 meses antes" in m.value for m in at.markdown)
@@ -237,7 +237,7 @@ def test_app_hide_events_from_sankey(repo, monkeypatch):
     box.set_value(["tomografia"]).run()
     assert not at.exception, at.exception
     period = next(m for m in at.multiselect if m.label == "0 a 3 meses antes")
-    assert "tomografia" not in period.options                          # gone from the filters too
+    assert "tomografia" not in period.options                          # sumiu dos filtros também
 
 
 def test_app_explains_grey_boxes_of_sankey(repo, monkeypatch):
@@ -250,28 +250,28 @@ def test_app_sankey_guide(repo, monkeypatch):
     assert any(e.label == "Como usar e como ler o Sankey" for e in at.expander)
     text = " ".join(m.value for m in at.markdown)
     assert "#### Como é montado" in text and "#### Exemplo de uso" in text
-    assert "veja **\"Como usar e como ler" in text                        # the intro only points to it
+    assert "veja **\"Como usar e como ler" in text                        # a introdução só aponta para ele
 
 
 def test_app_trajectory_per_year(repo, monkeypatch):
     at = _open(repo, monkeypatch)
     gran = next(s for s in at.selectbox if s.label == "Agrupar por")
-    assert gran.options == ["dia", "semana", "mês", "ano"]               # labels shown to the user
+    assert gran.options == ["dia", "semana", "mês", "ano"]               # rótulos mostrados ao usuário
     gran.set_value("year").run()
     assert not at.exception, at.exception
     assert any("Comorbidades: 3 registro(s)" in c.value for c in at.caption)
 
 
 def test_app_trajectory_with_comorbidities(repo, monkeypatch):
-    at = _open(repo, monkeypatch)                      # patient 1: 3 dated comorbidities
+    at = _open(repo, monkeypatch)                      # paciente 1: 3 comorbidades com data
     assert any("Comorbidades: 3 registro(s) de 3 comorbidade(s)" in c.value for c in at.caption)
-    at.text_input[0].set_value("3").run()              # patient 3: no comorbidities
+    at.text_input[0].set_value("3").run()              # paciente 3: sem comorbidades
     assert not at.exception, at.exception
     assert any("Sem comorbidades registradas" in c.value for c in at.caption)
 
 
 def test_app_comorbidities_tab_before_summary(repo, monkeypatch):
-    at = _open(repo, monkeypatch)                        # patient 1
+    at = _open(repo, monkeypatch)                        # paciente 1
     labels = [tab.label for tab in at.tabs]
     assert labels.index("Eventos") < labels.index("Comorbidades") < labels.index("Resumo")
     tables = [d.value for d in at.dataframe]
@@ -280,17 +280,17 @@ def test_app_comorbidities_tab_before_summary(repo, monkeypatch):
 
 
 def test_app_summary_without_repeated_fields(repo, monkeypatch):
-    at = _open(repo, monkeypatch)                                       # patient 1: has a sentinel
+    at = _open(repo, monkeypatch)                                       # paciente 1: tem sentinela
 
     def fields():
         return next(d.value for d in at.dataframe if "campo" in d.value.columns)["campo"].tolist()
 
     c = fields()
-    assert "sentinela_data" in c and "primeiro_onco_data" not in c        # equal: the sentinel stays
+    assert "sentinela_data" in c and "primeiro_onco_data" not in c        # iguais: fica o sentinela
     assert "sentinela_evento" in c and "primeiro_onco_evento" not in c
     assert "tipo_cancer" in c and not {"cancer_pulmao", "cancer_drg"} & set(c)
-    at.text_input[0].set_value("5").run()                              # onco_sem_drg: no sentinel
-    assert "primeiro_onco_data" in fields()                           # then it is the useful information
+    at.text_input[0].set_value("5").run()                              # onco_sem_drg: sem sentinela
+    assert "primeiro_onco_data" in fields()                           # aí é a informação útil
 
 
 def test_app_old_format_does_not_say_no_comorbidities(repo, monkeypatch):

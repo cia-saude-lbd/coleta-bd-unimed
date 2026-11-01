@@ -1,41 +1,41 @@
-"""What the processings save and where — the contract between build and query.
-Clinical: <output> = TRAJETORIAS_PASTA, rows in eventos/. Cost: <output> = PROCEDIMENTOS_PASTA, rows
-in procedimentos/. The rest of the structure is the same. File, folder and column names are data
-already saved on the server: they stay in Portuguese.
+"""O que os processamentos gravam e onde — o contrato entre construção e consulta.
+Clinical: <output> = TRAJETORIAS_PASTA, linhas em eventos/. Cost: <output> = PROCEDIMENTOS_PASTA, linhas
+em procedimentos/. O resto da estrutura é igual. Nomes de arquivo, pasta e coluna são dados já
+gravados no servidor: ficam em português.
 
     <output>/
-      eventos/bucket=BB.parquet     1 row per event (clinical) — or procedimentos/ (cost)
-      pacientes.parquet             1 row per patient (summary + dimensions + sentinel)
-      detalhes/<table>/bucket=BB/   per patient: pessoa, endereco, drg (original view rows),
-                                    comorbidades and programas (the comorbidades view, cleaned and split)
-      qualidade.json                what was dropped/collapsed/removed
-      manifesto.json                rules used, billing months, totals
-      _regras.json                  signature of the rules of the last processing
-      _staging/bucket=BB/YYYY-MM.parquet   rows per month (intermediate)
-      _staging/_meses/YYYY-MM.json         report of the month = "done" marker
-      _cache/                       query pre-computations (e.g. Sankey base); can be deleted
-      series/                       cost only: mensal/ and anual/ (bucket=BB.parquet, 1 row per
-                                    patient and period) and por_cancer_mensal/_anual.parquet (all
-                                    patients of each cancer summed)
+      eventos/bucket=BB.parquet     1 linha por evento (clinical) — ou procedimentos/ (cost)
+      pacientes.parquet             1 linha por paciente (resumo + dimensões + sentinela)
+      detalhes/<table>/bucket=BB/   por paciente: pessoa, endereco, drg (linhas originais da view),
+                                    comorbidades e programas (a view comorbidades, limpa e separada)
+      qualidade.json                o que foi descartado/colapsado/removido
+      manifesto.json                regras usadas, competências, totais
+      _regras.json                  assinatura das regras do último processamento
+      _staging/bucket=BB/YYYY-MM.parquet   linhas por mês (intermediário)
+      _staging/_meses/YYYY-MM.json         relatório do mês = marcador de "pronto"
+      _cache/                       pré-cálculos da consulta (ex.: base do Sankey); pode ser apagado
+      series/                       só cost: mensal/ e anual/ (bucket=BB.parquet, 1 linha por
+                                    paciente e período) e por_cancer_mensal/_anual.parquet (todos os
+                                    pacientes de cada câncer somados)
 """
 from dataclasses import dataclass
 from pathlib import Path
 
 
-# Changed what is saved (not the rules)? Bump the version: the pipeline requires --force.
+# Mudou o que é gravado (não as regras)? Suba a versão: o pipeline passa a exigir --force.
 FORMAT_VERSION = 6
 
-DETAIL_VIEWS = ("pessoa", "endereco", "drg", "comorbidades")                # views read
-DETAIL_TABLES = ("pessoa", "endereco", "drg", "comorbidades", "programas")  # what goes to detalhes/
+DETAIL_VIEWS = ("pessoa", "endereco", "drg", "comorbidades")                # views lidas
+DETAIL_TABLES = ("pessoa", "endereco", "drg", "comorbidades", "programas")  # o que vai para detalhes/
 
 COMORBIDITY_COLUMNS = ["id_pessoa", "data", "comorbidade", "classificacao"]
 PROGRAM_COLUMNS = ["id_pessoa", "programa", "data", "cid", "lesao_orgao_alvo", "categoria_lesao",
                    "data_lesao", "atencao_domiciliar", "outros"]
 
-# Small blocks (row groups) + file sorted by id_pessoa: reading 1 patient reads 1 block.
+# Blocos pequenos (row groups) + arquivo ordenado por id_pessoa: ler 1 paciente lê 1 bloco.
 ROWS_PER_BLOCK = 65_536
 
-KEY = ["id_pessoa", "data", "id_solic", "cod_prod_med"]   # identifies an event
+KEY = ["id_pessoa", "data", "id_solic", "cod_prod_med"]   # identifica um evento
 
 EVENT_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo",
                  "especialidade", "tipo_atendimento", "rotulo", "oncologico",
@@ -45,7 +45,7 @@ EVENT_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento"
 EVENT_SUMMARY_COLUMNS = ["id_pessoa", "n_eventos", "n_dias_com_evento", "primeiro_evento",
                          "ultimo_evento", "valor_total", "primeiro_onco_data", "primeiro_onco_evento"]
 
-# Cost (requisitante -> procedures): all items, each with its cost (no quantity in the view).
+# Cost (requisitante -> procedimentos): todos os itens, cada um com seu custo (a view não tem quantidade).
 PROCEDURE_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo", "rotulo",
                      "oncologico", "custo", "tipo_atendimento", "local_atendimento", "tipo_registro", "cid",
                      "id_prestador", "especialidade", "tipo_prestador", "competencia_mes"]
@@ -56,7 +56,7 @@ PROCEDURE_SUMMARY_COLUMNS = ["id_pessoa", "n_procedimentos", "n_dias_com_procedi
 
 ITEM_COLUMNS = {"eventos": EVENT_COLUMNS, "procedimentos": PROCEDURE_COLUMNS}
 
-# Cost series (cost only). Period "month" -> column "mes" (1st day of the month); "year" -> "ano".
+# Séries de custo (só cost). Período "month" -> coluna "mes" (1º dia do mês); "year" -> "ano".
 PERIOD_COLUMN = {"month": "mes", "year": "ano"}
 PERIOD_FOLDER = {"month": "mensal", "year": "anual"}
 SERIES_MEASURES = ["custo", "custo_oncologico", "n_procedimentos", "n_sem_valor"]
@@ -67,7 +67,7 @@ COST_BY_CANCER_COLUMNS = {p: ["cancer", c, *SERIES_MEASURES, "n_pacientes"] for 
 @dataclass(frozen=True)
 class OutputLayout:
     root: Path
-    items_name: str = "eventos"          # "procedimentos" in cost
+    items_name: str = "eventos"          # "procedimentos" no cost
 
     @property
     def items_dir(self):

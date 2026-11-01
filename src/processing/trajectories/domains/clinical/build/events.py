@@ -1,5 +1,5 @@
-"""Clinical: rows of the requisitante view -> labelled and deduplicated clinical events. Every
-drop and duplicate is counted in the QualityReport (qualidade.json)."""
+"""Clínico: linhas da view do requisitante -> eventos clínicos rotulados e deduplicados. Todo
+descarte e duplicata é contado no QualityReport (qualidade.json)."""
 import pandas as pd
 
 from trajectories.config.storage import EVENT_COLUMNS, EVENT_SUMMARY_COLUMNS, KEY
@@ -40,7 +40,7 @@ class EventBuilder:
         ev = pd.DataFrame({
             "id_pessoa": pid,
             "data": date,
-            "id_solic": request.where(request > 0),                   # -1 = no request
+            "id_solic": request.where(request > 0),                   # -1 = sem solicitação
             "cod_prod_med": _col(txt, "cod_prod_med").astype("string"),
             "procedimento": proc.astype("string"),
             "tipo": kind.astype("string"),
@@ -48,7 +48,7 @@ class EventBuilder:
             "tipo_atendimento": _col(txt, "dsc_tipo_atendimento").astype("string"),
             "rotulo": self.labeler.label(proc, kind, spec),
             "oncologico": onco,
-            "valor_unitario": value.where(value > 0),                 # -1 = not informed
+            "valor_unitario": value.where(value > 0),                 # -1 = não informado
             "id_prestador": ints(_col(df, "id_pessoa_prestador_req")),
             "tipo_registro": _col(txt, "cod_tipo_registro").astype("string"),
             "competencia_mes": str(billing_month),
@@ -64,7 +64,7 @@ class EventBuilder:
 
 
 def dedup_across_billing_months(ev, report):
-    """Same event billed in more than one billing month: the 1st one stays."""
+    """Mesmo evento faturado em mais de uma competência: fica o 1º."""
     ev = ev.sort_values(["competencia_mes"], kind="stable")
     repeated = ev.duplicated(KEY, keep="first")
     report.add("dup_entre_competencias", int(repeated.sum()))

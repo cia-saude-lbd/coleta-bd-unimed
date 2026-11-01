@@ -1,7 +1,7 @@
-"""Cleaning summary of the clinical processing: the core summary + the event stages."""
+"""Resumo da limpeza do processamento clínico: o resumo do core + as etapas de eventos."""
 from trajectories.core.query.cleaning import ROW_STAGES, CleaningSummary
 
-# Stages in the order they happen (core/build/rows.py and clinical/build/events.py).
+# Etapas na ordem em que acontecem (core/build/rows.py e clinical/build/events.py).
 EVENT_STAGES = ROW_STAGES + [
     ("descartado_item_nao_clinico", "Item não clínico",
      "material, medicamento, taxa ou diária que não é oncológico"),

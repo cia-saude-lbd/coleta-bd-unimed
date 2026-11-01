@@ -1,13 +1,13 @@
-"""Cost processing: requisitante view (the same as the clinical one) -> procedures (all items, with
-their cost), in
-PROCEDIMENTOS_PASTA. The stages, the patients table and the identification of the 3 cancers
-(DRG + CID) are the core pipeline's: each patient's group is the same as in the clinical one.
-After the patients, saves the cost series (per patient, per month and year, and per cancer) in
+"""Processamento de custo: view do requisitante (a mesma do clínico) -> procedimentos (todos os itens,
+com seu custo), em
+PROCEDIMENTOS_PASTA. As etapas, a tabela de pacientes e a identificação dos 3 cânceres
+(DRG + CID) são as do pipeline do core: o grupo de cada paciente é o mesmo do clínico.
+Depois dos pacientes, grava as séries de custo (por paciente, por mês e ano, e por câncer) em
 series/."""
 from trajectories.config.storage import PROCEDURE_SUMMARY_COLUMNS
 from trajectories.core.pipeline import PipelineBase, log
-from trajectories.cost.build.procedures import SOURCE_COLUMNS, ProcedureBuilder, sort_items, summary_per_patient
-from trajectories.cost.build.series import write_series
+from trajectories.domains.cost.build.procedures import SOURCE_COLUMNS, ProcedureBuilder, sort_items, summary_per_patient
+from trajectories.domains.cost.build.series import write_series
 
 
 class CostPipeline(PipelineBase):

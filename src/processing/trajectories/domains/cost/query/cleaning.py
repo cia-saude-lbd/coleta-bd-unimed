@@ -1,8 +1,9 @@
-"""Cleaning summary of the cost processing: the core summary + the procedure stages. Unlike the events,
-nothing is collapsed: only the stages every processing has (and the item-type filter, empty by default)."""
+"""Resumo da limpeza do processamento de custo: o resumo do core + as etapas de procedimentos. Diferente
+dos eventos, nada é colapsado: só as etapas que todo processamento tem (e o filtro de tipo de item,
+vazio por padrão)."""
 from trajectories.core.query.cleaning import ROW_STAGES, CleaningSummary
 
-# Stages in the order they happen (core/build/rows.py and cost/build/procedures.py).
+# Etapas na ordem em que acontecem (core/build/rows.py e cost/build/procedures.py).
 PROCEDURE_STAGES = ROW_STAGES + [
     ("descartado_tipo_item", "Tipo de item", "fora dos tipos configurados (padrão: entram todos)"),
 ]

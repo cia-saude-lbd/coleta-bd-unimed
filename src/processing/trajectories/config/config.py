@@ -1,12 +1,12 @@
-"""Configuration of both processings in one class: paths, period and rules. What differs between
-clinical and cost (view, output folder, which items) comes from PROCESSINGS.
+"""Configuração dos dois processamentos numa classe só: caminhos, período e regras. O que difere entre
+clinical e cost (view, pasta de saída, quais itens) vem de PROCESSINGS.
 
-    Config()                    clinical: requisitante -> events, in TRAJETORIAS_PASTA
-    Config("cost")              cost: requisitante -> procedures and cost, in PROCEDIMENTOS_PASTA
+    Config()                    clinical: requisitante -> eventos, em TRAJETORIAS_PASTA
+    Config("cost")              cost: requisitante -> procedimentos e custo, em PROCEDIMENTOS_PASTA
 
-The rules are saved in manifesto.json/_regras.json with the keys of the first version (in
-Portuguese, see SAVED_KEYS): the same rules give the same signature, so existing processings
-stay valid."""
+As regras são gravadas em manifesto.json/_regras.json com as chaves da primeira versão (em
+português, ver SAVED_KEYS): as mesmas regras dão a mesma assinatura, então os processamentos
+existentes continuam válidos."""
 import hashlib
 import json
 import os
@@ -20,18 +20,18 @@ from trajectories.config import rules
 from trajectories.config.storage import FORMAT_VERSION
 
 ROOT = Path(__file__).resolve().parents[4]
-load_dotenv(ROOT / ".env")       # DATA_DIR, TRAJETORIAS_PASTA, PROCEDIMENTOS_PASTA; exported vars win
+load_dotenv(ROOT / ".env")       # DATA_DIR, TRAJETORIAS_PASTA, PROCEDIMENTOS_PASTA; vars exportadas vencem
 
 
 @dataclass(frozen=True)
 class Processing:
     name: str              # clinical | cost
-    items: str             # folder of the rows in <output>/ (also what they are called)
-    folder: str            # default output folder
-    env: str               # environment variable with the output folder
-    view: str              # utilization view turned into rows
-    item_types: tuple      # item types kept (empty = all)
-    item_types_key: str    # key of item_types in the saved rules
+    items: str             # pasta das linhas em <output>/ (também é como elas se chamam)
+    folder: str            # pasta de saída padrão
+    env: str               # variável de ambiente com a pasta de saída
+    view: str              # view de utilização transformada em linhas
+    item_types: tuple      # tipos de item mantidos (vazio = todos)
+    item_types_key: str    # chave de item_types nas regras gravadas
 
 
 PROCESSINGS = {
@@ -43,7 +43,7 @@ PROCESSINGS = {
 
 
 def resolve_views_base(view="requisitante"):
-    """VIEWS_BASE/DATA_DIR (env) -> server -> <repo>/data -> sibling repo -> sample."""
+    """VIEWS_BASE/DATA_DIR (env) -> servidor -> <repo>/data -> repo irmão -> amostra."""
     candidates = [os.getenv("VIEWS_BASE"), os.getenv("DATA_DIR"),
                   "/data/predicao-custo/views",
                   ROOT / "data",
@@ -56,8 +56,8 @@ def resolve_views_base(view="requisitante"):
 
 
 def default_output(views_base, processing="clinical"):
-    """<env> (environment variable), else data/processamento/[amostra/]<folder>.
-    Running on the sample never overwrites the real processing."""
+    """<env> (variável de ambiente), senão data/processamento/[amostra/]<folder>.
+    Rodar na amostra nunca sobrescreve o processamento real."""
     p = PROCESSINGS[processing]
     if os.getenv(p.env):
         return Path(os.getenv(p.env)).expanduser()
@@ -69,15 +69,15 @@ def default_output(views_base, processing="clinical"):
 
 @dataclass
 class Config:
-    processing: str = "clinical"                 # key of PROCESSINGS
+    processing: str = "clinical"                 # chave de PROCESSINGS
     views_base: Path = None                      # None -> resolve_views_base(view)
     output: Path = None                          # None -> default_output(...)
-    view_items: str = None                       # None -> the processing's view
-    start_date: str = "2015-01-01"               # filters dat_atendimento
+    view_items: str = None                       # None -> a view do processamento
+    start_date: str = "2015-01-01"               # filtra dat_atendimento
     end_date: str = "2025-12-31"
     n_buckets: int = 16
     format_version: int = FORMAT_VERSION
-    item_types: tuple = None                     # None -> the processing's item types
+    item_types: tuple = None                     # None -> os tipos de item do processamento
 
     procedure_groups: list = field(default_factory=lambda: list(rules.PROCEDURE_GROUPS))
     oncology_pattern: str = rules.ONCOLOGY_PATTERN
@@ -89,10 +89,10 @@ class Config:
     cid_any_cancer: str = rules.CID_ANY_CANCER
     cid_views: tuple = rules.CID_VIEWS
 
-    # If any of these changed, the saved rows (events/procedures) are no longer valid: --force.
+    # Se algum destes mudou, as linhas gravadas (eventos/procedimentos) deixam de valer: --force.
     ITEM_FIELDS: ClassVar[tuple] = ("view_items", "start_date", "end_date", "n_buckets", "procedure_groups",
                                     "oncology_pattern", "oncology_exclude", "oncology_specialties", "item_types")
-    # If only these changed, rebuilding patients and details is enough (--patients-only).
+    # Se só estes mudaram, basta refazer pacientes e detalhes (--patients-only).
     PATIENT_FIELDS: ClassVar[tuple] = ("drg_cancers", "drg_exclude", "cid_cancers", "cid_any_cancer", "cid_views")
     SAVED_KEYS: ClassVar[dict] = {
         "view_items": "view_itens", "start_date": "data_inicio", "end_date": "data_fim",

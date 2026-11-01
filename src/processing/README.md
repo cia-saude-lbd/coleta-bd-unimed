@@ -12,7 +12,8 @@ Os dois leem a **mesma view (requisitante)**. O clínico fica só com os itens c
 colapsa repetições; o custo fica com **todos os itens**, cada cobrança contando, e o custo de cada um.
 A view executante só é lida para achar o CID de câncer.
 
-> O código é em inglês. Ficam em português o que o usuário vê (textos dos apps e dicionários de
+> Os nomes no código (pastas, módulos, classes, funções, variáveis, comandos) são em inglês. Ficam em
+> português os comentários e docstrings, o que o usuário vê (textos dos apps e dicionários de
 > colunas) e o que já está gravado no servidor (nomes de arquivos, pastas, colunas e chaves do
 > `manifesto.json`), para não quebrar processamentos existentes.
 
@@ -75,8 +76,9 @@ Uma variável exportada no terminal tem prioridade sobre o `.env`. Os apps abrem
 
 ## Arquitetura
 
-O que é dos dois processamentos fica em `core/`; o que é de um só, na pasta dele; a configuração
-(regras e caminhos) é uma só, em `config/`.
+O que é dos dois processamentos fica em `core/`; o que é de um só, na pasta dele em `domains/`; a
+configuração (regras e caminhos) é uma só, em `config/`. Um processamento novo entra como mais uma pasta
+em `domains/`.
 
 ```
 src/processing/
@@ -96,18 +98,22 @@ src/processing/
 │   │   │   ├── cancer.py            DrgCancerClassifier, CidCancerClassifier, SentinelDetector
 │   │   │   ├── comorbidities.py     ComorbidityBuilder: view -> comorbidades e programas
 │   │   │   └── patients.py          dimensões (pessoa, endereço, DRG, CID, comorbidades) e PatientBuilder
-│   │   └── query/
-│   │       └── repository.py        TrajectoryRepository + Trajectory
-│   ├── clinical/                    requisitante -> eventos
-│   │   ├── pipeline.py              ClinicalPipeline
-│   │   ├── build/events.py          eventos clínicos, deduplicação, resumo por paciente
-│   │   ├── query/                   sankey.py, cleaning.py
-│   │   └── interface/               app.py, intro.py, dictionary.py
-│   └── cost/                        requisitante -> procedimentos e custo
-│       ├── pipeline.py              CostPipeline (grava as séries depois dos pacientes)
-│       ├── build/                   procedures.py (todos os itens, custo), series.py (custo por mês/ano/câncer)
-│       ├── query/                   repository.py (CostRepository, CostTrajectory), cleaning.py
-│       └── interface/               app.py, intro.py, dictionary.py
+│   │   ├── query/
+│   │   │   ├── repository.py        TrajectoryRepository + Trajectory
+│   │   │   └── cleaning.py          CleaningSummary: funil da limpeza, dimensões, grupos
+│   │   └── interface/
+│   │       └── cleaning.py          aba "Limpeza dos dados" (a mesma nos dois apps)
+│   └── domains/                     UM POR PROCESSAMENTO
+│       ├── clinical/                requisitante -> eventos
+│       │   ├── pipeline.py          ClinicalPipeline
+│       │   ├── build/events.py      eventos clínicos, deduplicação, resumo por paciente
+│       │   ├── query/               sankey.py, cleaning.py
+│       │   └── interface/           app.py, intro.py, dictionary.py
+│       └── cost/                    requisitante -> procedimentos e custo
+│           ├── pipeline.py          CostPipeline (grava as séries depois dos pacientes)
+│           ├── build/               procedures.py (todos os itens, custo), series.py (custo por mês/ano/câncer)
+│           ├── query/               repository.py (CostRepository, CostTrajectory), cleaning.py
+│           └── interface/           app.py, intro.py, dictionary.py
 └── tests/                           base sintética (conftest) + testes de cada parte e dos dois apps
 ```
 
@@ -115,7 +121,7 @@ Uso como biblioteca:
 
 ```python
 from trajectories.core.query.repository import TrajectoryRepository
-from trajectories.cost.query.repository import CostRepository
+from trajectories.domains.cost.query.repository import CostRepository
 clinical = TrajectoryRepository("/data/predicao-clinica/trajetorias")
 cost = CostRepository("/data/predicao-custo/procedimentos")
 clinical.trajectory(123456)                   # eventos em ordem + metadados

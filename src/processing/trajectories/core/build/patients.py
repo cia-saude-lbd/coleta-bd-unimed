@@ -1,6 +1,6 @@
-"""Patients table (1 row per patient), the same in both processings: summary of the rows
-(events or procedures) + person, address, DRG, CID and comorbidities + cancer and sentinel
-(rules and groups in cancer.py)."""
+"""Tabela de pacientes (1 linha por paciente), igual nos dois processamentos: resumo das linhas
+(eventos ou procedimentos) + pessoa, endereço, DRG, CID e comorbidades + câncer e sentinela
+(regras e grupos em cancer.py)."""
 import shutil
 
 import pandas as pd
@@ -37,7 +37,7 @@ class Dimension:
         return df
 
     def build(self):
-        """1 row per id_pessoa, or None if the view does not exist."""
+        """1 linha por id_pessoa, ou None se a view não existir."""
         raise NotImplementedError
 
 
@@ -56,15 +56,15 @@ class PersonDimension(Dimension):
         if df is None:
             return None
         df = self.per_person(clear_placeholders(df))
-        # The view repeats the person (same contract and card) as TITULAR and as DEPENDENTE:
-        # instead of picking one at random, titularidade lists all ("DEPENDENTE | TITULAR").
+        # A view repete a pessoa (mesmo contrato e carteirinha) como TITULAR e como DEPENDENTE:
+        # em vez de escolher uma ao acaso, titularidade lista todas ("DEPENDENTE | TITULAR").
         holder = (df.dropna(subset=["dsc_titularidade"]).drop_duplicates(["id_pessoa", "dsc_titularidade"])
                   .sort_values(["id_pessoa", "dsc_titularidade"]).groupby("id_pessoa")["dsc_titularidade"])
         self.report.add("pessoa_titularidade_ambigua", int((holder.size() > 1).sum()))
         holder = holder.agg(" | ".join)
         df = df.sort_values("dat_inclusao_cliente", kind="stable", na_position="first")
         before = len(df)
-        df = df.drop_duplicates("id_pessoa", keep="last")        # most recent enrollment
+        df = df.drop_duplicates("id_pessoa", keep="last")        # inclusão mais recente
         self.report.add("pessoa_linhas_colapsadas", before - len(df))
         df["dsc_titularidade"] = df["id_pessoa"].map(holder).astype("string")
         df = df.rename(columns=RENAME)
@@ -123,9 +123,9 @@ class DrgDimension(Dimension):
 
 
 class CidDimension(Dimension):
-    """CID (id_diag_cid) of the utilization views (cfg.cid_views), month by month and only 3 columns ->
-    per patient: date of the 1st CID of each cancer (cid_<type>_data), the code of that 1st CID
-    (cid_codigo) and whether there is a CID of another neoplasm, metastasis included (cid_outro_cancer)."""
+    """CID (id_diag_cid) das views de utilização (cfg.cid_views), mês a mês e só 3 colunas ->
+    por paciente: data do 1º CID de cada câncer (cid_<type>_data), o código desse 1º CID
+    (cid_codigo) e se há CID de outra neoplasia, metástase incluída (cid_outro_cancer)."""
     view = "cid"
     COLUMNS = ["id_pessoa_cliente", "dat_atendimento", "id_diag_cid"]
 
@@ -177,8 +177,8 @@ class CidDimension(Dimension):
 
 
 class ComorbidityDimension(Dimension):
-    """The view mixes comorbidities (dsc_origem = RCS: dsc_comorbidade + dat_evento) with care
-    programs (dsc_origem = CUIDADO: only codigo/atributos, no comorbidity). Only the former count."""
+    """A view mistura comorbidades (dsc_origem = RCS: dsc_comorbidade + dat_evento) com programas de
+    cuidado (dsc_origem = CUIDADO: só codigo/atributos, sem comorbidade). Só as primeiras contam."""
     view = "comorbidades"
 
     def _descriptor(self):
@@ -200,7 +200,7 @@ class ComorbidityDimension(Dimension):
         df = self.per_person(clear_placeholders(df))
         if not desc:
             return pd.DataFrame({"n_comorbidades": df.groupby("id_pessoa").size()}).reset_index()
-        # a row without comorbidity ("NAO SE APLICA" -> null) is a care program and does not count
+        # linha sem comorbidade ("NAO SE APLICA" -> nulo) é programa de cuidado e não conta
         com = df.dropna(subset=[desc]).astype({desc: "string"})
         self.report.add(f"{self.view}_linhas_sem_comorbidade", len(df) - len(com))
         com = com.drop_duplicates(["id_pessoa", desc]).sort_values(["id_pessoa", desc])
@@ -221,12 +221,12 @@ class PatientBuilder:
 
     @staticmethod
     def _base(summary, n_items, drg, cid, types):
-        """Who has rows + who has a DRG or CID of one of the 3 cancers without rows (not to lose them).
-        A patient with both DRG and CID enters only once."""
+        """Quem tem linhas + quem tem DRG ou CID de um dos 3 cânceres sem linhas (para não perdê-los).
+        Paciente com DRG e CID entra só uma vez."""
         base = summary.copy()
         extras = []
         if drg is not None:
-            flags = [f"drg_{t}" for t in types]          # not drg_mais_frequente (text)
+            flags = [f"drg_{t}" for t in types]          # não drg_mais_frequente (texto)
             extras.append(drg.loc[drg[flags].any(axis=1), ["id_pessoa"]])
         if cid is not None:
             dates = [f"cid_{t}_data" for t in types]
@@ -261,7 +261,7 @@ class PatientBuilder:
 
         pat = SentinelDetector(self.classifier.types).apply(base)
         if "data_nascimento" in pat:
-            # whole years: the birthday only counts on the day (83 years and 5 months = 83)
+            # anos completos: o aniversário só conta no dia (83 anos e 5 meses = 83)
             birth, sent = pat["data_nascimento"], pat["sentinela_data"]
             before = (birth.dt.month > sent.dt.month) | ((birth.dt.month == sent.dt.month) & (birth.dt.day > sent.dt.day))
             pat["idade_no_sentinela"] = (sent.dt.year - birth.dt.year - before.astype(int)).astype("Int64")
@@ -271,14 +271,14 @@ class PatientBuilder:
 
 
 def _detail_tables(view, df):
-    """View rows -> {table name in detalhes/: table}. pessoa, endereco and drg go as they came;
-    comorbidades becomes two clean tables (comorbidades and programas)."""
+    """Linhas da view -> {nome da tabela em detalhes/: tabela}. pessoa, endereco e drg vão como vieram;
+    comorbidades vira duas tabelas limpas (comorbidades e programas)."""
     return ComorbidityBuilder().tables(df) if view == "comorbidades" else {view: df}
 
 
 def write_details(source, layout, n_buckets, report):
-    """Detail tables of each patient, partitioned by patient (like the events), so that querying one
-    patient reads only its bucket."""
+    """Tabelas de detalhe de cada paciente, particionadas por paciente (como os eventos), para que
+    consultar um paciente leia só o bucket dele."""
     for table_name in DETAIL_TABLES:
         for b in range(n_buckets):
             shutil.rmtree(layout.detail_bucket(table_name, b), ignore_errors=True)

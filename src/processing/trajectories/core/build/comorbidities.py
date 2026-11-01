@@ -1,10 +1,10 @@
-"""View comorbidades -> two clean tables per patient (detalhes/comorbidades and detalhes/programas).
+"""View comorbidades -> duas tabelas limpas por paciente (detalhes/comorbidades e detalhes/programas).
 
-The view (not documented in the data dictionary) mixes two things, split by dsc_origem:
-  RCS      comorbidities: dsc_comorbidade, dat_evento (clinical date), dsc_classificacao (OURO/PRATA/BRONZE)
-  CUIDADO  care programs: codigo + atributos (JSON), no comorbidity nor clinical date
-data_atualizacao is only the load date of the record and is not used. The lawsuit number
-(NumeroProcesso, in the attributes) is not saved."""
+A view (não documentada no dicionário de dados) mistura duas coisas, separadas por dsc_origem:
+  RCS      comorbidades: dsc_comorbidade, dat_evento (data clínica), dsc_classificacao (OURO/PRATA/BRONZE)
+  CUIDADO  programas de cuidado: codigo + atributos (JSON), sem comorbidade nem data clínica
+data_atualizacao é só a data de carga do registro e não é usada. O número do processo judicial
+(NumeroProcesso, nos atributos) não é gravado."""
 import json
 import re
 
@@ -18,7 +18,7 @@ def _column(df, name):
 
 
 class ComorbidityBuilder:
-    # keys of the programs' `atributos` JSON
+    # chaves do JSON `atributos` dos programas
     DATE_KEYS = ("DatAtendimento", "DataEntrada", "DataMarcacao", "DatPrimeiroCid", "DataDocumento",
                  "DataAbertura")
     DROPPED_KEYS = ("NumeroProcesso",)
@@ -27,12 +27,12 @@ class ComorbidityBuilder:
     RE_CID = re.compile(r"[A-Z]\d{2,3}")
 
     def tables(self, df):
-        """View rows -> {table name in detalhes/: table}."""
+        """Linhas da view -> {nome da tabela em detalhes/: tabela}."""
         return {"comorbidades": self.comorbidities(df), "programas": self.programs(df)}
 
     def comorbidities(self, df):
-        """Rows with a comorbidity (origin RCS) -> id_pessoa, data, comorbidade, classificacao,
-        without repeats."""
+        """Linhas com comorbidade (origem RCS) -> id_pessoa, data, comorbidade, classificacao,
+        sem repetições."""
         com = df[_column(df, "dsc_comorbidade").notna()]
         out = pd.DataFrame({
             "id_pessoa": com["id_pessoa"],
@@ -44,8 +44,8 @@ class ComorbidityBuilder:
         return out[COMORBIDITY_COLUMNS].reset_index(drop=True)
 
     def programs(self, df):
-        """Rows without a comorbidity (care programs, origin CUIDADO) -> id_pessoa, programa and
-        the `atributos` JSON opened: date, cid, target-organ lesion, home care and the rest."""
+        """Linhas sem comorbidade (programas de cuidado, origem CUIDADO) -> id_pessoa, programa e
+        o JSON `atributos` aberto: data, cid, lesão de órgão-alvo, atenção domiciliar e o resto."""
         prog = df[_column(df, "dsc_comorbidade").isna() & _column(df, "codigo").notna()]
         rows = [self._program(pid, program, self._json(attributes))
                 for pid, program, attributes in zip(prog["id_pessoa"], _column(prog, "codigo"),

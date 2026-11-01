@@ -1,14 +1,14 @@
-"""Cost app (Streamlit), run headless with AppTest. The UI texts asserted are in Portuguese."""
+"""App de custo (Streamlit), rodado sem tela com AppTest. Os textos de UI verificados estão em português."""
 import shutil
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from trajectories.cost.pipeline import CostPipeline
-from trajectories.cost.query.repository import CostRepository
+from trajectories.domains.cost.pipeline import CostPipeline
+from trajectories.domains.cost.query.repository import CostRepository
 
-APP = str(Path(__file__).resolve().parents[1] / "trajectories" / "cost" / "interface" / "app.py")
+APP = str(Path(__file__).resolve().parents[1] / "trajectories" / "domains" / "cost" / "interface" / "app.py")
 
 
 @pytest.fixture
@@ -30,10 +30,10 @@ def _metric(at, label):
 
 def test_cost_app_tabs_and_cost_by_cancer(cost, monkeypatch):
     at = _open(cost, monkeypatch)
-    labels = [t.label for t in at.tabs]           # the patient's inner tabs come inside "Paciente"
+    labels = [t.label for t in at.tabs]           # as abas internas do paciente ficam dentro de "Paciente"
     assert labels[:3] == ["Introdução", "Custo por câncer", "Paciente"] and "Limpeza dos dados" in labels
     assert "Sankey" not in labels
-    assert len(at.get("plotly_chart")) >= 2                     # cost by cancer + patient
+    assert len(at.get("plotly_chart")) >= 2                     # custo por câncer + paciente
     summary = next(d.value for d in at.dataframe if "pacientes" in d.value.columns and "cancer" in d.value.columns)
     assert summary.set_index("cancer").loc["pulmao", "pacientes"] == 3
     year = next(r for r in at.radio if r.key == "cancer::periodo")
@@ -49,15 +49,15 @@ def test_cost_app_explains_each_measure(cost, monkeypatch):
     assert any(e.label == "Como ler o custo do paciente" for e in at.expander)
     text = " ".join(m.value for m in at.markdown)
     assert "| **Custo oncológico** |" in text and "por paciente atendido" not in text
-    assert "`BIOPSIA`" in text and "`QT ORAL`" in text                          # the real rule
-    assert "executante" not in text.replace("view executante sem CID", "")      # cost comes from requisitante
+    assert "`BIOPSIA`" in text and "`QT ORAL`" in text                          # a regra real
+    assert "executante" not in text.replace("view executante sem CID", "")      # custo vem do requisitante
     measure = next(s for s in at.selectbox if s.label == "Medida")
     assert "Custo oncológico" in measure.help
 
 
 def test_cost_app_patient(cost, monkeypatch):
     at = _open(cost, monkeypatch)
-    # default: group "cancer", the patient with the highest cost (id 1, R$ 50)
+    # padrão: grupo "cancer", o paciente de maior custo (id 1, R$ 50)
     assert _metric(at, "Custo total (R$)") == "R$ 50,00"
     assert _metric(at, "Procedimentos") == "6" and _metric(at, "Sem valor") == "1 (17%)"
     assert {"Custo por mês", "Custo por ano", "Procedimentos", "Resumo"} <= {t.label for t in at.tabs}
@@ -68,11 +68,11 @@ def test_cost_app_patient(cost, monkeypatch):
 
 def test_cost_app_cleaning(cost, monkeypatch):
     at = _open(cost, monkeypatch)
-    # the same tab as the clinical one: metrics, waterfall, dimensions, groups
+    # a mesma aba do clínico: métricas, cascata, dimensões, grupos
     assert _metric(at, "Linhas lidas (requisitante)") == "23" and _metric(at, "Procedimentos finais") == "19"
-    assert "2" in [m.value for m in at.metric if m.label == "Sem valor"]   # (the patient card has one too)
+    assert "2" in [m.value for m in at.metric if m.label == "Sem valor"]   # (o card do paciente também tem um)
     assert any(s.value == "Do requisitante aos procedimentos" for s in at.subheader)
-    assert any("pessoa" in d.value.columns for d in at.dataframe)                      # dimensions
+    assert any("pessoa" in d.value.columns for d in at.dataframe)                      # dimensões
     groups = next(d.value for d in at.dataframe if "critério" in d.value.columns)
     assert groups["grupo"].tolist() == ["cancer", "cancer_sem_data", "onco_sem_drg", "controle"]
     group = next(s for s in at.selectbox if s.label == "Grupo")

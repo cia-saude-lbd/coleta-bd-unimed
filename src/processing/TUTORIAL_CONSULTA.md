@@ -77,7 +77,7 @@ repo.detail("drg", 196573)            # ficha de uma tabela
 repo.cohort("cancer", "pulmao")       # ids de um grupo
 repo.items_of(ids, columns=[...])     # eventos de um grupo
 
-from trajectories.cost.query.repository import CostRepository
+from trajectories.domains.cost.query.repository import CostRepository
 cost = CostRepository(COST)
 cost.cost_series(196573, "month")     # custo do paciente por mês (meses vazios = 0); "year" = por ano
 cost.cost_by_cancer("year")           # custo de todos os pacientes de cada câncer, por ano
@@ -87,5 +87,5 @@ cost.cancer_summary()                 # pacientes e custo de cada câncer no per
 ## Mais
 
 - **O que significa cada coluna:** dica no cabeçalho das tabelas dos apps, ou
-  `trajectories/clinical/interface/dictionary.py` e `trajectories/cost/interface/dictionary.py`.
+  `trajectories/domains/clinical/interface/dictionary.py` e `trajectories/domains/cost/interface/dictionary.py`.
 - **Como os grupos e o tipo de câncer são definidos:** aba **Introdução** do app clínico.

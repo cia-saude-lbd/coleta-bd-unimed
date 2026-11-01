@@ -1,12 +1,12 @@
-"""Limpeza dos dados tab, the same in both apps (texts in Portuguese): metrics, the funnel from the
-view to the final rows, the patient dimensions, the groups and the removed columns."""
+"""Aba Limpeza dos dados, igual nos dois apps (textos em português): métricas, o funil da view
+até as linhas finais, as dimensões do paciente, os grupos e as colunas removidas."""
 import pandas as pd
 import streamlit as st
 
 
 def cleaning_tab(cs, man, columns, final_help, extra_metrics=()):
-    """cs: a CleaningSummary; columns: the app's column_config builder (tooltips);
-    extra_metrics: [(label, value, help)] shown after the standard ones."""
+    """cs: um CleaningSummary; columns: o construtor de column_config do app (tooltips);
+    extra_metrics: [(label, value, help)] exibidas depois das padrão."""
     funnel = cs.funnel()
     read = int(funnel["restantes"].iloc[0])
     months = man.get("competencias", [])

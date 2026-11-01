@@ -1,5 +1,5 @@
-"""Data hygiene (placeholders -> null, columns without information) and the report of what was
-dropped. Counter names are saved in qualidade.json and stay in Portuguese."""
+"""Higiene dos dados (placeholders -> nulo, colunas sem informação) e o relatório do que foi
+descartado. Os nomes dos contadores são gravados em qualidade.json e ficam em português."""
 import json
 import unicodedata
 
@@ -9,14 +9,14 @@ from trajectories.config import rules
 
 
 def norm_text(series):
-    """Upper case, no accents, no surrounding spaces."""
+    """Maiúsculas, sem acentos, sem espaços nas pontas."""
     s = pd.Series(series).astype("string").fillna("").str.strip().str.upper()
     return s.map(lambda x: "".join(ch for ch in unicodedata.normalize("NFD", x)
                                    if unicodedata.category(ch) != "Mn"))
 
 
 def ints(series):
-    """Keys sometimes come as float/str (e.g. endereco.id_pessoa)."""
+    """Chaves às vezes vêm como float/str (ex.: endereco.id_pessoa)."""
     return pd.to_numeric(series, errors="coerce").astype("Int64")
 
 
@@ -27,7 +27,7 @@ def is_text(series):
 
 
 def clear_placeholders(df, minus_one_numeric=()):
-    """Text/date placeholders -> NA; -1 -> NA only in the given columns (never in keys)."""
+    """Placeholders de texto/data -> NA; -1 -> NA só nas colunas indicadas (nunca em chaves)."""
     out = df.copy()
     nulls = set(rules.NULL_TEXTS)
     for c in out.columns:
@@ -42,7 +42,7 @@ def clear_placeholders(df, minus_one_numeric=()):
 
 
 def useless_columns(df, keep=()):
-    """{column: reason} of the columns 100% null or constant."""
+    """{coluna: motivo} das colunas 100% nulas ou constantes."""
     out = {}
     for c in df.columns:
         if c in keep:

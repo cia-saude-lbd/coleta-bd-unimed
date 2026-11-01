@@ -1,11 +1,11 @@
-"""Cleaning summary, the same for both processings: reads qualidade.json + manifesto.json and organizes
-them in tables (column names and descriptions are what the apps show, in Portuguese). Each processing
-only says which stages it has (STAGES) and how its final rows are called."""
+"""Resumo da limpeza, igual nos dois processamentos: lê qualidade.json + manifesto.json e organiza
+em tabelas (nomes de coluna e descrições são o que os apps mostram, em português). Cada processamento
+só diz quais etapas tem (STAGES) e como se chamam suas linhas finais."""
 import pandas as pd
 
 from trajectories.config.rules import GROUPS, in_group_order
 
-# Stages every processing has, in the order they happen (core/build/rows.py).
+# Etapas que todo processamento tem, na ordem em que acontecem (core/build/rows.py).
 ROW_STAGES = [
     ("dup_linhas_identicas", "Linhas idênticas", "a mesma linha repetida na view"),
     ("descartado_paciente_invalido", "Sem paciente", "id_pessoa_cliente -1 ou vazio"),
@@ -14,7 +14,7 @@ ROW_STAGES = [
     ("descartado_fora_periodo", "Fora do período", "atendimento fora de início–fim"),
 ]
 
-# Counters per dimension: suffix -> description.
+# Contadores por dimensão: sufixo -> descrição.
 DIMENSION_COUNTERS = [
     ("linhas_lidas", "linhas lidas"),
     ("chave_invalida", "linhas sem id_pessoa válido (descartadas)"),
@@ -32,11 +32,11 @@ DIMENSIONS = ("pessoa", "endereco", "drg", "cid", "comorbidades")
 
 
 class CleaningSummary:
-    STAGES = ROW_STAGES           # (counter, stage, reason) in order
-    VIEW = "requisitante"         # view the rows come from
-    FINAL_LABEL = "Linhas finais" # last bar of the funnel
-    ITEMS_KEY = "n_eventos"       # manifest key with the number of final rows
-    GENERATED = ()                # counters of the final rows (not shown as "others")
+    STAGES = ROW_STAGES           # (contador, etapa, motivo) em ordem
+    VIEW = "requisitante"         # view de onde vêm as linhas
+    FINAL_LABEL = "Linhas finais" # última barra do funil
+    ITEMS_KEY = "n_eventos"       # chave do manifesto com o número de linhas finais
+    GENERATED = ()                # contadores das linhas finais (não aparecem em "outros")
 
     def __init__(self, quality, manifest):
         self.c = quality.get("contagens", {})
@@ -45,7 +45,7 @@ class CleaningSummary:
         self._used = {"linhas_lidas", *self.GENERATED}
 
     def funnel(self):
-        """One row per stage: removed, remaining and % of the rows read."""
+        """Uma linha por etapa: removidas, restantes e % das linhas lidas."""
         read = int(self.c.get("linhas_lidas", 0))
         rows, left = [("Linhas lidas", f"view {self.VIEW}, todas as competências", 0, read)], read
         for key, stage, reason in self.STAGES:
@@ -58,10 +58,10 @@ class CleaningSummary:
         return df
 
     def funnel_figure(self):
-        """Waterfall: rows read -> each cut -> final rows."""
+        """Cascata: linhas lidas -> cada corte -> linhas finais."""
         import plotly.graph_objects as go
         f = self.funnel()
-        f = f[(f.index == 0) | (f["removidas"] > 0)]                 # stages without cuts disappear
+        f = f[(f.index == 0) | (f["removidas"] > 0)]                 # etapas sem corte somem
         x = f["etapa"].tolist() + [self.FINAL_LABEL]
         y = [f["restantes"].iloc[0]] + (-f["removidas"].iloc[1:]).tolist() + [f["restantes"].iloc[-1]]
         fig = go.Figure(go.Waterfall(
@@ -78,7 +78,7 @@ class CleaningSummary:
         return int(self.manifest.get(self.ITEMS_KEY, self.funnel()["restantes"].iloc[-1]))
 
     def dimensions(self):
-        """Rows = counters, columns = views; plus patients without the view and rows kept."""
+        """Linhas = contadores, colunas = views; mais pacientes sem a view e linhas guardadas."""
         data = {}
         for v in DIMENSIONS:
             col = {}
@@ -103,7 +103,7 @@ class CleaningSummary:
         return df.reindex([o for o in order if o in df.index]).astype("Int64")
 
     def groups(self):
-        """Patients per group, cancer first and controle last."""
+        """Pacientes por grupo, cancer primeiro e controle por último."""
         g = pd.Series(self.manifest.get("grupos", {}), dtype="int64")
         self._used.update(f"grupo_{k}" for k in g.index)
         names = in_group_order(list(GROUPS))
@@ -113,7 +113,7 @@ class CleaningSummary:
         return df
 
     def others(self):
-        """Counters that no table above shows (e.g. created later)."""
+        """Contadores que nenhuma tabela acima mostra (ex.: criados depois)."""
         self.funnel(), self.dimensions(), self.groups()
         rest = {k: v for k, v in self.c.items() if k not in self._used}
         return pd.Series(rest, name="n", dtype="int64").sort_index()

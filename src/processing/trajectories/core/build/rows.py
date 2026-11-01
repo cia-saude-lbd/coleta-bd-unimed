@@ -1,5 +1,5 @@
-"""What both processings do the same way with the rows of the utilization views (requisitante,
-executante): basic cleaning and the item label. Every drop is counted in the QualityReport
+"""O que os dois processamentos fazem igual com as linhas das views de utilização (requisitante,
+executante): limpeza básica e o rótulo do item. Todo descarte é contado no QualityReport
 (qualidade.json)."""
 import re
 
@@ -14,7 +14,7 @@ def column(df, name):
 
 
 class RowCleaner:
-    """Raw rows of a month -> (rows, id_pessoa, date) that are valid and in the period."""
+    """Linhas brutas de um mês -> (linhas, id_pessoa, data) válidas e dentro do período."""
 
     def __init__(self, cfg, report):
         self.report = report
@@ -29,7 +29,7 @@ class RowCleaner:
         r.add("dup_linhas_identicas", len(raw) - len(df))
 
         pid = ints(df["id_pessoa_cliente"])
-        ok = (pid.notna() & (pid > 0)).to_numpy(dtype=bool)        # -1 = unknown patient
+        ok = (pid.notna() & (pid > 0)).to_numpy(dtype=bool)        # -1 = paciente desconhecido
         r.add("descartado_paciente_invalido", (~ok).sum())
         df, pid = df[ok], pid[ok]
 
@@ -48,8 +48,8 @@ class RowCleaner:
 
 
 class Labeler:
-    """Billed item -> label (rules in config/rules.py). The regexes run once per distinct
-    description (thousands), not per row (millions)."""
+    """Item faturado -> rótulo (regras em config/rules.py). As regex rodam uma vez por descrição
+    distinta (milhares), não por linha (milhões)."""
 
     def __init__(self, cfg):
         self.rules = [(re.compile(p), label) for p, label in cfg.procedure_groups]

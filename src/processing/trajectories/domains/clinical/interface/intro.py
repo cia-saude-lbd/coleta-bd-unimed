@@ -1,10 +1,10 @@
-"""Texts that explain the app (shown to the user, in Portuguese): Introdução tab and the groups
-note above the patient filter."""
+"""Textos que explicam o app (mostrados ao usuário, em português): aba Introdução e a nota dos
+grupos acima do filtro de paciente."""
 import re
 
 import streamlit as st
 
-# One place for the meaning of each group (intro, note and filter tooltip use this).
+# Um só lugar para o significado de cada grupo (introdução, nota e tooltip do filtro usam isto).
 GROUP_TABLE = [
     {"group": "cancer", "drg": "sim", "onco": "sim (ou CID)", "sankey": "**sim**",
      "summary": "Tem câncer (DRG ou CID) e sabemos quando: o sentinela é o que vier primeiro entre o "
@@ -42,7 +42,7 @@ def _pct(n, total):
 
 
 def groups_table(counts, with_example=False):
-    """Markdown table of the 4 groups, with the processing's number of patients."""
+    """Tabela markdown dos 4 grupos, com o número de pacientes do processamento."""
     total = sum(counts.values())
     header = "| Grupo | DRG ou CID de câncer? | Evento oncológico? | Entra no Sankey? | Pacientes | O que significa |"
     lines = [header, "|---|---|---|---|---|---|"]
@@ -55,7 +55,7 @@ def groups_table(counts, with_example=False):
 
 
 def groups_note(counts):
-    """Short note above the patient filter."""
+    """Nota curta acima do filtro de paciente."""
     with st.expander("O que significa cada grupo?"):
         st.markdown("Cada paciente responde a duas perguntas: **tem DRG ou CID de câncer** "
                     "(pulmão, próstata ou colorretal)? e **tem algum evento oncológico** "
@@ -66,7 +66,7 @@ def groups_note(counts):
 
 
 def terms(pattern):
-    """Regex of the rules -> readable parts: "ANATOMO.?PATOLOG|\bQT ORAL\b" -> ["ANATOMOPATOLOG", "QT ORAL"]."""
+    """Regex das regras -> trechos legíveis: "ANATOMO.?PATOLOG|\bQT ORAL\b" -> ["ANATOMOPATOLOG", "QT ORAL"]."""
     out = []
     for t in pattern.split("|"):
         t = re.sub(r"\\b|\^|\$", "", t).replace(".?", "").replace(" ?", " ").replace(".*", " … ")
@@ -91,7 +91,7 @@ DRG_EXAMPLES = {"pulmao": "NEOPLASIAS RESPIRATORIAS COM CC",
 DRG_SCOPE = {"pulmao": "pulmão, traqueia, brônquios, pleura, mediastino e metástase no pulmão",
                "prostata": "próstata, testículo e pênis",
                "colorretal": "cólon e reto, mas também esôfago, estômago e intestino delgado"}
-# Readable version of the cid_cancers patterns (config/rules.py), per type.
+# Versão legível dos padrões de cid_cancers (config/rules.py), por tipo.
 CID_CODES = {"pulmao": ("C34", "D02.2, D38.1"),
                "prostata": ("C61", "D07.5, D40.0"),
                "colorretal": ("C18, C19, C20, C21", "D01.0 a D01.3, D37.3 a D37.5")}
@@ -265,7 +265,7 @@ Passe o mouse no **cabeçalho de qualquer tabela** para ver o que cada coluna si
 
 
 def sankey_guide():
-    """Explanation at the top of the Sankey tab."""
+    """Explicação no topo da aba Sankey."""
     with st.expander("Como usar e como ler o Sankey", expanded=False):
         st.markdown("""
 #### O que ele mostra

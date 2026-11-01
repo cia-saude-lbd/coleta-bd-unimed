@@ -1,5 +1,5 @@
-"""Reading the downloaded views: <view>/competencia_mes=YYYY-MM/ (utilization),
-<view>/parte=NN/ (comorbidities) or the whole folder (pessoa, endereco, drg)."""
+"""Leitura das views baixadas: <view>/competencia_mes=YYYY-MM/ (utilização),
+<view>/parte=NN/ (comorbidades) ou a pasta inteira (pessoa, endereco, drg)."""
 from pathlib import Path
 
 import pandas as pd
@@ -27,7 +27,7 @@ class ParquetSource:
         return self._subfolders(view, "parte")
 
     def columns(self, view):
-        """Columns of the view (read once: walking the folder every month is slow on the full base)."""
+        """Colunas da view (lidas uma vez: percorrer a pasta a cada mês é lento na base completa)."""
         cache = self.__dict__.setdefault("_columns", {})
         if view not in cache:
             files = sorted(p for p in (self.base / view).rglob("*") if p.is_file())
@@ -45,7 +45,7 @@ class ParquetSource:
         return pd.read_parquet(folder, columns=self._project(view, columns))
 
     def chunks(self, view):
-        """(name, DataFrame) with all columns: one slice at a time if the view is sliced."""
+        """(nome, DataFrame) com todas as colunas: uma parte por vez se a view for fatiada."""
         folder = self.base / view
         parts = self.parts(view)
         if not parts:
