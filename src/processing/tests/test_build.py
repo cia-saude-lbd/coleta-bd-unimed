@@ -90,7 +90,7 @@ def test_detector_groups():
                         "primeiro_onco_data": pd.to_datetime(["2020-01-01", None, "2020-02-01", None]),
                         "primeiro_onco_evento": ["biopsia", None, "biopsia", None]})
     out = SentinelDetector(["pulmao"]).apply(pat)
-    assert out["grupo"].tolist() == ["cancer", "cancer_sem_data", "onco_sem_drg", "controle"]
+    assert out["grupo"].tolist() == ["cancer_com_sentinela", "cancer_sem_sentinela", "onco_sem_diagnostico", "sem_sinal_cancer"]
     assert out["sentinela_data"].notna().tolist() == [True, False, False, False]
 
 
@@ -128,9 +128,9 @@ def test_quality_and_duplicates(repo):
 
 def test_groups_and_sentinel(repo):
     p = repo.patients().set_index("id_pessoa")
-    assert p["grupo"].to_dict() == {1: "cancer", 2: "cancer", 3: "controle",
-                                    4: "cancer_sem_data", 5: "onco_sem_drg", 6: "cancer_sem_data",
-                                    7: "cancer"}                       # 7: só CID
+    assert p["grupo"].to_dict() == {1: "cancer_com_sentinela", 2: "cancer_com_sentinela", 3: "sem_sinal_cancer",
+                                    4: "cancer_sem_sentinela", 5: "onco_sem_diagnostico", 6: "cancer_sem_sentinela",
+                                    7: "cancer_com_sentinela"}                       # 7: só CID
     assert p.loc[1, "sentinela_data"] == pd.Timestamp("2020-01-10")
     assert p.loc[1, "sentinela_evento"] == "biopsia"
     assert p.loc[2, "sentinela_evento"] == "quimioterapia"   # MEDICAMENTO oncológico mantido
@@ -267,7 +267,7 @@ def test_cancer_by_cid_without_duplicating_drg_patients(repo):
     assert p.loc[7, "sentinela_data"] == pd.Timestamp("2019-05-02") and p.loc[7, "sentinela_origem"] == "CID"
     assert p.loc[7, "sentinela_evento"] == "CID de câncer" and p.loc[7, "n_eventos"] == 0
     # 5: metástase pulmonar (C78.0) não é câncer de pulmão, só "outro câncer"
-    assert p.loc[5, "grupo"] == "onco_sem_drg" and bool(p.loc[5, "cid_outro_cancer"])
+    assert p.loc[5, "grupo"] == "onco_sem_diagnostico" and bool(p.loc[5, "cid_outro_cancer"])
     assert pd.isna(p.loc[5, "tipo_cancer"])
     # 2 e 4: só DRG
     assert p.loc[2, "fonte_cancer"] == "drg" and p.loc[4, "fonte_cancer"] == "drg"

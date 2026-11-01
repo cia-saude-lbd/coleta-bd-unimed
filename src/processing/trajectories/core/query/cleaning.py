@@ -103,7 +103,7 @@ class CleaningSummary:
         return df.reindex([o for o in order if o in df.index]).astype("Int64")
 
     def groups(self):
-        """Pacientes por grupo, cancer primeiro e controle por último."""
+        """Pacientes por grupo, cancer_com_sentinela primeiro e sem_sinal_cancer por último."""
         g = pd.Series(self.manifest.get("grupos", {}), dtype="int64")
         self._used.update(f"grupo_{k}" for k in g.index)
         names = in_group_order(list(GROUPS))

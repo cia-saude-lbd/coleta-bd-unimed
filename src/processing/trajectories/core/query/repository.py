@@ -275,7 +275,7 @@ class TrajectoryRepository:
         return self._patients
 
     def groups(self):
-        """Pacientes por grupo (cancer primeiro, controle por último), com % e o significado de cada grupo."""
+        """Pacientes por grupo (cancer_com_sentinela primeiro, sem_sinal_cancer por último), com % e o significado de cada grupo."""
         from trajectories.config.rules import GROUPS, in_group_order
         g = self.patients()["grupo"].value_counts()
         g = g.reindex(in_group_order(list(g.index))).rename_axis("grupo").to_frame("pacientes")
@@ -283,7 +283,7 @@ class TrajectoryRepository:
         g["significado"] = g.index.map(GROUPS)
         return g
 
-    def cohort(self, group="cancer", cancer_type=None):
+    def cohort(self, group="cancer_com_sentinela", cancer_type=None):
         """ids do grupo, opcionalmente só de um tipo (pulmao, prostata, colorretal)."""
         p = self.patients()
         m = p["grupo"].eq(group) if group else pd.Series(True, index=p.index)

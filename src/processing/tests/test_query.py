@@ -10,7 +10,7 @@ from trajectories.core.query.repository import Trajectory, TrajectoryRepository,
 
 
 def test_sankey(repo):
-    ids = repo.cohort("cancer")
+    ids = repo.cohort("cancer_com_sentinela")
     a = SankeyAnalysis(repo.items_of(ids), repo.patients())
     assert a.base == {1, 2, 7}                                   # 7: só CID, sem eventos
     dom = a.dominants()
@@ -78,7 +78,7 @@ def test_month_relative_to_sentinel_in_whole_months():
 
 def test_sankey_from_presence_equals_from_events(repo):
     """O app usa a presença pré-calculada; ela tem que dar o mesmo que a partir dos eventos."""
-    ids = repo.cohort("cancer")
+    ids = repo.cohort("cancer_com_sentinela")
     pat = repo.patients()
     pres = sankey_presence(repo)
     for ignore in ((), ("tomografia",)):
@@ -88,7 +88,7 @@ def test_sankey_from_presence_equals_from_events(repo):
             assert a.patients(filters) == b.patients(filters)
             pd.testing.assert_frame_equal(a.dominants(filters), b.dominants(filters))
             pd.testing.assert_frame_equal(a.ranking(filters), b.ranking(filters), check_dtype=False)
-    lung_only = pat[pat["id_pessoa"].isin(repo.cohort("cancer", "pulmao"))]
+    lung_only = pat[pat["id_pessoa"].isin(repo.cohort("cancer_com_sentinela", "pulmao"))]
     assert SankeyAnalysis.from_presence(pres, lung_only).base == {1, 2}
 
 
@@ -105,7 +105,7 @@ def test_presence_saved_and_renewed(repo):
 
 def test_sankey_other_events(repo):
     """Fora do top_k vira "demais eventos" (não "outros", que se confunde com rótulos "outros: ...")."""
-    a = SankeyAnalysis(repo.items_of(repo.cohort("cancer")), repo.patients())
+    a = SankeyAnalysis(repo.items_of(repo.cohort("cancer_com_sentinela")), repo.patients())
     nodes, _ = a.flows(top_k=1)
     assert "demais eventos" in set(nodes["rotulo"]) and "outros" not in set(nodes["rotulo"])
 
@@ -136,14 +136,14 @@ def test_age_at_sentinel_in_whole_years(repo):
 
 def test_groups_and_cards(repo):
     g = repo.groups()
-    assert g["pacientes"].sum() == len(repo.patients()) and g.loc["cancer", "pacientes"] == 3
-    # cancer sempre primeiro e controle por último, sejam quais forem as contagens
-    assert list(g.index) == ["cancer", "cancer_sem_data", "onco_sem_drg", "controle"]
+    assert g["pacientes"].sum() == len(repo.patients()) and g.loc["cancer_com_sentinela", "pacientes"] == 3
+    # cancer sempre primeiro e sem_sinal_cancer por último, sejam quais forem as contagens
+    assert list(g.index) == ["cancer_com_sentinela", "cancer_sem_sentinela", "onco_sem_diagnostico", "sem_sinal_cancer"]
     assert list(repo.manifest["grupos"]) == list(g.index)
-    assert g.loc["controle", "significado"].startswith("nenhum sinal")
+    assert g.loc["sem_sinal_cancer", "significado"].startswith("nenhum sinal")
     c = repo.trajectory(1).cards()
     assert list(c.index) == ["Grupo", "Câncer", "Sentinela", "Eventos", "Primeiro evento", "Último evento"]
-    assert c["Grupo"] == "cancer" and c["Sentinela"] == pd.Timestamp("2020-01-10") and c["Eventos"] == 4
+    assert c["Grupo"] == "cancer_com_sentinela" and c["Sentinela"] == pd.Timestamp("2020-01-10") and c["Eventos"] == 4
 
 
 def test_comorbidities_relative_to_sentinel_and_in_the_chart(repo):

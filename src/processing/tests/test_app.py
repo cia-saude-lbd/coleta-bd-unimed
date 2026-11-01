@@ -30,8 +30,8 @@ def test_app_sankey(repo, monkeypatch):
 
 def test_app_patient_dashboard(repo, monkeypatch):
     at = _open(repo, monkeypatch)
-    # padrão: grupo "cancer", o paciente mais ativo (id 1, 4 eventos)
-    assert _metric(at, "Grupo") == "cancer"
+    # padrão: grupo "cancer_com_sentinela", o paciente mais ativo (id 1, 4 eventos)
+    assert _metric(at, "Grupo") == "cancer_com_sentinela"
     assert _metric(at, "Eventos") == "4"
     assert _metric(at, "Sentinela") == "10/01/2020"
     assert any("de 4 · página 1 de 1" in c.value for c in at.caption)   # tabela paginada
@@ -46,14 +46,14 @@ def test_app_patient_dashboard(repo, monkeypatch):
 
 
 def test_app_without_cancer_shows_patient(repo, monkeypatch):
-    """Sem paciente 'cancer', o Sankey avisa e a aba Paciente continua funcionando."""
+    """Sem paciente 'cancer_com_sentinela', o Sankey avisa e a aba Paciente continua funcionando."""
     p = repo.folder / "pacientes.parquet"
     pat = pd.read_parquet(p)
-    pat["grupo"] = "controle"
+    pat["grupo"] = "sem_sinal_cancer"
     pat.to_parquet(p, index=False)
     at = _open(repo, monkeypatch)
     assert any("Nenhum paciente com sentinela" in w.value for w in at.warning)
-    assert _metric(at, "Grupo") == "controle"
+    assert _metric(at, "Grupo") == "sem_sinal_cancer"
 
 
 def test_app_patient_dates_in_separate_cards(repo, monkeypatch):
@@ -72,7 +72,7 @@ def test_app_full_record(repo, monkeypatch):
 
 def test_app_hide_empty_columns(repo, monkeypatch):
     at = _open(repo, monkeypatch)
-    at.text_input[0].set_value("3").run()                    # controle: sem sentinela
+    at.text_input[0].set_value("3").run()                    # sem_sinal_cancer: sem sentinela
 
     def events():                                             # a tabela de eventos da ficha
         return next(d.value for d in at.dataframe if {"data", "procedimento"} <= set(d.value.columns))
@@ -89,16 +89,16 @@ def test_app_hide_empty_columns(repo, monkeypatch):
 def test_app_renews_cache_when_reprocessed(repo, monkeypatch):
     """App aberto + processamento refeito: mostra os dados novos sem reiniciar."""
     at = _open(repo, monkeypatch)
-    assert _metric(at, "Grupo") == "cancer"
+    assert _metric(at, "Grupo") == "cancer_com_sentinela"
     p = repo.folder / "pacientes.parquet"
     pat = pd.read_parquet(p)
-    pat["grupo"] = "controle"
+    pat["grupo"] = "sem_sinal_cancer"
     pat.to_parquet(p, index=False)
     man = repo.folder / "manifesto.json"
     os.utime(man, (time.time() + 5, time.time() + 5))     # como se o manifesto fosse regravado
     at.run()
     assert not at.exception, at.exception
-    assert _metric(at, "Grupo") == "controle"
+    assert _metric(at, "Grupo") == "sem_sinal_cancer"
 
 
 def test_app_reloads_edited_code(repo, monkeypatch):
@@ -126,7 +126,7 @@ def test_every_column_has_a_tooltip(repo):
     from trajectories.domains.clinical.interface.dictionary import columns, description
     from trajectories.domains.clinical.query.cleaning import EventCleaning
     from trajectories.domains.clinical.query.sankey import SankeyAnalysis
-    ids = repo.cohort("cancer")
+    ids = repo.cohort("cancer_com_sentinela")
     cs = EventCleaning(repo.quality(), repo.manifest)
     tables = {
         "eventos": repo.trajectory(1).relative_items(),
@@ -157,12 +157,12 @@ def test_app_intro_and_groups_note(repo, monkeypatch):
     at = _open(repo, monkeypatch)
     assert [tab.label for tab in at.tabs][0] == "Introdução"              # primeira aba
     text = " ".join(m.value for m in at.markdown)
-    for group in ("cancer", "cancer_sem_data", "onco_sem_drg", "controle"):
+    for group in ("cancer_com_sentinela", "cancer_sem_sentinela", "onco_sem_diagnostico", "sem_sinal_cancer"):
         assert f"`{group}`" in text
-    assert "| `controle` | não | não | não | 1 (14.3%) |" in text          # contagem ao vivo
+    assert "| `sem_sinal_cancer` | não | não | não | 1 (14.3%) |" in text          # contagem ao vivo
     assert any(e.label == "O que significa cada grupo?" for e in at.expander)
     group = next(s for s in at.selectbox if s.label == "Grupo")
-    assert "onco_sem_drg" in group.help
+    assert "onco_sem_diagnostico" in group.help
 
 
 def test_intro_shows_the_processing_rules(repo, monkeypatch):
@@ -289,7 +289,7 @@ def test_app_summary_without_repeated_fields(repo, monkeypatch):
     assert "sentinela_data" in c and "primeiro_onco_data" not in c        # iguais: fica o sentinela
     assert "sentinela_evento" in c and "primeiro_onco_evento" not in c
     assert "tipo_cancer" in c and not {"cancer_pulmao", "cancer_drg"} & set(c)
-    at.text_input[0].set_value("5").run()                              # onco_sem_drg: sem sentinela
+    at.text_input[0].set_value("5").run()                              # onco_sem_diagnostico: sem sentinela
     assert "primeiro_onco_data" in fields()                           # aí é a informação útil
 
 

@@ -106,7 +106,7 @@ período dos dados. Cada linha é um câncer:
 
 | Linha | Quem entra |
 |---|---|
-| **pulmao**, **prostata**, **colorretal** | pacientes com DRG ou CID daquele câncer (grupos `cancer` e `cancer_sem_data`) |
+| **pulmao**, **prostata**, **colorretal** | pacientes com DRG ou CID daquele câncer (grupos `cancer_com_sentinela` e `cancer_sem_sentinela`) |
 | **3 cânceres** | os pacientes dos 3 juntos, **cada um uma vez só** (quem tem pulmão e colorretal conta uma vez) |
 
 Entra **todo o custo** desses pacientes (não só o do tratamento do câncer), **antes e depois** do

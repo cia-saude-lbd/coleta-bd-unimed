@@ -188,7 +188,7 @@ def choose_patient():
     """Filtros + lista dos pacientes de maior custo; a busca por id tem prioridade."""
     f1, f2, f3 = st.columns([1, 1, 2])
     groups = ["todos"] + available_groups(FOLDER, VERSION)
-    group = f1.selectbox("Grupo", groups, index=groups.index("cancer") if "cancer" in groups else 0,
+    group = f1.selectbox("Grupo", groups, index=groups.index("cancer_com_sentinela") if "cancer_com_sentinela" in groups else 0,
                          help=GROUP_HELP)
     cancer_type = f2.selectbox("Câncer", ["todos", *man["config"]["canceres_drg"]], key="tipo_paciente")
     search = f3.text_input("Buscar por id_pessoa", placeholder="ex.: 196573").strip()

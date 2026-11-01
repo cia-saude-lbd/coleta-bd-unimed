@@ -54,7 +54,7 @@ def test_same_groups_as_clinical(cost, repo):
 
 def test_rebuild_patients_of_cost(cost, base_cost):
     man = CostPipeline(base_cost).rebuild_patients()
-    assert man["n_procedimentos"] == 19 and man["grupos"]["cancer"] == 3
+    assert man["n_procedimentos"] == 19 and man["grupos"]["cancer_com_sentinela"] == 3
 
 
 def test_cleaning_like_the_clinical_one(cost):
@@ -62,7 +62,7 @@ def test_cleaning_like_the_clinical_one(cost):
     f = cs.funnel().set_index("etapa")
     assert f.loc["Linhas lidas", "motivo"].startswith("view requisitante")
     assert f["restantes"].iloc[-1] == cost.manifest["n_procedimentos"] == 19
-    assert cs.groups()["grupo"].tolist() == ["cancer", "cancer_sem_data", "onco_sem_drg", "controle"]
+    assert cs.groups()["grupo"].tolist() == ["cancer_com_sentinela", "cancer_sem_sentinela", "onco_sem_diagnostico", "sem_sinal_cancer"]
     assert cs.others().empty                                                 # todo contador tem lugar
     assert cs.funnel_figure().data[0].x[-1] == "Procedimentos finais"
 

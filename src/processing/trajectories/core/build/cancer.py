@@ -72,10 +72,10 @@ class CidCancerClassifier:
 
 class SentinelDetector:
     """Junta DRG (drg_<type>) e CID (cid_<type>_data) por paciente e define tipo, sentinela e grupo:
-        cancer           DRG ou CID de um dos 3 cânceres, com data sentinela
-        cancer_sem_data  DRG de câncer, sem evento oncológico nem CID (sem data)
-        onco_sem_drg     evento oncológico, sem DRG nem CID dos 3 cânceres
-        controle         nenhum sinal"""
+        cancer_com_sentinela  DRG ou CID de um dos 3 cânceres, com data de sentinela
+        cancer_sem_sentinela  DRG de câncer, sem CID de câncer nem evento oncológico (sem data)
+        onco_sem_diagnostico  evento oncológico, sem DRG nem CID dos 3 cânceres
+        sem_sinal_cancer      nenhum sinal"""
 
     def __init__(self, types):
         self.types = list(types)
@@ -113,9 +113,9 @@ class SentinelDetector:
                                    .where(~by_cid, CID_SENTINEL).where(pat["sentinela_data"].notna()))
 
         has_onco = onco.notna() if isinstance(onco, pd.Series) else pd.Series(False, index=pat.index)
-        pat["grupo"] = "controle"
-        pat.loc[has_onco & ~cancer, "grupo"] = "onco_sem_drg"
-        pat.loc[cancer & pat["sentinela_data"].isna(), "grupo"] = "cancer_sem_data"
-        pat.loc[cancer & pat["sentinela_data"].notna(), "grupo"] = "cancer"
+        pat["grupo"] = "sem_sinal_cancer"
+        pat.loc[has_onco & ~cancer, "grupo"] = "onco_sem_diagnostico"
+        pat.loc[cancer & pat["sentinela_data"].isna(), "grupo"] = "cancer_sem_sentinela"
+        pat.loc[cancer & pat["sentinela_data"].notna(), "grupo"] = "cancer_com_sentinela"
         pat["grupo"] = pat["grupo"].astype("string")
         return pat

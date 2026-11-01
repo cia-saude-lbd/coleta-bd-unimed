@@ -65,7 +65,7 @@ DESCRIPTIONS = {
     "sentinela_data": "Data do sentinela: o que vier primeiro entre o 1º CID de câncer e o 1º evento oncológico",
     "sentinela_origem": "De onde veio a data do sentinela: CID ou evento oncológico",
     "sentinela_evento": "Rótulo do evento sentinela (\"CID de câncer\" quando a data veio do CID)",
-    "grupo": "cancer, cancer_sem_data, onco_sem_drg ou controle (ver aba Limpeza dos dados)",
+    "grupo": "cancer_com_sentinela, cancer_sem_sentinela, onco_sem_diagnostico ou sem_sinal_cancer (ver aba Limpeza dos dados)",
     "idade_no_sentinela": "Idade, em anos completos, na data do sentinela (calculada pela data de nascimento)",
     "idade_atual": "Idade hoje, em anos completos, calculada pela data de nascimento (vale mesmo para "
                    "quem já saiu do plano; não sabemos se a pessoa está viva)",

@@ -90,12 +90,14 @@ CID_ANY_CANCER = r"^(C\d|D[0-4]\d)"
 CID_VIEWS = ("requisitante", "executante")
 
 # Grupos de pacientes (a mesma definição nos dois processamentos). A ordem é a de exibição em
-# todo lugar: cancer primeiro, controle por último.
+# todo lugar: cancer_com_sentinela primeiro, sem_sinal_cancer por último.
 GROUPS = {
-    "cancer": "DRG ou CID de câncer (pulmão, próstata ou colorretal) e data de sentinela",
-    "cancer_sem_data": "DRG de câncer, sem evento oncológico nem CID (sem data)",
-    "onco_sem_drg": "evento oncológico, sem DRG nem CID dos 3 cânceres",
-    "controle": "nenhum sinal de câncer de pulmão, próstata ou colorretal",
+    "cancer_com_sentinela": "DRG ou CID de câncer (pulmão, próstata ou colorretal), com data de sentinela",
+    "cancer_sem_sentinela": "DRG de câncer, mas sem CID de câncer nem evento oncológico: não há data de sentinela "
+                            "(os eventos e o custo do paciente existem normalmente)",
+    "onco_sem_diagnostico": "evento oncológico, mas sem diagnóstico (DRG ou CID) de pulmão, próstata ou colorretal",
+    "sem_sinal_cancer": "nenhum sinal de câncer de pulmão, próstata ou colorretal: sem DRG, sem CID e "
+                        "sem evento oncológico",
 }
 
 

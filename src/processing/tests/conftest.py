@@ -1,15 +1,15 @@
 """Base sintética mínima no MESMO formato das views baixadas, com um caso de cada:
 
-paciente 1  pulmão (DRG) + biópsia em 2020-01-10 -> grupo cancer; tem uma linha duplicada, um evento
+paciente 1  pulmão (DRG) + biópsia em 2020-01-10 -> grupo cancer_com_sentinela; tem uma linha duplicada, um evento
             repetido em 2 competências e um item de material (descartado). A biópsia tem CID C34.9 no
             mesmo dia: fonte drg+cid, o sentinela continua sendo a biópsia (empate)
 paciente 2  pulmão (DRG) + quimioterapia (MEDICAMENTO oncológico) -> cancer
-paciente 3  sem DRG de câncer, nada oncológico                  -> controle; tem itens de internação
+paciente 3  sem DRG de câncer, nada oncológico                  -> sem_sinal_cancer; tem itens de internação
             (ATENDIMENTO HOSPITALAR) e 2 exames sem id_solic (-1)
-paciente 4  colorretal (DRG), sem evento oncológico             -> cancer_sem_data
-paciente 5  biópsia, mas DRG negado ("EXCETO NEOPLASIA")         -> onco_sem_drg; CID C78.0
+paciente 4  colorretal (DRG), sem evento oncológico             -> cancer_sem_sentinela
+paciente 5  biópsia, mas DRG negado ("EXCETO NEOPLASIA")         -> onco_sem_diagnostico; CID C78.0
             (metástase pulmonar): só "outro câncer", não pulmão
-paciente 6  pulmão (DRG), nenhum evento                         -> cancer_sem_data, n_eventos 0
+paciente 6  pulmão (DRG), nenhum evento                         -> cancer_sem_sentinela, n_eventos 0
 paciente 7  só CID D07.5 (próstata in situ) no executante, sem DRG nem evento clínico
             -> cancer (fonte cid), sentinela pelo CID em 2019-05-02
 a view requisitante é também a de custo (todos os itens; material e medicamento sem valor, como nos

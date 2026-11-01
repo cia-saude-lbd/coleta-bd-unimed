@@ -42,7 +42,7 @@ ev = pd.read_parquet(FOLDER / "eventos", filters=[("id_pessoa", "==", 196573)])
 drg = pd.read_parquet(FOLDER / "detalhes" / "drg", filters=[("id_pessoa", "==", 196573)])
 
 # eventos de um grupo (ex.: câncer de pulmão), só algumas colunas
-ids = patients.loc[(patients["grupo"] == "cancer")
+ids = patients.loc[(patients["grupo"] == "cancer_com_sentinela")
                    & patients["tipo_cancer"].fillna("").str.contains("pulmao"), "id_pessoa"].tolist()
 ev = pd.read_parquet(FOLDER / "eventos", filters=[("id_pessoa", "in", ids)],
                      columns=["id_pessoa", "data", "rotulo", "valor_unitario"])
@@ -74,7 +74,7 @@ repo.patients()                       # pacientes.parquet
 repo.patient_items(196573)            # eventos de 1 paciente
 repo.trajectory(196573).relative_items()   # eventos + mes_relativo_sentinela
 repo.detail("drg", 196573)            # ficha de uma tabela
-repo.cohort("cancer", "pulmao")       # ids de um grupo
+repo.cohort("cancer_com_sentinela", "pulmao")       # ids de um grupo
 repo.items_of(ids, columns=[...])     # eventos de um grupo
 
 from trajectories.domains.cost.query.repository import CostRepository

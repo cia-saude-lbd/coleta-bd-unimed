@@ -79,7 +79,7 @@ def sankey_labels(folder, version):
 def load_analysis(folder, cancer_type, ignore, version):
     repo = load_repo(folder, version)
     pat = repo.patients()
-    cohort = pat[pat["id_pessoa"].isin(repo.cohort("cancer", cancer_type or None))]
+    cohort = pat[pat["id_pessoa"].isin(repo.cohort("cancer_com_sentinela", cancer_type or None))]
     return SankeyAnalysis.from_presence(load_presence(folder, version), cohort, DEFAULT_WINDOWS, ignore)
 
 
@@ -152,7 +152,7 @@ def sankey():
     cancer_type = c1.selectbox("Câncer", ["", "pulmao", "prostata", "colorretal"],
                                format_func=lambda x: x or "todos")
     top_k = c2.slider("Eventos por janela", 3, 15, 8)
-    all_labels = sankey_labels(FOLDER, VERSION) if man["grupos"].get("cancer") else []
+    all_labels = sankey_labels(FOLDER, VERSION) if man["grupos"].get("cancer_com_sentinela") else []
     ignore = tuple(c3.multiselect(
         "Esconder eventos do Sankey", all_labels, default=[],
         placeholder="nenhum (ex.: outros: servico complementar, hemograma)",
@@ -243,7 +243,7 @@ def choose_patient():
     groups_note(man.get("grupos", {}))
     f1, f2, f3 = st.columns([1, 1, 2])
     groups = ["todos"] + available_groups(FOLDER, VERSION)
-    group = f1.selectbox("Grupo", groups, index=groups.index("cancer") if "cancer" in groups else 0,
+    group = f1.selectbox("Grupo", groups, index=groups.index("cancer_com_sentinela") if "cancer_com_sentinela" in groups else 0,
                          help=GROUP_HELP)
     cancer_type = f2.selectbox("Câncer", ["todos", "pulmao", "prostata", "colorretal"], key="tipo_paciente")
     search = f3.text_input("Buscar por id_pessoa", placeholder="ex.: 196573").strip()

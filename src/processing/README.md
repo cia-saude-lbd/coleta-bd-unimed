@@ -155,8 +155,8 @@ processamento real.
     D38.1 · próstata C61, D07.5, D40.0 · colorretal C18–C21, D01.0–D01.3, D37.3–D37.5. Outros CIDs de
     neoplasia (metástase inclusive) só marcam `cid_outro_cancer`.
 - **Sentinela:** o que vier primeiro entre o 1º CID de câncer e o 1º evento oncológico
-  (`sentinela_origem`). Grupos: `cancer`, `cancer_sem_data` (só DRG, sem data), `onco_sem_drg`
-  (evento oncológico sem DRG nem CID dos 3), `controle`.
+  (`sentinela_origem`). Grupos: `cancer_com_sentinela`, `cancer_sem_sentinela` (só DRG, sem data de sentinela), `onco_sem_diagnostico`
+  (evento oncológico sem DRG nem CID dos 3), `sem_sinal_cancer`.
 - **Eventos (clinical):** itens clínicos (consulta, serviço complementar, honorário) e tudo que é
   oncológico; duplicatas colapsadas (mesma chave; refaturamento entre competências).
 - **Procedimentos (cost):** todos os itens do requisitante; cada cobrança conta (sem colapsar, nem

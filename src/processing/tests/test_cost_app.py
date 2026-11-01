@@ -57,7 +57,7 @@ def test_cost_app_explains_each_measure(cost, monkeypatch):
 
 def test_cost_app_patient(cost, monkeypatch):
     at = _open(cost, monkeypatch)
-    # padrão: grupo "cancer", o paciente de maior custo (id 1, R$ 50)
+    # padrão: grupo "cancer_com_sentinela", o paciente de maior custo (id 1, R$ 50)
     assert _metric(at, "Custo total (R$)") == "R$ 50,00"
     assert _metric(at, "Procedimentos") == "6" and _metric(at, "Sem valor") == "1 (17%)"
     assert {"Custo por mês", "Custo por ano", "Procedimentos", "Resumo"} <= {t.label for t in at.tabs}
@@ -74,9 +74,9 @@ def test_cost_app_cleaning(cost, monkeypatch):
     assert any(s.value == "Do requisitante aos procedimentos" for s in at.subheader)
     assert any("pessoa" in d.value.columns for d in at.dataframe)                      # dimensões
     groups = next(d.value for d in at.dataframe if "critério" in d.value.columns)
-    assert groups["grupo"].tolist() == ["cancer", "cancer_sem_data", "onco_sem_drg", "controle"]
+    assert groups["grupo"].tolist() == ["cancer_com_sentinela", "cancer_sem_sentinela", "onco_sem_diagnostico", "sem_sinal_cancer"]
     group = next(s for s in at.selectbox if s.label == "Grupo")
-    assert group.options == ["todos", "cancer", "cancer_sem_data", "onco_sem_drg", "controle"]
+    assert group.options == ["todos", "cancer_com_sentinela", "cancer_sem_sentinela", "onco_sem_diagnostico", "sem_sinal_cancer"]
 
 
 def test_cost_app_asks_for_series_when_missing(cost, monkeypatch):

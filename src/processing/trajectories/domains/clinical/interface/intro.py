@@ -6,7 +6,7 @@ import streamlit as st
 
 # Um só lugar para o significado de cada grupo (introdução, nota e tooltip do filtro usam isto).
 GROUP_TABLE = [
-    {"group": "cancer", "drg": "sim", "onco": "sim (ou CID)", "sankey": "**sim**",
+    {"group": "cancer_com_sentinela", "drg": "sim", "onco": "sim (ou CID)", "sankey": "**sim**",
      "summary": "Tem câncer (DRG ou CID) e sabemos quando: o sentinela é o que vier primeiro entre o "
                "1º CID de câncer e o 1º evento oncológico.",
      "example": "Internou com DRG \"NEOPLASIAS RESPIRATÓRIAS\" e tem uma biópsia de pulmão em "
@@ -14,21 +14,23 @@ GROUP_TABLE = [
                 "C34.9, o sentinela passa a ser 01/02/2019 (\"CID de câncer\").",
      "use": "Grupo principal da análise. Único que entra no Sankey e que tem "
             "`mes_relativo_sentinela` preenchido."},
-    {"group": "cancer_sem_data", "drg": "sim", "onco": "não", "sankey": "não",
-     "summary": "Tem DRG de câncer, mas nenhum evento oncológico nem CID: não sabemos quando.",
+    {"group": "cancer_sem_sentinela", "drg": "sim", "onco": "não", "sankey": "não",
+     "summary": "Tem DRG de câncer, mas nenhum CID de câncer nem evento oncológico: não há **data de "
+               "sentinela** (não sabemos quando o câncer começou). Os eventos do paciente existem "
+               "normalmente.",
      "example": "Tem DRG \"NEOPLASIA DIGESTIVA\", mas nenhuma quimioterapia, biópsia ou consulta com "
                 "oncologista no requisitante — o tratamento pode ter sido antes de 2015 ou com itens "
                 "que as regras não reconhecem.",
      "use": "Fora do Sankey (sem data para alinhar). Muitos pacientes aqui = revisar as regras de "
             "evento oncológico."},
-    {"group": "onco_sem_drg", "drg": "não", "onco": "sim", "sankey": "não",
+    {"group": "onco_sem_diagnostico", "drg": "não", "onco": "sim", "sankey": "não",
      "summary": "Tem sinais de câncer (evento oncológico), mas nenhum DRG nem CID de câncer de pulmão, "
                "próstata ou colorretal.",
      "example": "Tratou câncer de mama (fora dos 3 tipos); ou fez quimioterapia ambulatorial sem CID "
                 "preenchido; ou fez uma biópsia que deu benigna.",
      "use": "Fora do Sankey. É onde mais se perde câncer de verdade (quem tratou só em "
             "ambulatório não tem DRG, e o CID quase nunca vem no ambulatório)."},
-    {"group": "controle", "drg": "não", "onco": "não", "sankey": "não",
+    {"group": "sem_sinal_cancer", "drg": "não", "onco": "não", "sankey": "não",
      "summary": "Nenhum sinal de câncer nos dados.",
      "example": "Só consultas, exames de rotina e internações por outras causas.",
      "use": "Base de comparação: a trajetória de quem não tem câncer."},
@@ -244,7 +246,7 @@ o Sankey"**, no topo da aba Sankey.
   "neoplasia digestiva" inclui esôfago e estômago (colorretal fica superestimado);
   "respiratória" inclui pleura e metástase no pulmão; "reprodutor masculino" inclui testículo.
 - **DRG só existe para quem internou, e o CID quase só vem em internação e pronto atendimento.**
-  Câncer tratado só em ambulatório, sem CID, cai em `onco_sem_drg`.
+  Câncer tratado só em ambulatório, sem CID, cai em `onco_sem_diagnostico`.
 - **O CID é o informado na cobrança**, não um laudo: pode ser de suspeita (por isso os de
   comportamento incerto entram) e pode faltar.
 - **O sentinela não é o diagnóstico real**, e sim o 1º sinal **visto nos dados**. Se o paciente já
@@ -256,7 +258,7 @@ o Sankey"**, no topo da aba Sankey.
     st.markdown("""
 | Aba | Para quê |
 |---|---|
-| **Sankey** | Caminho dos pacientes do grupo `cancer` nos meses antes do sentinela. Filtre por período (0–3, 3–6, 6–12 e 12–24 meses antes) e pelo evento sentinela; cada caixa se limpa sozinha, ou todas com "Limpar filtros" |
+| **Sankey** | Caminho dos pacientes do grupo `cancer_com_sentinela` nos meses antes do sentinela. Filtre por período (0–3, 3–6, 6–12 e 12–24 meses antes) e pelo evento sentinela; cada caixa se limpa sozinha, ou todas com "Limpar filtros" |
 | **Paciente** | Escolha um paciente: gráfico da trajetória com as **comorbidades logo abaixo, no mesmo eixo de tempo** (e o sentinela destacado nos dois), eventos e ficha (cadastro, endereços, DRG, comorbidades) |
 | **Limpeza dos dados** | O que foi descartado ou ajustado entre a view requisitante e os eventos finais |
 
@@ -269,7 +271,7 @@ def sankey_guide():
     with st.expander("Como usar e como ler o Sankey", expanded=False):
         st.markdown("""
 #### O que ele mostra
-O caminho dos pacientes do grupo **`cancer`** (os que têm sentinela) nos **24 meses antes do
+O caminho dos pacientes do grupo **`cancer_com_sentinela`** (os que têm sentinela) nos **24 meses antes do
 diagnóstico**: que atendimentos eles tiveram, período a período, até o evento sentinela.
 
 #### Como é montado
