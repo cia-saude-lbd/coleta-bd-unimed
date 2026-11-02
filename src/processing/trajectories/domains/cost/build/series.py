@@ -1,12 +1,15 @@
-"""Séries de custo: procedimentos -> custo de cada paciente por mês e por ano, e o custo de todos
-os pacientes de cada câncer somado. Construídas depois dos pacientes (o câncer de cada um vem de lá)
-e gravadas em series/; a consulta só lê.
+"""Séries de custo: procedimentos -> custo de cada paciente por dia, mês e ano (bottom-up: o diário
+sai dos procedimentos, o mensal é a soma do diário e o anual a soma do mensal), e o custo de todos os
+pacientes de cada câncer somado. Construídas depois dos pacientes (o câncer de cada um vem de lá) e
+gravadas em series/; a consulta só lê. O procedimento de cada cobrança, com o seu custo, fica nos
+buckets de procedimentos/.
 
 custo = soma do custo conhecido (itens sem valor contam 0 e vão para n_sem_valor).
 Só são gravados períodos com algum procedimento; a consulta preenche os vazios com 0."""
 import pandas as pd
 
-from trajectories.config.storage import COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, SERIES_COLUMNS, SERIES_MEASURES
+from trajectories.config.storage import (BY_CANCER_PERIODS, COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, SERIES_COLUMNS,
+                                         SERIES_MEASURES)
 
 READ_COLUMNS = ["id_pessoa", "data", "custo", "oncologico"]
 ALL_CANCERS = "3 cânceres"             # os 3 juntos, cada paciente uma vez só
@@ -17,24 +20,33 @@ class CostSeriesBuilder:
         self.cancer_types = list(cancer_types)
 
     @staticmethod
-    def monthly(items):
-        """1 linha por paciente e mês com procedimento."""
+    def daily(items):
+        """1 linha por paciente e dia com procedimento: a base do bottom-up."""
         if items.empty:
-            return pd.DataFrame(columns=SERIES_COLUMNS["month"])
+            return pd.DataFrame(columns=SERIES_COLUMNS["day"])
         df = pd.DataFrame({
             "id_pessoa": items["id_pessoa"],
-            "mes": items["data"].dt.to_period("M").dt.start_time,
+            "dia": items["data"].dt.normalize(),
             "custo": items["custo"],
             "custo_oncologico": items["custo"].where(items["oncologico"].fillna(False).astype(bool)),
             "sem_valor": items["custo"].isna(),
         })
-        g = df.groupby(["id_pessoa", "mes"])
+        g = df.groupby(["id_pessoa", "dia"])
         out = pd.DataFrame({
             "custo": g["custo"].sum(),
             "custo_oncologico": g["custo_oncologico"].sum(),
             "n_procedimentos": g.size(),
             "n_sem_valor": g["sem_valor"].sum(),
         }).reset_index()
+        return out[SERIES_COLUMNS["day"]]
+
+    @staticmethod
+    def monthly(daily):
+        """Série diária somada por mês."""
+        if daily.empty:
+            return pd.DataFrame(columns=SERIES_COLUMNS["month"])
+        out = (daily.assign(mes=daily["dia"].dt.to_period("M").dt.start_time)
+               .groupby(["id_pessoa", "mes"])[SERIES_MEASURES].sum().reset_index())
         return out[SERIES_COLUMNS["month"]]
 
     @staticmethod
@@ -85,20 +97,22 @@ class CostSeriesBuilder:
 
 
 def write_series(layout, n_buckets, patients, cancer_types):
-    """Lê os procedimentos bucket a bucket e grava series/mensal, series/anual e o custo por
-    câncer."""
+    """Lê os procedimentos bucket a bucket e grava series/diario, series/mensal, series/anual e o
+    custo por câncer."""
     builder = CostSeriesBuilder(cancer_types)
     groups = builder.cancer_groups(patients)
-    totals = {p: [] for p in PERIOD_COLUMN}
+    totals = {p: [] for p in BY_CANCER_PERIODS}
     for b in range(n_buckets):
         f = layout.items_bucket(b)
         items = pd.read_parquet(f, columns=READ_COLUMNS) if f.exists() else pd.DataFrame()
-        series = {"month": builder.monthly(items)}
+        series = {"day": builder.daily(items)}
+        series["month"] = builder.monthly(series["day"])
         series["year"] = builder.yearly(series["month"])
         for period, s in series.items():
             target = layout.series_bucket(period, b)
             target.parent.mkdir(parents=True, exist_ok=True)
             s.to_parquet(target, index=False)
-            totals[period].append(builder.by_cancer(s, period, groups))
+            if period in totals:
+                totals[period].append(builder.by_cancer(s, period, groups))
     for period, parts in totals.items():
         builder.add_up(parts, period).to_parquet(layout.cost_by_cancer(period), index=False)

@@ -297,7 +297,7 @@ def chart(t):
 
 MAIN_COLUMNS = ["data", "rotulo", "procedimento", "especialidade", "oncologico",
                 "mes_relativo_sentinela"]
-DETAIL_TITLES = {"pessoa": "Cadastro (pessoa)", "endereco": "Endereços", "drg": "Internações (DRG)"}
+DETAIL_TITLES = {"pessoa": "Cadastro (pessoa)", "drg": "Internações (DRG)"}
 PATIENT_TABS = ["Eventos", "Comorbidades", "Resumo"] + list(DETAIL_TITLES.values())
 
 

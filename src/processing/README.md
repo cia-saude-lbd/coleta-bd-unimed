@@ -6,7 +6,7 @@ cada um com sua interface:
 | Processamento | Lê | Grava | Interface |
 |---|---|---|---|
 | **clinical** | view `requisitante` | `eventos/` em `TRAJETORIAS_PASTA` (sumatra: `/data/predicao-clinica/trajetorias`) | trajetória de eventos, **Sankey** antes do diagnóstico |
-| **cost** | view `requisitante` (todos os itens) | `procedimentos/` e `series/` em `PROCEDIMENTOS_PASTA` (sumatra: `/data/predicao-custo/procedimentos`) | **custo por câncer** ao longo do tempo, custo de cada paciente por mês e por ano |
+| **cost** | view `requisitante` (todos os itens) | `procedimentos/` e `series/` em `PROCEDIMENTOS_PASTA` (sumatra: `/data/predicao-custo/procedimentos`) | **custo por câncer** ao longo do tempo, custo de cada paciente por dia, mês e ano |
 
 Os dois leem a **mesma view (requisitante)**. O clínico fica só com os itens clínicos e oncológicos e
 colapsa repetições; o custo fica com **todos os itens**, cada cobrança contando, e o custo de cada um.
@@ -97,7 +97,7 @@ src/processing/
 │   │   │   ├── rows.py              limpeza básica das linhas e Labeler (rótulos)
 │   │   │   ├── cancer.py            DrgCancerClassifier, CidCancerClassifier, SentinelDetector
 │   │   │   ├── comorbidities.py     ComorbidityBuilder: view -> comorbidades e programas
-│   │   │   └── patients.py          dimensões (pessoa, endereço, DRG, CID, comorbidades) e PatientBuilder
+│   │   │   └── patients.py          dimensões (pessoa, DRG, CID, comorbidades) e PatientBuilder
 │   │   ├── query/
 │   │   │   ├── repository.py        TrajectoryRepository + Trajectory
 │   │   │   └── cleaning.py          CleaningSummary: funil da limpeza, dimensões, grupos
@@ -111,7 +111,7 @@ src/processing/
 │       │   └── interface/           app.py, intro.py, dictionary.py
 │       └── cost/                    requisitante -> procedimentos e custo
 │           ├── pipeline.py          CostPipeline (grava as séries depois dos pacientes)
-│           ├── build/               procedures.py (todos os itens, custo), series.py (custo por mês/ano/câncer)
+│           ├── build/               procedures.py (todos os itens, custo), series.py (custo por dia/mês/ano/câncer)
 │           ├── query/               repository.py (CostRepository, CostTrajectory), cleaning.py
 │           └── interface/           app.py, intro.py, dictionary.py
 └── tests/                           base sintética (conftest) + testes de cada parte e dos dois apps
@@ -125,7 +125,7 @@ from trajectories.domains.cost.query.repository import CostRepository
 clinical = TrajectoryRepository("/data/predicao-clinica/trajetorias")
 cost = CostRepository("/data/predicao-custo/procedimentos")
 clinical.trajectory(123456)                   # eventos em ordem + metadados
-cost.cost_series(123456, "month")             # custo do paciente por mês ("year" = por ano)
+cost.cost_series(123456, "day")               # custo do paciente por dia ("month", "year")
 cost.cost_by_cancer("year")                   # custo de todos os pacientes de cada câncer
 ```
 
@@ -135,10 +135,10 @@ cost.cost_by_cancer("year")                   # custo de todos os pacientes de c
 |---|---|
 | `eventos/bucket=BB.parquet` (clinical) | 1 linha por evento clínico, ordenado por paciente e data |
 | `procedimentos/bucket=BB.parquet` (cost) | 1 linha por item cobrado: `custo` (= `vlr_unid_proced`; o requisitante não tem quantidade; vazio sem valor), `oncologico`, `rotulo`, `tipo_atendimento`, `local_atendimento`, `cid`, `especialidade`… |
-| `series/mensal/`, `series/anual/` (cost) | custo de cada paciente por mês/ano: `custo`, `custo_oncologico`, `n_procedimentos`, `n_sem_valor` (só períodos com procedimento) |
+| `series/diario/`, `series/mensal/`, `series/anual/` (cost) | custo de cada paciente por dia/mês/ano: `custo`, `custo_oncologico`, `n_procedimentos`, `n_sem_valor` (só períodos com procedimento). **Bottom-up:** o diário sai dos procedimentos, o mensal é a soma do diário e o anual a soma do mensal. O procedimento de cada cobrança, com o seu custo e o CID, está em `procedimentos/` |
 | `series/por_cancer_mensal.parquet`, `_anual` (cost) | o mesmo somado por câncer (pulmão, próstata, colorretal e os 3 juntos), com `n_pacientes` |
-| `pacientes.parquet` | 1 linha por paciente: resumo das linhas, cadastro, endereço, DRG, CID, comorbidades, `tipo_cancer`, `fonte_cancer` (drg/cid/drg+cid), `sentinela_data`/`_origem`/`_evento`, `grupo`, idades |
-| `detalhes/<tabela>/bucket=BB/` | por paciente: `pessoa`, `endereco`, `drg`, `comorbidades`, `programas` (consulta: `repo.detail(tabela, id)`) |
+| `pacientes.parquet` | 1 linha por paciente: resumo das linhas, cadastro, DRG, CID, comorbidades, `tipo_cancer`, `fonte_cancer` (drg/cid/drg+cid), `sentinela_data`/`_origem`/`_evento`, `grupo`, idades |
+| `detalhes/<tabela>/bucket=BB/` | por paciente: `pessoa`, `drg`, `comorbidades`, `programas` (consulta: `repo.detail(tabela, id)`) |
 | `qualidade.json` | tudo o que foi descartado/colapsado e colunas removidas |
 | `manifesto.json` | regras usadas (assinatura), competências, totais, grupos |
 | `_cache/` | pré-cálculos do app (base do Sankey); pode apagar |

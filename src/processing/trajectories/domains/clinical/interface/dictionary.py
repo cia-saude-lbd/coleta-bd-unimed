@@ -17,7 +17,6 @@ DESCRIPTIONS = {
               "consulta: cardiologia); sem regra = outros: <tipo>",
     "oncologico": "Marcado quando o procedimento ou a especialidade é oncológica "
                   "(quimioterapia, radioterapia, biópsia, anatomopatológico...)",
-    "valor_unitario": "Valor unitário do item, em R$ (vlr_unid_proced); vazio quando não informado",
     "id_prestador": "Identificador do médico/prestador que pediu",
     "tipo_registro": "Código do tipo de registro (cod_tipo_registro)",
     "n_linhas": "Quantas linhas da view viraram este evento (repetições colapsadas em 1)",
@@ -31,7 +30,6 @@ DESCRIPTIONS = {
     "n_dias_com_evento": "Nº de dias diferentes com algum evento",
     "primeiro_evento": "Data do primeiro evento",
     "ultimo_evento": "Data do último evento",
-    "valor_total": "Soma do valor unitário dos eventos, em R$",
     "primeiro_onco_data": "Data do primeiro evento oncológico",
     "primeiro_onco_evento": "Rótulo do primeiro evento oncológico",
     "sexo": "Sexo (cod_tipo_sexo da view pessoa)",
@@ -41,8 +39,6 @@ DESCRIPTIONS = {
     "data_inclusao": "Entrada no plano (vínculo mais recente)",
     "data_exclusao": "Saída do plano; vazio = ativo",
     "cliente_assistencial": "Indicador de cliente com cobertura assistencial",
-    "cidade": "Cidade do endereço",
-    "cod_municipio_ibge": "Código IBGE do município",
     "n_internacoes_drg": "Nº de internações com classificação DRG",
     "dias_internacao_total": "Soma dos dias de permanência real das internações DRG",
     "drg_mais_frequente": "Grupo DRG que mais aparece nas internações do paciente",
@@ -84,17 +80,6 @@ DESCRIPTIONS = {
     "dat_nascimento": "Data de nascimento",
     "cod_tipo_sexo": "Sexo",
     "dsc_titularidade": "TITULAR ou DEPENDENTE no contrato",
-
-    # --- view endereco
-    "cod_tipo_endereco": "Código do tipo de endereço",
-    "dsc_tipo_endereco": "Tipo de endereço (residencial, comercial...)",
-    "num_grau_latitude": "Latitude do endereço",
-    "num_grau_longitude": "Longitude do endereço",
-    "dat_ini_vigencia": "Início da validade do endereço",
-    "dat_fim_vigencia": "Fim da validade do endereço; vazio = vigente",
-    "ind_endereco_ativo": "S = endereço ativo",
-    "nom_cidade": "Cidade",
-    "id_cidade": "Identificador da cidade",
 
     # --- view drg (classificação das internações, feita pelo IAG)
     "id_procedimento_drg": "Identificador da internação classificada pelo DRG",

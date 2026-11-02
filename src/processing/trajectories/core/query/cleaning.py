@@ -28,7 +28,7 @@ DIMENSION_COUNTERS = [
     ("ausente", "view não encontrada"),
     ("vazia", "view vazia"),
 ]
-DIMENSIONS = ("pessoa", "endereco", "drg", "cid", "comorbidades")
+DIMENSIONS = ("pessoa", "drg", "cid", "comorbidades")
 
 
 class CleaningSummary:

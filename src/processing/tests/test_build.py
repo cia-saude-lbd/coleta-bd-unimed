@@ -139,7 +139,7 @@ def test_groups_and_sentinel(repo):
     assert p.loc[1, "n_comorbidades"] == 3 and p.loc[3, "n_comorbidades"] == 0     # programa não conta
     assert p.loc[2, "comorbidades"] == "Hipertensão não complicada"
     assert repo.quality()["contagens"]["comorbidades_linhas_sem_comorbidade"] == 2
-    assert p.loc[2, "cidade"] == "CONTAGEM"                  # endereco.id_pessoa era float
+    assert not {"cidade", "cod_municipio_ibge"} & set(p.columns)    # endereço fora da previsão
     assert pd.isna(p.loc[2, "dias_internacao_total"])        # -1 virou nulo
     assert p.loc[1, "idade_no_sentinela"] == 68       # anos completos; carteirinha mais recente
 
@@ -183,8 +183,7 @@ def test_dimension_details(repo):
     person = repo.detail("pessoa", 1)
     assert len(person) == 2                                            # as 2 carteirinhas
     assert {"seq_individuo", "idade", "dsc_titularidade", "dat_exclusao_cliente"} <= set(person.columns)
-    address = repo.detail("endereco", 2)
-    assert address["id_pessoa"].tolist() == [2] and address["nom_cidade"].tolist() == ["CONTAGEM"]
+    assert not (repo.folder / "detalhes" / "endereco").exists()       # a view endereco é ignorada
     assert len(repo.detail("drg", 6)) == 1                             # paciente só com DRG
     com = repo.detail("comorbidades", 2)                   # a view vira duas tabelas limpas
     assert list(com.columns) == ["id_pessoa", "data", "comorbidade", "classificacao"]
@@ -288,3 +287,11 @@ def test_base_only_adds_who_has_cancer_drg_or_cid(repo):
     p = repo.patients().set_index("id_pessoa")
     without_rows = set(p.index[p["n_eventos"] == 0])
     assert without_rows == {6, 7}                     # 6: DRG de pulmão; 7: CID de próstata
+
+
+def test_clinical_has_no_value(repo):
+    """Valor (R$) só existe no processamento de custo: nem nos eventos nem nos pacientes clínicos."""
+    money = {"valor_unitario", "valor_total", "custo", "custo_total", "vlr_unid_proced"}
+    assert not money & set(repo.items_of().columns)
+    assert not money & set(repo.patients().columns)
+    assert not money & set(repo.patient_items(1).columns)

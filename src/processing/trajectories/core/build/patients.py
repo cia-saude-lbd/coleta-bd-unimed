@@ -1,11 +1,11 @@
 """Tabela de pacientes (1 linha por paciente), igual nos dois processamentos: resumo das linhas
-(eventos ou procedimentos) + pessoa, endereço, DRG, CID e comorbidades + câncer e sentinela
+(eventos ou procedimentos) + pessoa, DRG, CID e comorbidades + câncer e sentinela
 (regras e grupos em cancer.py)."""
 import shutil
 
 import pandas as pd
 
-from trajectories.config.storage import DETAIL_TABLES, DETAIL_VIEWS, ROWS_PER_BLOCK
+from trajectories.config.storage import DETAIL_VIEWS, ROWS_PER_BLOCK
 from trajectories.core.build.cancer import (OTHER, CidCancerClassifier, DrgCancerClassifier, SentinelDetector,
                                             norm_cid)
 from trajectories.core.build.comorbidities import ComorbidityBuilder
@@ -72,24 +72,6 @@ class PersonDimension(Dimension):
             if c in df:
                 df[c] = pd.to_datetime(df[c], errors="coerce")
         return self.report.drop_columns(self.view, df, keep=("id_pessoa",))
-
-
-class AddressDimension(Dimension):
-    view = "endereco"
-    columns = ["id_pessoa", "nom_cidade", "cod_municipio_ibge", "ind_endereco_ativo"]
-
-    def build(self):
-        df = self.read()
-        if df is None:
-            return None
-        df = self.per_person(clear_placeholders(df))
-        df["_active"] = df["ind_endereco_ativo"].eq("S")
-        df = df.sort_values("_active", kind="stable").drop_duplicates("id_pessoa", keep="last")
-        ibge = ints(df["cod_municipio_ibge"]).astype("string").str.zfill(7)
-        out = pd.DataFrame({"id_pessoa": df["id_pessoa"],
-                            "cidade": df["nom_cidade"].astype("string"),
-                            "cod_municipio_ibge": ibge})
-        return self.report.drop_columns(self.view, out, keep=("id_pessoa",))
 
 
 class DrgDimension(Dimension):
@@ -216,7 +198,6 @@ class PatientBuilder:
         self.dim_drg = DrgDimension(source, report, self.classifier)
         self.dim_cid = CidDimension(source, report, CidCancerClassifier(cfg), cfg)
         self.dim_others = {"pessoa": PersonDimension(source, report),
-                           "endereco": AddressDimension(source, report),
                            "comorbidades": ComorbidityDimension(source, report)}
 
     @staticmethod
@@ -250,7 +231,6 @@ class PatientBuilder:
         cid = self.dim_cid.build()
         base = self._base(summary, n_items, drg, cid, self.classifier.types)
         base = self._join(base, "pessoa", self.dim_others["pessoa"].build())
-        base = self._join(base, "endereco", self.dim_others["endereco"].build())
         base = self._join(base, "drg", drg)
         base = self._join(base, "cid", cid)
         if "cid_outro_cancer" in base:
@@ -271,7 +251,7 @@ class PatientBuilder:
 
 
 def _detail_tables(view, df):
-    """Linhas da view -> {nome da tabela em detalhes/: tabela}. pessoa, endereco e drg vão como vieram;
+    """Linhas da view -> {nome da tabela em detalhes/: tabela}. pessoa e drg vão como vieram;
     comorbidades vira duas tabelas limpas (comorbidades e programas)."""
     return ComorbidityBuilder().tables(df) if view == "comorbidades" else {view: df}
 
@@ -279,9 +259,8 @@ def _detail_tables(view, df):
 def write_details(source, layout, n_buckets, report):
     """Tabelas de detalhe de cada paciente, particionadas por paciente (como os eventos), para que
     consultar um paciente leia só o bucket dele."""
-    for table_name in DETAIL_TABLES:
-        for b in range(n_buckets):
-            shutil.rmtree(layout.detail_bucket(table_name, b), ignore_errors=True)
+    # apaga tudo antes, inclusive tabelas que deixaram de existir (ex.: endereco)
+    shutil.rmtree(layout.details_dir, ignore_errors=True)
     for view in DETAIL_VIEWS:
         if not source.exists(view):
             continue

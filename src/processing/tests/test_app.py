@@ -65,9 +65,10 @@ def test_app_patient_dates_in_separate_cards(repo, monkeypatch):
 def test_app_full_record(repo, monkeypatch):
     at = _open(repo, monkeypatch)
     labels = [tab.label for tab in at.tabs]
-    assert {"Eventos", "Resumo", "Cadastro (pessoa)", "Endereços", "Internações (DRG)",
+    assert {"Eventos", "Resumo", "Cadastro (pessoa)", "Internações (DRG)",
             "Comorbidades"} <= set(labels)
     assert any("2 linha(s)" in c.value for c in at.caption)           # pessoa: 2 carteirinhas
+    assert "Endereços" not in labels                                  # endereço fora da previsão
 
 
 def test_app_hide_empty_columns(repo, monkeypatch):
@@ -131,7 +132,7 @@ def test_every_column_has_a_tooltip(repo):
     tables = {
         "eventos": repo.trajectory(1).relative_items(),
         "pacientes": repo.patients(),
-        **{v: repo.detail(v, 1) for v in ("pessoa", "endereco", "drg", "comorbidades", "programas")},
+        **{v: repo.detail(v, 1) for v in ("pessoa", "drg", "comorbidades", "programas")},
         "funil": cs.funnel(), "grupos": cs.groups(),
         "ranking": SankeyAnalysis(repo.items_of(ids), repo.patients()).ranking(),
     }

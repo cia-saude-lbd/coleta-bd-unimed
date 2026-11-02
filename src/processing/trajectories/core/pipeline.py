@@ -1,7 +1,7 @@
 """Pipeline comum aos dois processamentos, em 4 etapas, uma partição por vez (1 mês ou 1 bucket):
   1. linhas         cada competência da view -> linhas por bucket em _staging/ (meses prontos são pulados)
   2. consolidação   por bucket: junta as competências, ordena, grava <items>/
-  3. pacientes      resumo + dimensões (pessoa, endereço, DRG, CID, comorbidades) + sentinela
+  3. pacientes      resumo + dimensões (pessoa, DRG, CID, comorbidades) + sentinela
   4. detalhes       tabelas por paciente em detalhes/ (+ o que a subclasse grava em after_patients)
 O que muda entre clinical e cost (quais linhas, como consolidar e resumir) fica na
 subclasse."""

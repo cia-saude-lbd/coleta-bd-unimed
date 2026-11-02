@@ -1,6 +1,6 @@
 """Consulta do processamento de custo (não recalcula nada): o repositório do core + as séries de custo
-gravadas em series/ (por paciente, por mês e ano, e por câncer). Os períodos são "month" ou "year";
-as colunas gravadas são "mes" e "ano"."""
+gravadas em series/ (por paciente, por dia, mês e ano, e por câncer, por mês e ano). Os períodos são
+"day", "month" ou "year"; as colunas gravadas são "dia", "mes" e "ano"."""
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -24,7 +24,10 @@ def fill_gaps(series, period, start=None, end=None):
     s = series.set_index(col).drop(columns="id_pessoa", errors="ignore")
     first = s.index.min() if start is None else start
     last = s.index.max() if end is None else end
-    every = pd.date_range(first, last, freq="MS") if period == "month" else range(int(first), int(last) + 1)
+    if period == "year":
+        every = range(int(first), int(last) + 1)
+    else:
+        every = pd.date_range(first, last, freq="D" if period == "day" else "MS")
     return s.reindex(every, fill_value=0).rename_axis(col).reset_index()
 
 

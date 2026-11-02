@@ -8,7 +8,7 @@ from trajectories.core.build.rows import Labeler, RowCleaner, column as _col
 
 SOURCE_COLUMNS = ["id_pessoa_cliente", "id_solic", "dat_atendimento", "cod_prod_med",
                   "dsc_prod_med", "dsc_tipo_prod_med", "nom_especialidade_prestador_req",
-                  "dsc_tipo_atendimento", "vlr_unid_proced", "id_pessoa_prestador_req",
+                  "dsc_tipo_atendimento", "id_pessoa_prestador_req",
                   "cod_tipo_registro"]
 
 
@@ -35,7 +35,6 @@ class EventBuilder:
         keep = (kind.fillna("").str.upper().isin(self.types) | onco).to_numpy(dtype=bool)
         r.add("descartado_item_nao_clinico", (~keep).sum())
 
-        value = pd.to_numeric(_col(df, "vlr_unid_proced"), errors="coerce")
         request = ints(_col(df, "id_solic"))
         ev = pd.DataFrame({
             "id_pessoa": pid,
@@ -48,7 +47,6 @@ class EventBuilder:
             "tipo_atendimento": _col(txt, "dsc_tipo_atendimento").astype("string"),
             "rotulo": self.labeler.label(proc, kind, spec),
             "oncologico": onco,
-            "valor_unitario": value.where(value > 0),                 # -1 = não informado
             "id_prestador": ints(_col(df, "id_pessoa_prestador_req")),
             "tipo_registro": _col(txt, "cod_tipo_registro").astype("string"),
             "competencia_mes": str(billing_month),
@@ -80,7 +78,6 @@ def summary_per_patient(ev):
         "n_dias_com_evento": g["data"].nunique(),
         "primeiro_evento": g["data"].min(),
         "ultimo_evento": g["data"].max(),
-        "valor_total": g["valor_unitario"].sum(min_count=1),
     })
     onco = (ev[ev["oncologico"]].sort_values(["id_pessoa", "data"], kind="stable")
             .drop_duplicates("id_pessoa").set_index("id_pessoa"))

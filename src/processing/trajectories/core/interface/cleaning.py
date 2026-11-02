@@ -27,11 +27,11 @@ def cleaning_tab(cs, man, columns, final_help, extra_metrics=()):
         funnel, formats={"removidas": "localized", "restantes": "localized", "% removidas": "%.1f%%"}))
 
     st.subheader("Dimensões do paciente")
-    st.caption("pessoa, endereço, DRG e comorbidades: o que foi descartado ou colapsado ao montar "
+    st.caption("pessoa, DRG e comorbidades: o que foi descartado ou colapsado ao montar "
                "1 linha por paciente")
     dim = cs.dimensions()
     st.dataframe(dim, width="stretch", column_config=columns(
-        dim, pessoa="Contadores da view pessoa", endereco="Contadores da view endereco",
+        dim, pessoa="Contadores da view pessoa",
         drg="Contadores da view drg", comorbidades="Contadores da view comorbidades"))
 
     st.subheader("Grupos de pacientes")

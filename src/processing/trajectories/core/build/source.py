@@ -1,5 +1,5 @@
 """Leitura das views baixadas: <view>/competencia_mes=YYYY-MM/ (utilização),
-<view>/parte=NN/ (comorbidades) ou a pasta inteira (pessoa, endereco, drg)."""
+<view>/parte=NN/ (comorbidades) ou a pasta inteira (pessoa, drg)."""
 from pathlib import Path
 
 import pandas as pd

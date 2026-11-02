@@ -16,7 +16,7 @@ def norm_text(series):
 
 
 def ints(series):
-    """Chaves às vezes vêm como float/str (ex.: endereco.id_pessoa)."""
+    """Chaves às vezes vêm como float/str (ex.: id_pessoa em algumas views)."""
     return pd.to_numeric(series, errors="coerce").astype("Int64")
 
 

@@ -292,11 +292,13 @@ class TrajectoryRepository:
         return p.loc[m, "id_pessoa"].tolist()
 
     def patient_items(self, id_pessoa):
-        """Linhas (eventos ou procedimentos) de 1 paciente, em ordem de data."""
+        """Linhas (eventos ou procedimentos) de 1 paciente, em ordem de data. Só as colunas do formato
+        atual: colunas que saíram (ex.: valor_unitario dos eventos) somem mesmo em processamentos antigos."""
         f = self.layout.items_bucket(OutputLayout.bucket_of(id_pessoa, self.n_buckets))
         if not f.exists():
             return pd.DataFrame(columns=self.item_columns)
-        return pd.read_parquet(f, filters=[("id_pessoa", "==", int(id_pessoa))])
+        items = pd.read_parquet(f, filters=[("id_pessoa", "==", int(id_pessoa))])
+        return items[[c for c in items.columns if c in self.item_columns]]
 
     def _meta(self, id_pessoa):
         p = self.patients()
@@ -307,7 +309,7 @@ class TrajectoryRepository:
         return Trajectory(int(id_pessoa), self._meta(id_pessoa), self.patient_items(id_pessoa))
 
     def detail(self, table, id_pessoa):
-        """Todas as linhas e colunas de uma tabela de detalhe (pessoa, endereco, drg, comorbidades,
+        """Todas as linhas e colunas de uma tabela de detalhe (pessoa, drg, comorbidades,
         programas) do paciente."""
         folder = self.layout.detail_bucket(table, OutputLayout.bucket_of(id_pessoa, self.n_buckets))
         read = [pd.read_parquet(f, filters=[("id_pessoa", "==", int(id_pessoa))])
@@ -330,5 +332,7 @@ class TrajectoryRepository:
                                      filters=[("id_pessoa", "in", ids_b)])
                      for b, ids_b in per_bucket.items() if self.layout.items_bucket(b).exists()]
         parts = [p for p in parts if len(p)]
-        return (pd.concat(parts, ignore_index=True) if parts
-                else pd.DataFrame(columns=columns or self.item_columns))
+        if not parts:
+            return pd.DataFrame(columns=columns or self.item_columns)
+        items = pd.concat(parts, ignore_index=True)
+        return items if columns else items[[c for c in items.columns if c in self.item_columns]]

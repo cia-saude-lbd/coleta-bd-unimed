@@ -117,7 +117,7 @@ def base(tmp_path):
     _write(pd.DataFrame({
         "id_pessoa": [1.0, 2.0, 3.0], "nom_cidade": ["BELO HORIZONTE", "CONTAGEM", "BETIM"],
         "cod_municipio_ibge": [3106200.0, 3118601.0, 3106705.0], "ind_endereco_ativo": ["S", "S", "S"],
-    }), v / "endereco")
+    }), v / "endereco")                    # baixada, mas ignorada (fora da previsão)
     _write(pd.DataFrame({
         "id_procedimento_drg": [1, 2, 3, 4, 5, 6],
         "id_pessoa": [1, 2, 4, 5, 6, 8],                  # 8: internação não oncológica, sem eventos

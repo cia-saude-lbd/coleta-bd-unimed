@@ -12,12 +12,12 @@ Aqui fica o resumo para consulta rápida.
 /data/predicao-clinica/trajetorias/      processamento clínico
 ├── pacientes.parquet        1 linha por paciente (grupo, câncer, sentinela, sexo, idade...)
 ├── eventos/                 1 linha por evento, em 16 arquivos — leia a PASTA, o pandas acha o paciente
-└── detalhes/                linhas originais das views: pessoa/, endereco/, drg/, comorbidades/, programas/
+└── detalhes/                linhas originais das views: pessoa/, drg/, comorbidades/, programas/
 
 /data/predicao-custo/procedimentos/      processamento de custo
 ├── pacientes.parquet        os mesmos grupos do clínico + custo_total, n_procedimentos, n_sem_valor
 ├── procedimentos/           1 linha por item do requisitante, com o custo de cada um
-├── series/mensal/, anual/   custo de cada paciente por mês e por ano
+├── series/diario/, mensal/, anual/   custo de cada paciente por dia, mês e ano (mensal = soma do diário)
 └── series/por_cancer_mensal.parquet, por_cancer_anual.parquet   custo de todos os pacientes de cada câncer
 ```
 
@@ -38,14 +38,14 @@ patients = pd.read_parquet(FOLDER / "pacientes.parquet",
 # eventos de 1 paciente
 ev = pd.read_parquet(FOLDER / "eventos", filters=[("id_pessoa", "==", 196573)])
 
-# ficha de 1 paciente numa tabela (pessoa, endereco, drg, comorbidades ou programas)
+# ficha de 1 paciente numa tabela (pessoa, drg, comorbidades ou programas)
 drg = pd.read_parquet(FOLDER / "detalhes" / "drg", filters=[("id_pessoa", "==", 196573)])
 
 # eventos de um grupo (ex.: câncer de pulmão), só algumas colunas
 ids = patients.loc[(patients["grupo"] == "cancer_com_sentinela")
                    & patients["tipo_cancer"].fillna("").str.contains("pulmao"), "id_pessoa"].tolist()
 ev = pd.read_parquet(FOLDER / "eventos", filters=[("id_pessoa", "in", ids)],
-                     columns=["id_pessoa", "data", "rotulo", "valor_unitario"])
+                     columns=["id_pessoa", "data", "rotulo", "oncologico"])
 
 # meses em relação ao diagnóstico (-1 = nos 30 dias antes; 0 = do sentinela a 30 dias depois)
 ev = ev.merge(patients[["id_pessoa", "sentinela_data"]], on="id_pessoa")
@@ -56,9 +56,9 @@ parts = [pd.read_parquet(f, columns=["id_pessoa", "rotulo"]).groupby("rotulo")["
          for f in sorted((FOLDER / "eventos").glob("bucket=*.parquet"))]
 patients_per_label = pd.concat(parts).groupby(level=0).sum()
 
-# custo: série mensal de 1 paciente e o custo de cada câncer por ano
+# custo: série diária de 1 paciente (base do bottom-up) e o custo de cada câncer por ano
 COST = Path("/data/predicao-custo/procedimentos")
-monthly = pd.read_parquet(COST / "series" / "mensal", filters=[("id_pessoa", "==", 196573)])
+daily = pd.read_parquet(COST / "series" / "diario", filters=[("id_pessoa", "==", 196573)])
 by_cancer = pd.read_parquet(COST / "series" / "por_cancer_anual.parquet")
 ```
 
@@ -79,7 +79,7 @@ repo.items_of(ids, columns=[...])     # eventos de um grupo
 
 from trajectories.domains.cost.query.repository import CostRepository
 cost = CostRepository(COST)
-cost.cost_series(196573, "month")     # custo do paciente por mês (meses vazios = 0); "year" = por ano
+cost.cost_series(196573, "month")     # custo do paciente por mês (meses vazios = 0); "day", "year"
 cost.cost_by_cancer("year")           # custo de todos os pacientes de cada câncer, por ano
 cost.cancer_summary()                 # pacientes e custo de cada câncer no período inteiro
 ```

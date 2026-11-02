@@ -6,7 +6,7 @@ gravados no servidor: ficam em português.
     <output>/
       eventos/bucket=BB.parquet     1 linha por evento (clinical) — ou procedimentos/ (cost)
       pacientes.parquet             1 linha por paciente (resumo + dimensões + sentinela)
-      detalhes/<table>/bucket=BB/   por paciente: pessoa, endereco, drg (linhas originais da view),
+      detalhes/<table>/bucket=BB/   por paciente: pessoa, drg (linhas originais da view),
                                     comorbidades e programas (a view comorbidades, limpa e separada)
       qualidade.json                o que foi descartado/colapsado/removido
       manifesto.json                regras usadas, competências, totais
@@ -14,8 +14,9 @@ gravados no servidor: ficam em português.
       _staging/bucket=BB/YYYY-MM.parquet   linhas por mês (intermediário)
       _staging/_meses/YYYY-MM.json         relatório do mês = marcador de "pronto"
       _cache/                       pré-cálculos da consulta (ex.: base do Sankey); pode ser apagado
-      series/                       só cost: mensal/ e anual/ (bucket=BB.parquet, 1 linha por
-                                    paciente e período) e por_cancer_mensal/_anual.parquet (todos os
+      series/                       só cost: diario/, mensal/ e anual/ (bucket=BB.parquet, 1 linha
+                                    por paciente e período; bottom-up: mensal = soma do diário, anual
+                                    = soma do mensal) e por_cancer_mensal/_anual.parquet (todos os
                                     pacientes de cada câncer somados)
 """
 from dataclasses import dataclass
@@ -25,8 +26,7 @@ from pathlib import Path
 # Mudou o que é gravado (não as regras)? Suba a versão: o pipeline passa a exigir --force.
 FORMAT_VERSION = 6
 
-DETAIL_VIEWS = ("pessoa", "endereco", "drg", "comorbidades")                # views lidas
-DETAIL_TABLES = ("pessoa", "endereco", "drg", "comorbidades", "programas")  # o que vai para detalhes/
+DETAIL_VIEWS = ("pessoa", "drg", "comorbidades")               # views lidas (endereco não: fora da previsão)
 
 COMORBIDITY_COLUMNS = ["id_pessoa", "data", "comorbidade", "classificacao"]
 PROGRAM_COLUMNS = ["id_pessoa", "programa", "data", "cid", "lesao_orgao_alvo", "categoria_lesao",
@@ -39,11 +39,11 @@ KEY = ["id_pessoa", "data", "id_solic", "cod_prod_med"]   # identifica um evento
 
 EVENT_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo",
                  "especialidade", "tipo_atendimento", "rotulo", "oncologico",
-                 "valor_unitario", "id_prestador", "tipo_registro", "n_linhas",
+                 "id_prestador", "tipo_registro", "n_linhas",
                  "competencia_mes"]
 
 EVENT_SUMMARY_COLUMNS = ["id_pessoa", "n_eventos", "n_dias_com_evento", "primeiro_evento",
-                         "ultimo_evento", "valor_total", "primeiro_onco_data", "primeiro_onco_evento"]
+                         "ultimo_evento", "primeiro_onco_data", "primeiro_onco_evento"]
 
 # Cost (requisitante -> procedimentos): todos os itens, cada um com seu custo (a view não tem quantidade).
 PROCEDURE_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo", "rotulo",
@@ -56,12 +56,14 @@ PROCEDURE_SUMMARY_COLUMNS = ["id_pessoa", "n_procedimentos", "n_dias_com_procedi
 
 ITEM_COLUMNS = {"eventos": EVENT_COLUMNS, "procedimentos": PROCEDURE_COLUMNS}
 
-# Séries de custo (só cost). Período "month" -> coluna "mes" (1º dia do mês); "year" -> "ano".
-PERIOD_COLUMN = {"month": "mes", "year": "ano"}
-PERIOD_FOLDER = {"month": "mensal", "year": "anual"}
+# Séries de custo (só cost). Período "day" -> coluna "dia"; "month" -> "mes" (1º dia do mês);
+# "year" -> "ano". O custo por câncer (gráfico do app) é só por mês e ano.
+PERIOD_COLUMN = {"day": "dia", "month": "mes", "year": "ano"}
+PERIOD_FOLDER = {"day": "diario", "month": "mensal", "year": "anual"}
+BY_CANCER_PERIODS = ("month", "year")
 SERIES_MEASURES = ["custo", "custo_oncologico", "n_procedimentos", "n_sem_valor"]
 SERIES_COLUMNS = {p: ["id_pessoa", c, *SERIES_MEASURES] for p, c in PERIOD_COLUMN.items()}
-COST_BY_CANCER_COLUMNS = {p: ["cancer", c, *SERIES_MEASURES, "n_pacientes"] for p, c in PERIOD_COLUMN.items()}
+COST_BY_CANCER_COLUMNS = {p: ["cancer", PERIOD_COLUMN[p], *SERIES_MEASURES, "n_pacientes"] for p in BY_CANCER_PERIODS}
 
 
 @dataclass(frozen=True)
@@ -97,8 +99,12 @@ class OutputLayout:
     def rules(self):
         return self.root / "_regras.json"
 
+    @property
+    def details_dir(self):
+        return self.root / "detalhes"
+
     def detail_bucket(self, table, b):
-        return self.root / "detalhes" / table / f"bucket={int(b):02d}"
+        return self.details_dir / table / f"bucket={int(b):02d}"
 
     def series_bucket(self, period, b):
         return self.root / "series" / PERIOD_FOLDER[period] / f"bucket={int(b):02d}.parquet"

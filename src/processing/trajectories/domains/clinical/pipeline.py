@@ -10,7 +10,7 @@ class ClinicalPipeline(PipelineBase):
     PROCESSING = "clinical"
     SOURCE_COLUMNS = SOURCE_COLUMNS
     SUMMARY_COLUMNS = EVENT_SUMMARY_COLUMNS
-    SUMMARY_READ_COLUMNS = ["id_pessoa", "data", "valor_unitario", "oncologico", "rotulo"]
+    SUMMARY_READ_COLUMNS = ["id_pessoa", "data", "oncologico", "rotulo"]
     N_ITEMS = "n_eventos"
 
     def builder(self, report):

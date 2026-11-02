@@ -105,3 +105,19 @@ def test_cost_by_cancer(cost):
     assert s.loc[ALL_CANCERS, "custo"] == 80                 # 1 (50) + 2 (20) + 4 (10)
     fig = cost_by_cancer_figure(cost.cost_by_cancer("month"), "month", "custo_oncologico")
     assert fig.layout.xaxis.dtick == "M1"                    # um tick por mês: sem rótulos repetidos
+
+
+def test_daily_series_is_the_bottom_up_base(cost):
+    """Diário = soma dos procedimentos do dia; mensal = soma do diário; anual = soma do mensal."""
+    items = cost.patient_items(1)
+    day = cost.series("day", 1)
+    assert len(day) == items["data"].dt.normalize().nunique()             # 1 linha por dia com procedimento
+    by_day = items.groupby(items["data"].dt.normalize())["custo"].sum()
+    assert day.set_index("dia")["custo"].equals(by_day.rename_axis("dia").astype(day["custo"].dtype))
+    assert day["n_procedimentos"].sum() == len(items) and day["custo"].sum() == 50
+    month = cost.series("month", 1).set_index("mes")
+    from_days = day.assign(mes=day["dia"].dt.to_period("M").dt.start_time).groupby("mes")[["custo", "n_procedimentos"]].sum()
+    pd.testing.assert_frame_equal(month[["custo", "n_procedimentos"]], from_days, check_dtype=False)
+    full = cost.cost_series(1, "day")                                     # dias sem procedimento = 0
+    assert len(full) == (day["dia"].max() - day["dia"].min()).days + 1 and full["custo"].sum() == 50
+    assert (cost.folder / "series" / "diario").is_dir() and not (cost.folder / "series" / "por_cancer_diario.parquet").exists()
