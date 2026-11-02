@@ -105,7 +105,7 @@ class CostTrajectory(Trajectory):
 
 
 class CostRepository(TrajectoryRepository):
-    """Lê o processamento de custo. folder=None: PROCEDIMENTOS_PASTA (ou data/processamento/.../procedimentos)."""
+    """Lê o processamento de custo. folder=None: CUSTOS_PASTA (ou data/processamento/.../custos)."""
 
     def __init__(self, folder=None):
         super().__init__(folder or default_output(resolve_views_base(PROCESSINGS["cost"].view), "cost"))

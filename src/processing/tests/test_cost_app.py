@@ -18,7 +18,7 @@ def cost(base_cost):
 
 
 def _open(cost, monkeypatch):
-    monkeypatch.setenv("PROCEDIMENTOS_PASTA", str(cost.folder))
+    monkeypatch.setenv("CUSTOS_PASTA", str(cost.folder))
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception, at.exception
     return at

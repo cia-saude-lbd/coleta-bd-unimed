@@ -2,7 +2,7 @@
 clinical e cost (view, pasta de saída, quais itens) vem de PROCESSINGS.
 
     Config()                    clinical: requisitante -> eventos, em TRAJETORIAS_PASTA
-    Config("cost")              cost: requisitante -> procedimentos e custo, em PROCEDIMENTOS_PASTA
+    Config("cost")              cost: requisitante -> procedimentos e custo, em CUSTOS_PASTA
 
 As regras são gravadas em manifesto.json/_regras.json com as chaves da primeira versão (em
 português, ver SAVED_KEYS): as mesmas regras dão a mesma assinatura, então os processamentos
@@ -20,7 +20,7 @@ from trajectories.config import rules
 from trajectories.config.storage import FORMAT_VERSION
 
 ROOT = Path(__file__).resolve().parents[4]
-load_dotenv(ROOT / ".env")       # DATA_DIR, TRAJETORIAS_PASTA, PROCEDIMENTOS_PASTA; vars exportadas vencem
+load_dotenv(ROOT / ".env")       # DATA_DIR, TRAJETORIAS_PASTA, CUSTOS_PASTA; vars exportadas vencem
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,7 @@ class Processing:
 PROCESSINGS = {
     "clinical": Processing("clinical", "eventos", "trajetorias", "TRAJETORIAS_PASTA", "requisitante",
                            rules.CLINICAL_ITEM_TYPES, "tipos_evento"),
-    "cost": Processing("cost", "procedimentos", "procedimentos", "PROCEDIMENTOS_PASTA", "requisitante",
+    "cost": Processing("cost", "procedimentos", "custos", "CUSTOS_PASTA", "requisitante",
                        rules.COST_ITEM_TYPES, "tipos_item"),
 }
 

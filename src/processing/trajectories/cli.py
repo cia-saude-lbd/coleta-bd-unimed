@@ -1,6 +1,6 @@
 """Processamentos de pacientes — linha de comando (main.py). Dois processamentos:
   clinical  view requisitante -> eventos clínicos          (TRAJETORIAS_PASTA)
-  cost      view requisitante -> procedimentos e custo     (PROCEDIMENTOS_PASTA)
+  cost      view requisitante -> procedimentos e custo     (CUSTOS_PASTA)
 
     python main.py clinical process [--base FOLDER] [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--force]
     python main.py clinical process --patients-only   # refaz só pacientes e detalhes (linhas mantidas)

@@ -1,5 +1,5 @@
 """O que os processamentos gravam e onde — o contrato entre construção e consulta.
-Clinical: <output> = TRAJETORIAS_PASTA, linhas em eventos/. Cost: <output> = PROCEDIMENTOS_PASTA, linhas
+Clinical: <output> = TRAJETORIAS_PASTA, linhas em eventos/. Cost: <output> = CUSTOS_PASTA, linhas
 em procedimentos/. O resto da estrutura é igual. Nomes de arquivo, pasta e coluna são dados já
 gravados no servidor: ficam em português.
 

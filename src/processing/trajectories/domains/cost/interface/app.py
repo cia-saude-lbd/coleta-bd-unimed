@@ -58,7 +58,7 @@ def reais(v):
 
 def _args():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pasta", default=os.getenv("PROCEDIMENTOS_PASTA"))
+    ap.add_argument("--pasta", default=os.getenv("CUSTOS_PASTA"))
     return ap.parse_known_args(sys.argv[1:])[0]
 
 

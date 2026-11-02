@@ -14,7 +14,7 @@ Aqui fica o resumo para consulta rápida.
 ├── eventos/                 1 linha por evento, em 16 arquivos — leia a PASTA, o pandas acha o paciente
 └── detalhes/                linhas originais das views: pessoa/, drg/, comorbidades/, programas/
 
-/data/predicao-custo/procedimentos/      processamento de custo
+/data/predicao-custo/custos/             processamento de custo
 ├── pacientes.parquet        os mesmos grupos do clínico + custo_total, n_procedimentos, n_sem_valor
 ├── procedimentos/           1 linha por item do requisitante, com o custo de cada um
 ├── series/diario/, mensal/, anual/   custo de cada paciente por dia, mês e ano (mensal = soma do diário)
@@ -57,7 +57,7 @@ parts = [pd.read_parquet(f, columns=["id_pessoa", "rotulo"]).groupby("rotulo")["
 patients_per_label = pd.concat(parts).groupby(level=0).sum()
 
 # custo: série diária de 1 paciente (base do bottom-up) e o custo de cada câncer por ano
-COST = Path("/data/predicao-custo/procedimentos")
+COST = Path("/data/predicao-custo/custos")
 daily = pd.read_parquet(COST / "series" / "diario", filters=[("id_pessoa", "==", 196573)])
 by_cancer = pd.read_parquet(COST / "series" / "por_cancer_anual.parquet")
 ```

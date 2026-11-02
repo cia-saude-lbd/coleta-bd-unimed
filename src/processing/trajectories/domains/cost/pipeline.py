@@ -1,6 +1,6 @@
 """Processamento de custo: view do requisitante (a mesma do clínico) -> procedimentos (todos os itens,
 com seu custo), em
-PROCEDIMENTOS_PASTA. As etapas, a tabela de pacientes e a identificação dos 3 cânceres
+CUSTOS_PASTA. As etapas, a tabela de pacientes e a identificação dos 3 cânceres
 (DRG + CID) são as do pipeline do core: o grupo de cada paciente é o mesmo do clínico.
 Depois dos pacientes, grava as séries de custo (por paciente, por mês e ano, e por câncer) em
 series/."""

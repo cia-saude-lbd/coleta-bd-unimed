@@ -170,9 +170,9 @@ def test_resumable_and_rules(base, repo):
 
 def test_output_folder_from_environment_variable(monkeypatch, tmp_path):
     monkeypatch.setenv("TRAJETORIAS_PASTA", str(tmp_path / "trajetorias"))
-    monkeypatch.setenv("PROCEDIMENTOS_PASTA", str(tmp_path / "procedimentos"))
+    monkeypatch.setenv("CUSTOS_PASTA", str(tmp_path / "custos"))
     assert Config(views_base=tmp_path).output == tmp_path / "trajetorias"
-    assert Config("cost", views_base=tmp_path).output == tmp_path / "procedimentos"
+    assert Config("cost", views_base=tmp_path).output == tmp_path / "custos"
 
 
 def test_events_only_with_standard_columns(repo):

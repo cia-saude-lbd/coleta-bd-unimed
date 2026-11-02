@@ -6,7 +6,7 @@ cada um com sua interface:
 | Processamento | Lê | Grava | Interface |
 |---|---|---|---|
 | **clinical** | view `requisitante` | `eventos/` em `TRAJETORIAS_PASTA` (sumatra: `/data/predicao-clinica/trajetorias`) | trajetória de eventos, **Sankey** antes do diagnóstico |
-| **cost** | view `requisitante` (todos os itens) | `procedimentos/` e `series/` em `PROCEDIMENTOS_PASTA` (sumatra: `/data/predicao-custo/procedimentos`) | **custo por câncer** ao longo do tempo, custo de cada paciente por dia, mês e ano |
+| **cost** | view `requisitante` (todos os itens) | `procedimentos/` e `series/` em `CUSTOS_PASTA` (sumatra: `/data/predicao-custo/custos`) | **custo por câncer** ao longo do tempo, custo de cada paciente por dia, mês e ano |
 
 Os dois leem a **mesma view (requisitante)**. O clínico fica só com os itens clínicos e oncológicos e
 colapsa repetições; o custo fica com **todos os itens**, cada cobrança contando, e o custo de cada um.
@@ -58,7 +58,7 @@ As pastas vêm do `.env` da raiz do repositório (o mesmo da coleta; modelo em `
 ```bash
 DATA_DIR="/data/predicao-custo/views"                       # onde estão as views baixadas
 TRAJETORIAS_PASTA="/data/predicao-clinica/trajetorias"      # clinical
-PROCEDIMENTOS_PASTA="/data/predicao-custo/procedimentos"    # cost
+CUSTOS_PASTA="/data/predicao-custo/custos"                  # cost
 ```
 
 ```bash
@@ -123,7 +123,7 @@ Uso como biblioteca:
 from trajectories.core.query.repository import TrajectoryRepository
 from trajectories.domains.cost.query.repository import CostRepository
 clinical = TrajectoryRepository("/data/predicao-clinica/trajetorias")
-cost = CostRepository("/data/predicao-custo/procedimentos")
+cost = CostRepository("/data/predicao-custo/custos")
 clinical.trajectory(123456)                   # eventos em ordem + metadados
 cost.cost_series(123456, "day")               # custo do paciente por dia ("month", "year")
 cost.cost_by_cancer("year")                   # custo de todos os pacientes de cada câncer
