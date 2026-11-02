@@ -149,12 +149,13 @@ def patient_guide():
     """Explicação no topo do gráfico do paciente."""
     with st.expander("Como ler o custo do paciente", expanded=False):
         st.markdown("""
-- Cada **barra** é o custo do paciente no mês (ou ano): **vermelho = custo oncológico** (biópsia,
+- Cada **barra** é o custo do paciente no dia, mês ou ano (escolha em *Agrupar por*): **vermelho = custo oncológico** (biópsia,
   anatomopatológico, consulta com oncologista, radioterapia...), **azul = demais** (todo o resto). A
   altura total da barra é o custo total.
 - A linha **tracejada vermelha** é o **sentinela** (a data que tratamos como o diagnóstico).
 - Passe o mouse numa barra para ver quantos procedimentos houve e quantos vieram **sem valor**
   (medicamentos, materiais, diárias: não entram no custo).
-- Nas abas abaixo: **Custo por mês** e **Custo por ano** (só os períodos com procedimento),
+- Nas abas abaixo: **Custo por dia**, **por mês** e **por ano** (só os períodos com procedimento;
+  o mensal é a soma dos dias e o anual a soma dos meses),
   **Procedimentos** (cada item cobrado, com o seu custo) e **Resumo**.
 """)

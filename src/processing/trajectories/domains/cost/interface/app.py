@@ -36,14 +36,17 @@ from trajectories.config.rules import GROUPS, in_group_order  # noqa: E402
 from trajectories.domains.cost.interface.dictionary import columns, description  # noqa: E402
 from trajectories.domains.cost.interface.intro import (MEASURE_HELP, cost_by_cancer_guide, intro,  # noqa: E402
                                                patient_guide)
+from trajectories.core.interface.cards import metric_cards, thousands  # noqa: E402
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
 from trajectories.domains.cost.query.cleaning import ProcedureCleaning  # noqa: E402
 from trajectories.domains.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
-from trajectories.config.storage import PERIOD_COLUMN  # noqa: E402
+from trajectories.config.storage import BY_CANCER_PERIODS, PERIOD_COLUMN  # noqa: E402
 
 st.set_page_config(page_title="Custo", layout="wide")
 LIST_LIMIT = 1000          # a lista de seleção mostra só os N pacientes de maior custo
 PERIODS = {label: period for period, label in PERIOD_LABEL.items()}      # "mês" -> "month"
+CANCER_PERIODS = {PERIOD_LABEL[p]: p for p in BY_CANCER_PERIODS}        # por câncer: sem o diário
+DATE_FORMAT = {"day": "%d/%m/%Y", "month": "%m/%Y"}
 MEASURES = {"Custo total": "custo", "Custo oncológico": "custo_oncologico"}
 REAIS = "R$ %.2f"
 GROUP_HELP = "\n\n".join(f"**{g}**: {t}" for g, t in GROUPS.items())
@@ -132,8 +135,8 @@ with tab_intro:
 def by_cancer():
     cost_by_cancer_guide(man["config"])
     c1, c2, c3 = st.columns([1, 1, 2])
-    period_label = c1.radio("Agrupar por", list(PERIODS), horizontal=True, key="cancer::periodo")
-    period = PERIODS[period_label]
+    period_label = c1.radio("Agrupar por", list(CANCER_PERIODS), horizontal=True, key="cancer::periodo")
+    period = CANCER_PERIODS[period_label]
     col = PERIOD_COLUMN[period]
     measure_label = c2.selectbox("Medida", list(MEASURES), key="cancer::medida",
                                  help="\n\n".join(f"**{k}**: {v}" for k, v in MEASURE_HELP.items()))
@@ -180,7 +183,7 @@ def _card_value(label, v):
     if isinstance(v, (pd.Timestamp, np.datetime64)):
         return f"{pd.Timestamp(v):%d/%m/%Y}"
     if isinstance(v, (int, np.integer)):
-        return f"{v:,}"
+        return thousands(v)
     return str(v)
 
 
@@ -208,12 +211,13 @@ def choose_patient():
 def chart(t):
     patient_guide()
     c1, c2 = st.columns([1, 3])
-    period_label = c1.radio("Agrupar por", list(PERIODS), horizontal=True, key=f"per::{t.id_pessoa}")
+    period_label = c1.radio("Agrupar por", list(PERIODS), index=list(PERIODS).index("mês"), horizontal=True,
+                            key=f"per::{t.id_pessoa}")
     period = PERIODS[period_label]
     periods = t.cost_series(period)[PERIOD_COLUMN[period]].tolist()
     start, end = periods[0], periods[-1]
     if len(periods) > 1:
-        fmt = (lambda p: f"{p:%m/%Y}") if period == "month" else str
+        fmt = (lambda p: p.strftime(DATE_FORMAT[period])) if period in DATE_FORMAT else str
         start, end = c2.select_slider("Período", options=periods, value=(start, end), format_func=fmt,
                                       key=f"faixa::{t.id_pessoa}::{period}")
     st.plotly_chart(t.cost_figure(period, start, end), width="stretch")
@@ -262,9 +266,7 @@ def patient():
         st.warning(f"Paciente {pid} não está no processamento.")
         return
     st.caption(t.summary())
-    cards = t.cards()                           # o mesmo que repo.trajectory(id).cards()
-    for col, (label, value) in zip(st.columns(len(cards)), cards.items()):
-        col.metric(label, _card_value(label, value))
+    metric_cards(t.cards(), _card_value)        # o mesmo que repo.trajectory(id).cards()
     if t.items.empty:
         st.info("Paciente sem procedimentos no período processado.")
     else:
@@ -273,23 +275,24 @@ def patient():
 
     st.subheader("Ficha do paciente")
     hide = st.toggle("Esconder colunas vazias", value=True, key=f"vazias::{pid}")
-    tabs = st.tabs(["Custo por mês", "Custo por ano", "Procedimentos", "Resumo"])
-    for tab, period in zip(tabs[:2], ("month", "year")):
+    tabs = st.tabs(["Custo por dia", "Custo por mês", "Custo por ano", "Procedimentos", "Resumo"])
+    plural = {"day": "dias", "month": "meses", "year": "anos"}
+    for tab, period in zip(tabs[:3], ("day", "month", "year")):
         with tab:
             series = t.cost_series(period, complete=False)
             if series.empty:
                 st.info("Sem procedimentos.")
                 continue
-            st.caption(f"{len(series):,} {'meses' if period == 'month' else 'anos'} com procedimento "
-                       "(sem os períodos vazios)")
+            st.caption(f"{len(series):,} {plural[period]} com procedimento (sem os períodos vazios)"
+                       + (". É a base da previsão: o mensal é a soma destes dias." if period == "day" else ""))
             paged_table(series, f"{period}::{pid}")
-    with tabs[2]:
+    with tabs[3]:
         if t.items.empty:
             st.info("Sem procedimentos.")
         else:
             proc = t.relative_items()
             paged_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}")
-    with tabs[3]:
+    with tabs[4]:
         fields = summary_fields(t.meta)
         summary = pd.DataFrame({"campo": fields.index,
                                 "valor": [None if pd.isna(v) else str(v) for v in fields],

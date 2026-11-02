@@ -78,7 +78,8 @@ def test_patient_cost_series_per_month_and_year(cost):
     year = t.cost_series("year").set_index("ano")
     assert year["custo"].to_dict() == {2019: 30, 2020: 20}
     assert len(t.cost_series("month", complete=False)) == 4                     # gravado: só meses com itens
-    t.cost_figure("month"), t.cost_figure("year")
+    t.cost_figure("day"), t.cost_figure("month"), t.cost_figure("year")
+    assert t.cost_series("day")["custo"].sum() == 50                             # o diário vem na trajetória
     c = t.cards()
     assert c["Custo total (R$)"] == 50 and c["Procedimentos"] == 6 and c["Sem valor"] == "1 (17%)"
     assert fill_gaps(t.monthly, "month").equals(month)

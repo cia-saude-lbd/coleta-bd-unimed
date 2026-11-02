@@ -60,7 +60,13 @@ def test_cost_app_patient(cost, monkeypatch):
     # padrão: grupo "cancer_com_sentinela", o paciente de maior custo (id 1, R$ 50)
     assert _metric(at, "Custo total (R$)") == "R$ 50,00"
     assert _metric(at, "Procedimentos") == "6" and _metric(at, "Sem valor") == "1 (17%)"
-    assert {"Custo por mês", "Custo por ano", "Procedimentos", "Resumo"} <= {t.label for t in at.tabs}
+    assert {"Custo por dia", "Custo por mês", "Custo por ano", "Procedimentos", "Resumo"} <= {t.label for t in at.tabs}
+    assert next(r for r in at.radio if r.key == "cancer::periodo").options == ["mês", "ano"]   # por câncer: sem dia
+    per = next(r for r in at.radio if r.key == "per::1")
+    assert per.options == ["dia", "mês", "ano"] and per.value == "mês"
+    per.set_value("dia").run()
+    assert not at.exception, at.exception
+    assert any("dia" in d.value.columns for d in at.dataframe)                          # aba Custo por dia
     at.text_input[0].set_value("2").run()
     assert not at.exception, at.exception
     assert _metric(at, "Custo total (R$)") == "R$ 20,00"

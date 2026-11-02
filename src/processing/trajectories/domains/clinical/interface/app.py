@@ -40,6 +40,7 @@ from trajectories.domains.clinical.query.sankey import (DEFAULT_WINDOWS, SENTINE
 from trajectories.config.config import Config  # noqa: E402
 from trajectories.config.rules import in_group_order  # noqa: E402
 from trajectories.config.storage import FORMAT_VERSION  # noqa: E402
+from trajectories.core.interface.cards import metric_cards, thousands  # noqa: E402
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
 from trajectories.core.query.repository import Trajectory, TrajectoryRepository  # noqa: E402
 
@@ -228,13 +229,13 @@ def _date(v):
     return "-" if v is None or pd.isna(v) else f"{pd.Timestamp(v):%d/%m/%Y}"
 
 
-def _card_value(v):
+def _card_value(label, v):
     if v is None or (not isinstance(v, str) and pd.isna(v)):
         return "-"
     if isinstance(v, (pd.Timestamp, np.datetime64)):
         return _date(v)
     if isinstance(v, (int, np.integer)):
-        return f"{v:,}"
+        return thousands(v)
     return str(v)
 
 
@@ -372,9 +373,7 @@ def patient():
         else:
             st.caption(t.summary())
             m = t.meta
-            cards = t.cards()                           # o mesmo que repo.trajectory(id).cards()
-            for col, (label, value) in zip(st.columns(len(cards)), cards.items()):
-                col.metric(label, _card_value(value))
+            metric_cards(t.cards(), _card_value)        # o mesmo que repo.trajectory(id).cards()
 
             if t.items.empty:
                 st.info("Paciente sem eventos no período processado.")

@@ -11,7 +11,7 @@ from trajectories.config.storage import (COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, 
 from trajectories.core.query.repository import Trajectory, TrajectoryRepository
 from trajectories.domains.cost.build.series import ALL_CANCERS
 
-PERIOD_LABEL = {"month": "mês", "year": "ano"}          # mostrado no app
+PERIOD_LABEL = {"day": "dia", "month": "mês", "year": "ano"}      # mostrado no app
 ONCO_COLOR, OTHER_COLOR = "#d62728", "#7f9fbf"
 
 
@@ -32,7 +32,10 @@ def fill_gaps(series, period, start=None, end=None):
 
 
 def time_axis(period, values):
-    """Eixo x dos gráficos: um tick por mês (a cada 3 ou 12 meses em períodos longos), um por ano."""
+    """Eixo x dos gráficos: um tick por mês (a cada 3 ou 12 meses em períodos longos), um por ano;
+    no diário, o plotly escolhe os ticks."""
+    if period == "day":
+        return dict(tickformat="%d/%m/%Y")
     n = len(pd.Series(values).dropna().unique())
     step = max(1, -(-n // 12))                         # no máximo ~12 ticks; o zoom mantém o passo
     if period == "year":
@@ -43,13 +46,14 @@ def time_axis(period, values):
 @dataclass
 class CostTrajectory(Trajectory):
     """Procedimentos de 1 paciente (em `items`, como no clínico) + as séries de custo do paciente."""
+    daily: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=SERIES_COLUMNS["day"]))
     monthly: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=SERIES_COLUMNS["month"]))
     yearly: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=SERIES_COLUMNS["year"]))
 
     def cost_series(self, period="month", complete=True):
-        """Custo do paciente por mês ou ano: custo, custo_oncologico, n_procedimentos, n_sem_valor.
+        """Custo do paciente por dia, mês ou ano: custo, custo_oncologico, n_procedimentos, n_sem_valor.
         complete=True: inclui os períodos sem procedimentos (0)."""
-        s = self.monthly if period == "month" else self.yearly
+        s = {"day": self.daily, "month": self.monthly, "year": self.yearly}[period]
         return fill_gaps(s, period) if complete else s.drop(columns="id_pessoa", errors="ignore")
 
     def cards(self):
@@ -60,7 +64,7 @@ class CostTrajectory(Trajectory):
         return pd.Series({
             "Grupo": m.get("grupo"), "Câncer": m.get("tipo_cancer"), "Sentinela": self.sentinel,
             "Custo total (R$)": float(self.monthly["custo"].sum()) if len(self.monthly) else 0.0,
-            "Procedimentos": n, "Sem valor": f"{no_value:,} ({100 * no_value / n:.0f}%)" if n else "-",
+            "Procedimentos": n, "Sem valor": f"{no_value:,} ({100 * no_value / n:.0f}%)".replace(",", ".") if n else "-",
         }, dtype=object)
 
     def summary(self):
@@ -93,7 +97,7 @@ class CostTrajectory(Trajectory):
         ])
         sent = self.sentinel
         if sent is not None and len(s):
-            x = sent.year if period == "year" else sent.to_period("M").start_time
+            x = {"day": sent.normalize(), "month": sent.to_period("M").start_time, "year": sent.year}[period]
             if s[col].min() <= x <= s[col].max():
                 fig.add_vline(x=x, line_dash="dash", line_color="red")
                 fig.add_annotation(x=x, y=1, yref="paper", text="sentinela", showarrow=False,
@@ -127,10 +131,11 @@ class CostRepository(TrajectoryRepository):
 
     def trajectory(self, id_pessoa):
         return CostTrajectory(int(id_pessoa), self._meta(id_pessoa), self.patient_items(id_pessoa),
-                              monthly=self.series("month", id_pessoa), yearly=self.series("year", id_pessoa))
+                              daily=self.series("day", id_pessoa), monthly=self.series("month", id_pessoa),
+                              yearly=self.series("year", id_pessoa))
 
     def cost_by_cancer(self, period="month"):
-        """Custo de todos os pacientes de cada câncer, por mês ou ano. Todo câncer tem todos os períodos
+        """Custo de todos os pacientes de cada câncer, por mês ou ano (não há por dia). Todo câncer tem todos os períodos
         dos dados: um período sem procedimentos tem custo 0. Cânceres na ordem das regras (pulmao,
         prostata, colorretal), depois os 3 juntos."""
         col = PERIOD_COLUMN[period]
