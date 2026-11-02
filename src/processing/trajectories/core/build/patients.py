@@ -10,6 +10,7 @@ from trajectories.core.build.cancer import (OTHER, CidCancerClassifier, DrgCance
                                             norm_cid)
 from trajectories.core.build.comorbidities import ComorbidityBuilder
 from trajectories.core.build.quality import clear_placeholders, ints
+from trajectories.core.log import log
 
 
 class Dimension:
@@ -126,8 +127,10 @@ class CidDimension(Dimension):
             if not self.source.exists(view) or "id_diag_cid" not in self.source.columns(view):
                 self.report.add(f"cid_{view}_ausente", 1)
                 continue
-            for ym in self._months(view):
+            months = self._months(view)
+            for i, ym in enumerate(months, 1):
                 df = self.source.read_month(view, ym, self.COLUMNS)
+                log(f"cid {view} {ym} ({i}/{len(months)}): {len(df):,} rows")
                 kind = self.classifier.type(df["id_diag_cid"])
                 m = kind.notna().to_numpy(dtype=bool)
                 if not m.any():
@@ -227,14 +230,18 @@ class PatientBuilder:
         return base
 
     def build(self, summary, n_items="n_eventos"):
+        log("patients: drg")
         drg = self.dim_drg.build()
+        log("patients: cid (requisitante and executante, month by month)")
         cid = self.dim_cid.build()
         base = self._base(summary, n_items, drg, cid, self.classifier.types)
+        log("patients: pessoa")
         base = self._join(base, "pessoa", self.dim_others["pessoa"].build())
         base = self._join(base, "drg", drg)
         base = self._join(base, "cid", cid)
         if "cid_outro_cancer" in base:
             base["cid_outro_cancer"] = base["cid_outro_cancer"].fillna(False).astype(bool)
+        log("patients: comorbidades")
         base = self._join(base, "comorbidades", self.dim_others["comorbidades"].build())
         if "n_comorbidades" in base:
             base["n_comorbidades"] = base["n_comorbidades"].fillna(0).astype("int64")
@@ -265,6 +272,7 @@ def write_details(source, layout, n_buckets, report):
         if not source.exists(view):
             continue
         for name, df in source.chunks(view):
+            log(f"details: {view} {name}: {len(df):,} rows")
             if df.empty or "id_pessoa" not in df:
                 continue
             df = clear_placeholders(df)

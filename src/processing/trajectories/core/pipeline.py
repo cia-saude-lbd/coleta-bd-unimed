@@ -17,10 +17,7 @@ from trajectories.config.storage import ROWS_PER_BLOCK, OutputLayout
 from trajectories.core.build.patients import PatientBuilder, write_details
 from trajectories.core.build.quality import QualityReport
 from trajectories.core.build.source import ParquetSource
-
-
-def log(msg):
-    print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
+from trajectories.core.log import log
 
 
 class PipelineBase:

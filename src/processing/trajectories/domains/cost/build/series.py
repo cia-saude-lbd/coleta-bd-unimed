@@ -10,6 +10,7 @@ import pandas as pd
 
 from trajectories.config.storage import (BY_CANCER_PERIODS, COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, SERIES_COLUMNS,
                                          SERIES_MEASURES)
+from trajectories.core.log import log
 
 READ_COLUMNS = ["id_pessoa", "data", "custo", "oncologico"]
 ALL_CANCERS = "3 cânceres"             # os 3 juntos, cada paciente uma vez só
@@ -108,6 +109,7 @@ def write_series(layout, n_buckets, patients, cancer_types):
         series = {"day": builder.daily(items)}
         series["month"] = builder.monthly(series["day"])
         series["year"] = builder.yearly(series["month"])
+        log(f"series bucket {b + 1}/{n_buckets}: {len(items):,} procedures, {len(series['day']):,} patient-days")
         for period, s in series.items():
             target = layout.series_bucket(period, b)
             target.parent.mkdir(parents=True, exist_ok=True)
