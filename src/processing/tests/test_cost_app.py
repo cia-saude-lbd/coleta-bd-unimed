@@ -66,6 +66,10 @@ def test_cost_app_patient(cost, monkeypatch):
     assert per.options == ["dia", "mês", "ano"] and per.value == "mês"
     per.set_value("dia").run()
     assert not at.exception, at.exception
+    year = next(s for s in at.select_slider if s.label == "Ano")                       # um ano por vez
+    assert [int(y) for y in year.options] == [2019, 2020]
+    year.set_value(2019).run()
+    assert not at.exception, at.exception
     assert any("dia" in d.value.columns for d in at.dataframe)                          # aba Custo por dia
     at.text_input[0].set_value("2").run()
     assert not at.exception, at.exception

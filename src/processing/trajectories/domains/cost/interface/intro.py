@@ -152,6 +152,7 @@ def patient_guide():
 - Cada **barra** é o custo do paciente no dia, mês ou ano (escolha em *Agrupar por*): **vermelho = custo oncológico** (biópsia,
   anatomopatológico, consulta com oncologista, radioterapia...), **azul = demais** (todo o resto). A
   altura total da barra é o custo total.
+- No **dia**, o gráfico mostra **um ano por vez** (escolha em *Ano*; começa no ano da sentinela).
 - A linha **tracejada vermelha** é o **sentinela** (a data que tratamos como o diagnóstico).
 - Passe o mouse numa barra para ver quantos procedimentos houve e quantos vieram **sem valor**
   (medicamentos, materiais, diárias: não entram no custo).

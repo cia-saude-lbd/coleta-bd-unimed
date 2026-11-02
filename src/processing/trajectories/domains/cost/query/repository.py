@@ -32,10 +32,11 @@ def fill_gaps(series, period, start=None, end=None):
 
 
 def time_axis(period, values):
-    """Eixo x dos gráficos: um tick por mês (a cada 3 ou 12 meses em períodos longos), um por ano;
-    no diário, o plotly escolhe os ticks."""
+    """Eixo x dos gráficos: um tick por mês (a cada 3 ou 12 meses em períodos longos), um por ano.
+    No diário, um tick por mês em 1 ano (o app mostra um ano por vez)."""
     if period == "day":
-        return dict(tickformat="%d/%m/%Y")
+        n_days = len(pd.Series(values).dropna().unique())
+        return dict(tickformat="%d/%m/%Y", dtick=f"M{max(1, -(-n_days // 366))}")
     n = len(pd.Series(values).dropna().unique())
     step = max(1, -(-n // 12))                         # no máximo ~12 ticks; o zoom mantém o passo
     if period == "year":
@@ -77,14 +78,12 @@ class CostTrajectory(Trajectory):
                 f"a {self.items['data'].max():%Y-%m-%d}")
 
     def cost_figure(self, period="month", start=None, end=None):
-        """Barras empilhadas: custo dos procedimentos oncológicos + dos demais, por período."""
+        """Barras empilhadas: custo dos procedimentos oncológicos + dos demais, por período, de `start`
+        a `end` (padrão: 1º e último com procedimento; os vazios entram com 0, mesmo fora dos dados,
+        ex.: o ano inteiro no diário)."""
         import plotly.graph_objects as go
         col = PERIOD_COLUMN[period]
-        s = self.cost_series(period)
-        if start is not None:
-            s = s[s[col] >= start]
-        if end is not None:
-            s = s[s[col] <= end]
+        s = fill_gaps(self.cost_series(period, complete=False), period, start, end)
         others = s["custo"] - s["custo_oncologico"]
         extra = s[["n_procedimentos", "n_sem_valor"]].to_numpy()
         tip = ("%{y:,.2f}<br>procedimentos no " + PERIOD_LABEL[period] + ": %{customdata[0]}"

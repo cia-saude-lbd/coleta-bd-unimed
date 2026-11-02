@@ -208,20 +208,35 @@ def choose_patient():
                         format_func=lambda i: f"{i}  ·  {reais(costs[i])}")
 
 
+def _year_of_days(t, where):
+    """No diário, um ano por vez (~365 barras cabem na tela): 1º/jan a 31/dez do ano escolhido.
+    Padrão: o ano da sentinela, senão o último com procedimento."""
+    years = [int(y) for y in t.cost_series("year", complete=False)["ano"]]
+    sent = t.sentinel
+    year = sent.year if sent is not None and sent.year in years else years[-1]
+    if len(years) > 1:
+        year = where.select_slider("Ano", options=years, value=year, key=f"ano::{t.id_pessoa}")
+    return pd.Timestamp(year, 1, 1), pd.Timestamp(year, 12, 31)
+
+
 def chart(t):
     patient_guide()
     c1, c2 = st.columns([1, 3])
     period_label = c1.radio("Agrupar por", list(PERIODS), index=list(PERIODS).index("mês"), horizontal=True,
                             key=f"per::{t.id_pessoa}")
     period = PERIODS[period_label]
-    periods = t.cost_series(period)[PERIOD_COLUMN[period]].tolist()
-    start, end = periods[0], periods[-1]
-    if len(periods) > 1:
-        fmt = (lambda p: p.strftime(DATE_FORMAT[period])) if period in DATE_FORMAT else str
-        start, end = c2.select_slider("Período", options=periods, value=(start, end), format_func=fmt,
-                                      key=f"faixa::{t.id_pessoa}::{period}")
+    if period == "day":
+        start, end = _year_of_days(t, c2)
+    else:
+        periods = t.cost_series(period)[PERIOD_COLUMN[period]].tolist()
+        start, end = periods[0], periods[-1]
+        if len(periods) > 1:
+            fmt = (lambda p: p.strftime(DATE_FORMAT[period])) if period in DATE_FORMAT else str
+            start, end = c2.select_slider("Período", options=periods, value=(start, end), format_func=fmt,
+                                          key=f"faixa::{t.id_pessoa}::{period}")
     st.plotly_chart(t.cost_figure(period, start, end), width="stretch")
-    st.caption("Vermelho = custo oncológico (biópsia, anatomopatológico, consulta com oncologista, "
+    st.caption(("Cada barra é um dia do ano escolhido (dias sem procedimento = 0). " if period == "day" else "")
+               + "Vermelho = custo oncológico (biópsia, anatomopatológico, consulta com oncologista, "
                "radioterapia...); azul = demais. Itens sem valor (material, medicamento, taxa, diária) não "
                "entram no custo; o nº deles está na dica de cada barra.")
 
