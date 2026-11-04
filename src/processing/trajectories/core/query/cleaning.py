@@ -4,6 +4,7 @@ só diz quais etapas tem (STAGES) e como se chamam suas linhas finais."""
 import pandas as pd
 
 from trajectories.config.rules import GROUPS, in_group_order
+from trajectories.core.formatting import PLOTLY_SEPARATORS, thousands
 
 # Etapas que todo processamento tem, na ordem em que acontecem (core/build/rows.py).
 ROW_STAGES = [
@@ -66,10 +67,11 @@ class CleaningSummary:
         y = [f["restantes"].iloc[0]] + (-f["removidas"].iloc[1:]).tolist() + [f["restantes"].iloc[-1]]
         fig = go.Figure(go.Waterfall(
             x=x, y=y, measure=["absolute"] + ["relative"] * (len(x) - 2) + ["total"],
-            text=[f"{abs(v):,}" for v in y], textposition="outside",
+            text=[thousands(abs(v)) for v in y], textposition="outside",
             decreasing=dict(marker=dict(color="#d9534f")), totals=dict(marker=dict(color="#2e7d32")),
             increasing=dict(marker=dict(color="#607d8b")), connector=dict(line=dict(color="#999"))))
         fig.update_layout(height=380, margin=dict(l=10, r=10, t=30, b=10), showlegend=False,
+                          separators=PLOTLY_SEPARATORS,
                           yaxis_title="linhas")
         return fig
 

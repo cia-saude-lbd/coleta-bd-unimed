@@ -8,6 +8,7 @@ import pandas as pd
 
 from trajectories.config.config import default_output, resolve_views_base
 from trajectories.config.storage import ITEM_COLUMNS, OutputLayout
+from trajectories.core.formatting import PLOTLY_SEPARATORS
 
 DAYS_PER_MONTH = 30.4375
 
@@ -133,7 +134,7 @@ class Trajectory:
             fig.add_vline(x=self.sentinel, line_dash="dash", line_color="red")
             fig.add_annotation(x=self.sentinel, y=1, yref="paper", text="sentinela",
                                showarrow=False, font=dict(color="red"), yanchor="bottom")
-        fig.update_layout(height=380, hovermode="x unified",
+        fig.update_layout(height=380, hovermode="x unified", separators=PLOTLY_SEPARATORS,
                           yaxis_title=f"eventos por {self.GRANULARITY_LABELS[granularity]}",
                           xaxis=self.time_axis(granularity, s.index),
                           margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))
@@ -226,7 +227,7 @@ class Trajectory:
         fig.update_yaxes(categoryorder="array", categoryarray=list(reversed(names)), row=2, col=1)
         top_bottom = fig.layout.yaxis.domain[0]                      # base do painel de cima
         fig.update_layout(
-            height=area + 40 + 90, hovermode="closest", margin=dict(l=10, r=10, t=40, b=90),
+            height=area + 40 + 90, hovermode="closest", separators=PLOTLY_SEPARATORS, margin=dict(l=10, r=10, t=40, b=90),
             legend=dict(orientation="h", x=0, xanchor="left", y=top_bottom - 35 / area, yanchor="top",
                         title=dict(text="Eventos: ")),
             legend2=dict(orientation="h", x=0, xanchor="left", y=-35 / area, yanchor="top",

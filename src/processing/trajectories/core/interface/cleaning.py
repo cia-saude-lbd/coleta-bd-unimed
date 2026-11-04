@@ -3,6 +3,9 @@ até as linhas finais, as dimensões do paciente, os grupos e as colunas removid
 import pandas as pd
 import streamlit as st
 
+from trajectories.core.formatting import br_number, thousands
+from trajectories.core.interface.tables import styled
+
 
 def cleaning_tab(cs, man, columns, final_help, extra_metrics=()):
     """cs: um CleaningSummary; columns: o construtor de column_config do app (tooltips);
@@ -10,10 +13,10 @@ def cleaning_tab(cs, man, columns, final_help, extra_metrics=()):
     funnel = cs.funnel()
     read = int(funnel["restantes"].iloc[0])
     months = man.get("competencias", [])
-    metrics = [(f"Linhas lidas ({cs.VIEW})", f"{read:,}", None),
-               (cs.FINAL_LABEL, f"{cs.final_rows:,}", final_help),
-               ("Aproveitamento", f"{100 * cs.final_rows / max(1, read):.1f}%", None),
-               ("Pacientes", f"{man.get('n_pacientes', 0):,}", None),
+    metrics = [(f"Linhas lidas ({cs.VIEW})", thousands(read), None),
+               (cs.FINAL_LABEL, thousands(cs.final_rows), final_help),
+               ("Aproveitamento", br_number(100 * cs.final_rows / max(1, read), 1, suffix="%"), None),
+               ("Pacientes", thousands(man.get('n_pacientes', 0)), None),
                *extra_metrics]
     for col, (label, value, tip) in zip(st.columns(len(metrics)), metrics):
         col.metric(label, value, help=tip)
@@ -23,8 +26,8 @@ def cleaning_tab(cs, man, columns, final_help, extra_metrics=()):
 
     st.subheader(f"Do {cs.VIEW} aos {cs.FINAL_LABEL.split()[0].lower()}")
     st.plotly_chart(cs.funnel_figure(), width="stretch")
-    st.dataframe(funnel, hide_index=True, width="stretch", column_config=columns(
-        funnel, formats={"removidas": "localized", "restantes": "localized", "% removidas": "%.1f%%"}))
+    fmt = {"removidas": "inteiro", "restantes": "inteiro", "% removidas": "pct"}
+    st.dataframe(styled(funnel, fmt), hide_index=True, width="stretch", column_config=columns(funnel, formats=fmt))
 
     st.subheader("Dimensões do paciente")
     st.caption("pessoa, DRG e comorbidades: o que foi descartado ou colapsado ao montar "
@@ -36,8 +39,9 @@ def cleaning_tab(cs, man, columns, final_help, extra_metrics=()):
 
     st.subheader("Grupos de pacientes")
     groups = cs.groups()
-    st.dataframe(groups, hide_index=True, width="stretch", column_config=columns(
-        groups, formats={"pacientes": "localized", "%": "%.1f%%"},
+    fmt = {"pacientes": "inteiro", "%": "pct"}
+    st.dataframe(styled(groups, fmt), hide_index=True, width="stretch", column_config=columns(
+        groups, formats=fmt,
         pacientes="Nº de pacientes no grupo", **{"%": "% do total de pacientes"}))
 
     if cs.removed_columns:

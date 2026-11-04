@@ -2,16 +2,13 @@
 "...": nomes longos como cancer_com_sentinela aparecem inteiros. Números com milhar em ponto."""
 import streamlit as st
 
+from trajectories.core.formatting import thousands  # noqa: F401  (os apps importam daqui)
+
 CSS = """<style>
 [data-testid="stMetricValue"], [data-testid="stMetricValue"] > div {
     font-size: 1.5rem; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
 }
 </style>"""
-
-
-def thousands(n):
-    """15111 -> '15.111'."""
-    return f"{n:,}".replace(",", ".")
 
 
 def metric_cards(cards, fmt=str):

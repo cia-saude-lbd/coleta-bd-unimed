@@ -4,6 +4,8 @@ do nome (dat_, qtd_, ...)."""
 import pandas as pd
 import streamlit as st
 
+from trajectories.core.interface.tables import NUMBER_FORMATS
+
 DESCRIPTIONS = {
     # --- eventos (view do requisitante, padronizada)
     "data": "Data do atendimento (dat_atendimento)",
@@ -153,14 +155,17 @@ def description(column):
 
 
 def columns(df, formats=None, **specific):
-    """column_config com tooltip em toda coluna de `df`. `formats`: {coluna: formato numérico}
-    (ex.: "localized", "%.1f%%"); `specific` substitui a descrição de uma coluna nesta tabela."""
+    """column_config com tooltip em toda coluna de `df`. `formats`: {coluna: formato numérico}; os
+    nomes de NUMBER_FORMATS ("inteiro", "reais", "pct") ficam sem formato aqui, porque o padrão
+    brasileiro vem do Styler (tables.styled), que o column_config sobrescreveria. `specific`
+    substitui a descrição de uma coluna nesta tabela."""
     formats = formats or {}
     cfg = {}
     for c in df.columns:
         tip = specific.get(c) or description(c)
         if c in formats:
-            cfg[c] = st.column_config.NumberColumn(c, format=formats[c], help=tip)
+            fmt = None if formats[c] in NUMBER_FORMATS else formats[c]
+            cfg[c] = st.column_config.NumberColumn(c, format=fmt, help=tip)
         elif pd.api.types.is_datetime64_any_dtype(df[c]):
             cfg[c] = st.column_config.DateColumn(c, format=DATE_FORMAT, help=tip)
         else:

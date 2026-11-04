@@ -160,7 +160,7 @@ def test_app_intro_and_groups_note(repo, monkeypatch):
     text = " ".join(m.value for m in at.markdown)
     for group in ("cancer_com_sentinela", "cancer_sem_sentinela", "onco_sem_diagnostico", "sem_sinal_cancer"):
         assert f"`{group}`" in text
-    assert "| `sem_sinal_cancer` | não | não | não | 1 (14.3%) |" in text          # contagem ao vivo
+    assert "| `sem_sinal_cancer` | não | não | não | 1 (14,3%) |" in text          # contagem ao vivo
     assert any(e.label == "O que significa cada grupo?" for e in at.expander)
     group = next(s for s in at.selectbox if s.label == "Grupo")
     assert "onco_sem_diagnostico" in group.help

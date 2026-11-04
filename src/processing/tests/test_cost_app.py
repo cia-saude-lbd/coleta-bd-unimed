@@ -93,3 +93,24 @@ def test_cost_app_asks_for_series_when_missing(cost, monkeypatch):
     shutil.rmtree(cost.folder / "series")
     at = _open(cost, monkeypatch)
     assert any("cost process --patients-only" in w.value for w in at.warning)
+
+
+def test_cost_app_tables_sort_and_filter_every_row(cost, monkeypatch):
+    """Ordenar e filtrar valem para a tabela inteira (antes da paginação), não só para a página."""
+    at = _open(cost, monkeypatch)
+
+    def procedures():
+        return next(d.value for d in at.dataframe if {"cod_prod_med", "tipo", "tipo_atendimento"} <= set(d.value.columns))
+
+    every = procedures()
+    assert len(every) == 6
+    next(s for s in at.selectbox if s.key == "ord::proc::1").set_value("custo").run()
+    next(t for t in at.toggle if t.key == "desc::proc::1").set_value(True).run()
+    assert not at.exception, at.exception
+    costs = procedures()["custo"]
+    assert costs.iloc[0] == every["custo"].max() and costs.isna().iloc[-1]     # sem valor vai para o fim
+    next(s for s in at.selectbox if s.key == "fcol::proc::1").set_value("tipo").run()
+    next(t for t in at.text_input if t.key == "ftxt::proc::1").set_value("material").run()
+    assert not at.exception, at.exception
+    assert procedures()["tipo"].str.contains("MATERIAL", case=False).all()
+    assert any("no total" in c.value for c in at.caption)

@@ -38,6 +38,8 @@ from trajectories.domains.cost.interface.intro import (MEASURE_HELP, cost_by_can
                                                patient_guide)
 from trajectories.core.interface.cards import metric_cards, thousands  # noqa: E402
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
+from trajectories.core.interface.tables import paged_table, styled  # noqa: E402
+from trajectories.core.formatting import br_number  # noqa: E402
 from trajectories.domains.cost.query.cleaning import ProcedureCleaning  # noqa: E402
 from trajectories.domains.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
 from trajectories.config.storage import BY_CANCER_PERIODS, PERIOD_COLUMN  # noqa: E402
@@ -48,7 +50,8 @@ PERIODS = {label: period for period, label in PERIOD_LABEL.items()}      # "mês
 CANCER_PERIODS = {PERIOD_LABEL[p]: p for p in BY_CANCER_PERIODS}        # por câncer: sem o diário
 DATE_FORMAT = {"day": "%d/%m/%Y", "month": "%m/%Y"}
 MEASURES = {"Custo total": "custo", "Custo oncológico": "custo_oncologico"}
-REAIS = "R$ %.2f"
+SERIES_FORMATS = {"custo": "reais", "custo_oncologico": "reais", "n_procedimentos": "inteiro",
+                  "n_sem_valor": "inteiro"}
 GROUP_HELP = "\n\n".join(f"**{g}**: {t}" for g, t in GROUPS.items())
 
 
@@ -56,7 +59,7 @@ def reais(v):
     """1234.5 -> 'R$ 1.234,50'."""
     if v is None or pd.isna(v):
         return "-"
-    return "R$ " + f"{v:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return br_number(v, 2, "R$ ")
 
 
 def _args():
@@ -157,17 +160,18 @@ def by_cancer():
     st.subheader("No período inteiro")
     summary = cancer_summary(FOLDER, VERSION)
     summary = summary[summary["cancer"].isin(chosen)]
-    st.dataframe(summary, hide_index=True, width="stretch", column_config=columns(
-        summary, formats={"pacientes": "localized", "custo": REAIS, "custo_oncologico": REAIS,
-                          "n_procedimentos": "localized", "n_sem_valor": "localized"},
+    fmt = {"pacientes": "inteiro", **SERIES_FORMATS}
+    st.dataframe(styled(summary, fmt), hide_index=True, width="stretch", column_config=columns(
+        summary, formats=fmt,
         pacientes="Nº de pacientes com o câncer (DRG ou CID), com ou sem procedimento"))
 
     st.subheader(f"Por {period_label}")
     wide = tab.pivot(index=col, columns="cancer", values=measure).reset_index()
     if period == "month":
         wide[col] = wide[col].dt.strftime("%m/%Y")
-    st.dataframe(wide, hide_index=True, width="stretch", column_config=columns(
-        wide, formats={c: REAIS for c in wide.columns if c != col},
+    fmt = {c: "reais" for c in wide.columns if c != col}
+    st.dataframe(styled(wide, fmt), hide_index=True, width="stretch", column_config=columns(
+        wide, formats=fmt,
         **{c: f"{measure_label} dos pacientes de {c} no {period_label}" for c in wide.columns if c != col}))
 
 
@@ -204,7 +208,7 @@ def choose_patient():
     if not costs:
         st.info("Nenhum paciente com esses filtros.")
         return None
-    return st.selectbox(f"Paciente ({len(costs):,} de maior custo do filtro)", list(costs),
+    return st.selectbox(f"Paciente ({thousands(len(costs))} de maior custo do filtro)", list(costs),
                         format_func=lambda i: f"{i}  ·  {reais(costs[i])}")
 
 
@@ -241,19 +245,7 @@ def chart(t):
                "entram no custo; o nº deles está na dica de cada barra.")
 
 
-def paged_table(tab, key):
-    c1, c2, c3 = st.columns([1, 1, 3])
-    size = c1.selectbox("Linhas por página", [10, 25, 50, 100], key=f"tam::{key}")
-    n_pages = max(1, -(-len(tab) // size))
-    page = c2.number_input("Página", min_value=1, max_value=n_pages, value=1, step=1, key=f"pag::{key}::{size}")
-    first = (page - 1) * size
-    c3.caption(f"Linhas {first + 1:,}–{min(first + size, len(tab)):,} de {len(tab):,} · página {page} de {n_pages}")
-    rows = tab.iloc[first:first + size]
-    st.dataframe(rows, hide_index=True, width="stretch", column_config=columns(
-        rows, formats={"custo": REAIS, "custo_oncologico": REAIS}))
-
-
-PROCEDURE_COLUMNS = ["data", "rotulo", "procedimento", "tipo", "custo", "oncologico", "tipo_atendimento",
+PROCEDURE_COLUMNS = ["data", "rotulo", "cod_prod_med", "procedimento", "tipo", "custo", "oncologico", "tipo_atendimento",
                      "cid", "especialidade", "mes_relativo_sentinela"]
 REPEATS = {"primeiro_onco_data": "sentinela_data", "primeiro_onco_evento": "sentinela_evento"}
 SUMMARIZED_IN_TYPE = ("cancer_pulmao", "cancer_prostata", "cancer_colorretal", "cancer_drg", "cancer_cid",
@@ -298,15 +290,16 @@ def patient():
             if series.empty:
                 st.info("Sem procedimentos.")
                 continue
-            st.caption(f"{len(series):,} {plural[period]} com procedimento (sem os períodos vazios)"
+            st.caption(f"{thousands(len(series))} {plural[period]} com procedimento (sem os períodos vazios)"
                        + (". É a base da previsão: o mensal é a soma destes dias." if period == "day" else ""))
-            paged_table(series, f"{period}::{pid}")
+            paged_table(series, f"{period}::{pid}", columns, SERIES_FORMATS)
     with tabs[3]:
         if t.items.empty:
             st.info("Sem procedimentos.")
         else:
             proc = t.relative_items()
-            paged_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}")
+            paged_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}",
+                        columns, SERIES_FORMATS)
     with tabs[4]:
         fields = summary_fields(t.meta)
         summary = pd.DataFrame({"campo": fields.index,
@@ -324,6 +317,6 @@ with tab_cleaning:
     cleaning_tab(ProcedureCleaning(repo.quality(), man), man, columns,
                  final_help="linhas que viraram procedimento depois dos cortes abaixo (nada é colapsado: "
                             "cada cobrança conta)",
-                 extra_metrics=[("Sem valor", f"{int(counts.get('procedimentos_sem_valor', 0)):,}",
+                 extra_metrics=[("Sem valor", thousands(int(counts.get('procedimentos_sem_valor', 0))),
                                  "vlr_unid_proced = -1 (material, medicamento, taxa, diária): não entram "
                                  "no custo")])

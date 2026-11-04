@@ -9,6 +9,7 @@ import hashlib
 
 import pandas as pd
 
+from trajectories.core.formatting import PLOTLY_SEPARATORS, thousands
 from trajectories.core.query.repository import DAYS_PER_MONTH
 
 DEFAULT_WINDOWS = (("-24 a -12m", -24, -12), ("-12 a -6m", -12, -6),
@@ -196,7 +197,7 @@ class SankeyAnalysis:
         nodes, links = self.flows(filters, top_k)
         n = len(self.patients(filters))
         sub = " → ".join(f"{w}: {r}" for w, r in filters) or "base completa"
-        title = title or f"Antes do diagnóstico — {n:,} pacientes | {sub}"
+        title = title or f"Antes do diagnóstico — {thousands(n)} pacientes | {sub}"
         if nodes.empty:
             return go.Figure().update_layout(title=title + " (sem dados)", height=300)
 
@@ -230,7 +231,7 @@ class SankeyAnalysis:
                 line=dict(color="rgba(0,0,0,0.25)", width=0.5),
                 customdata=list(zip(nodes["janela"], pct)),
                 hovertemplate="<b>%{label}</b><br>%{customdata[0]}<br>"
-                              "%{value} (%{customdata[1]}%)<extra></extra>",
+                              "%{value} (%{customdata[1]:.1f}%)<extra></extra>",
             ),
             link=dict(
                 source=links["origem"], target=links["destino"], value=links["pacientes"],
@@ -242,6 +243,7 @@ class SankeyAnalysis:
             ),
         ))
         fig.update_layout(
+            separators=PLOTLY_SEPARATORS,
             title=dict(text=title, x=0.01),
             font=dict(size=12),
             height=height,

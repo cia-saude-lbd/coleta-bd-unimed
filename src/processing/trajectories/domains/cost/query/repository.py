@@ -8,6 +8,7 @@ import pandas as pd
 from trajectories.config.config import PROCESSINGS, default_output, resolve_views_base
 from trajectories.config.storage import (COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, SERIES_COLUMNS, SERIES_MEASURES,
                                          OutputLayout)
+from trajectories.core.formatting import PLOTLY_SEPARATORS, thousands
 from trajectories.core.query.repository import Trajectory, TrajectoryRepository
 from trajectories.domains.cost.build.series import ALL_CANCERS
 
@@ -65,7 +66,7 @@ class CostTrajectory(Trajectory):
         return pd.Series({
             "Grupo": m.get("grupo"), "Câncer": m.get("tipo_cancer"), "Sentinela": self.sentinel,
             "Custo total (R$)": float(self.monthly["custo"].sum()) if len(self.monthly) else 0.0,
-            "Procedimentos": n, "Sem valor": f"{no_value:,} ({100 * no_value / n:.0f}%)".replace(",", ".") if n else "-",
+            "Procedimentos": n, "Sem valor": f"{thousands(no_value)} ({100 * no_value / n:.0f}%)" if n else "-",
         }, dtype=object)
 
     def summary(self):
@@ -86,8 +87,8 @@ class CostTrajectory(Trajectory):
         s = fill_gaps(self.cost_series(period, complete=False), period, start, end)
         others = s["custo"] - s["custo_oncologico"]
         extra = s[["n_procedimentos", "n_sem_valor"]].to_numpy()
-        tip = ("%{y:,.2f}<br>procedimentos no " + PERIOD_LABEL[period] + ": %{customdata[0]}"
-               "<br>sem valor: %{customdata[1]}<extra>%{fullData.name}</extra>")
+        tip = ("R$ %{y:,.2f}<br>procedimentos no " + PERIOD_LABEL[period] + ": %{customdata[0]:,}"
+               "<br>sem valor: %{customdata[1]:,}<extra>%{fullData.name}</extra>")
         fig = go.Figure([
             go.Bar(x=s[col], y=s["custo_oncologico"], name="oncológico", marker_color=ONCO_COLOR,
                    customdata=extra, hovertemplate=tip),
@@ -101,7 +102,7 @@ class CostTrajectory(Trajectory):
                 fig.add_vline(x=x, line_dash="dash", line_color="red")
                 fig.add_annotation(x=x, y=1, yref="paper", text="sentinela", showarrow=False,
                                    font=dict(color="red"), yanchor="bottom")
-        fig.update_layout(barmode="stack", height=380, hovermode="x unified",
+        fig.update_layout(barmode="stack", height=380, hovermode="x unified", separators=PLOTLY_SEPARATORS,
                           yaxis_title=f"custo por {PERIOD_LABEL[period]} (R$)", xaxis=time_axis(period, s[col]),
                           margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))
         return fig
@@ -172,9 +173,9 @@ def cost_by_cancer_figure(tab, period="month", measure="custo"):
         fig.add_trace(go.Scatter(
             x=t[col], y=t[measure], name=cancer, mode="lines+markers",
             customdata=t[["n_pacientes", "n_procedimentos"]].to_numpy(),
-            hovertemplate="%{y:,.2f}<br>pacientes: %{customdata[0]:,}<br>procedimentos: %{customdata[1]:,}"
+            hovertemplate="R$ %{y:,.2f}<br>pacientes: %{customdata[0]:,}<br>procedimentos: %{customdata[1]:,}"
                           "<extra>%{fullData.name}</extra>"))
-    fig.update_layout(height=450, hovermode="x unified",
+    fig.update_layout(height=450, hovermode="x unified", separators=PLOTLY_SEPARATORS,
                       yaxis_title=f"{titles.get(measure, measure)} por {PERIOD_LABEL[period]}",
                       xaxis=time_axis(period, tab[col]),
                       margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))

@@ -2,6 +2,8 @@
 topo da aba Custo por câncer e o guia da aba Paciente."""
 import streamlit as st
 
+from trajectories.core.formatting import thousands
+
 from trajectories.domains.clinical.interface.intro import terms
 from trajectories.config.rules import GROUPS
 
@@ -49,8 +51,8 @@ def intro(man):
 Este app mostra **quanto custou cada paciente**, a partir de **todos os itens executados** (consultas,
 exames, honorários, materiais, medicamentos, taxas, diárias...) da view **requisitante** — a mesma dos
 eventos do app clínico, só que com **todos os itens** e o custo de cada um — entre
-**{cfg['data_inicio'][:4]} e {cfg['data_fim'][:4]}**. Ao todo, **{man.get('n_pacientes', 0):,} pacientes**
-e **{man.get('n_procedimentos', 0):,} procedimentos**.
+**{cfg['data_inicio'][:4]} e {cfg['data_fim'][:4]}**. Ao todo, **{thousands(man.get('n_pacientes', 0))} pacientes**
+e **{thousands(man.get('n_procedimentos', 0))} procedimentos**.
 
 O foco é o **câncer de pulmão, próstata e colorretal**. Os pacientes e os grupos são identificados
 **como no app clínico** (DRG ou CID de câncer; sentinela = o que vier primeiro entre o 1º CID e o

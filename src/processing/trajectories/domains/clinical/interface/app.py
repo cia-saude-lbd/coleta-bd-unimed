@@ -42,6 +42,7 @@ from trajectories.config.rules import in_group_order  # noqa: E402
 from trajectories.config.storage import FORMAT_VERSION  # noqa: E402
 from trajectories.core.interface.cards import metric_cards, thousands  # noqa: E402
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
+from trajectories.core.interface.tables import paged_table, styled  # noqa: E402
 from trajectories.core.query.repository import Trajectory, TrajectoryRepository  # noqa: E402
 
 st.set_page_config(page_title="Trajetórias", layout="wide")
@@ -192,7 +193,7 @@ def sankey():
         col.multiselect(PERIODS[window], options, key=key, placeholder=ALL)
 
     head = st.columns([4, 1])
-    head[0].markdown(f"**{n:,} pacientes** no filtro — "
+    head[0].markdown(f"**{thousands(n)} pacientes** no filtro — "
                      + (" · ".join(f"`{PERIODS.get(w, 'sentinela')}: {r}`" for w, r in filters)
                         or "base completa"))
     head[1].button("Limpar filtros", disabled=not filters, on_click=clear, args=(sentinel_key, list(boxes.values())))
@@ -215,8 +216,9 @@ def sankey():
         if tab.empty:
             col.caption("Nenhum evento neste período.")
             continue
-        col.dataframe(tab, hide_index=True, width="stretch", column_config=columns(
-            tab, formats={"pacientes": "localized", "pct": "%.1f%%"},
+        fmt = {"pacientes": "inteiro", "pct": "pct"}
+        col.dataframe(styled(tab, fmt), hide_index=True, width="stretch", column_config=columns(
+            tab, formats=fmt,
             pacientes=f"Nº de pacientes do filtro que tiveram o evento de {PERIODS[window]}",
             pct="% dos pacientes do filtro atual"))
 
@@ -257,8 +259,8 @@ def choose_patient():
     if not n_ev:
         st.info("Nenhum paciente com esses filtros.")
         return None
-    return st.selectbox(f"Paciente ({len(n_ev):,} mais ativos do filtro)", list(n_ev),
-                        format_func=lambda i: f"{i}  ·  {n_ev[i]:,} eventos")
+    return st.selectbox(f"Paciente ({thousands(len(n_ev))} mais ativos do filtro)", list(n_ev),
+                        format_func=lambda i: f"{i}  ·  {thousands(n_ev[i])} eventos")
 
 
 def chart(t):
@@ -290,14 +292,14 @@ def chart(t):
     st.plotly_chart(t.figure_with_comorbidities(com, gran, labels, start=start, end=end, expand=whole),
                     width="stretch")
     outside = 0 if whole else int(((com["data"] < start) | (com["data"] > t.period_end(end, gran))).sum())
-    st.caption(f"Comorbidades: {len(com):,} registro(s) de {com['comorbidade'].nunique():,} comorbidade(s)"
+    st.caption(f"Comorbidades: {thousands(len(com))} registro(s) de {thousands(com['comorbidade'].nunique())} comorbidade(s)"
                + (f" · {outside} fora do período escolhido" if outside else "")
                + ". Losango azul-turquesa = registrada antes do sentinela; magenta vazado = depois. "
                  "A faixa vermelha clara marca os 24 meses antes do sentinela.")
 
 
-MAIN_COLUMNS = ["data", "rotulo", "procedimento", "especialidade", "oncologico",
-                "mes_relativo_sentinela"]
+MAIN_COLUMNS = ["data", "rotulo", "cod_prod_med", "procedimento", "tipo", "tipo_atendimento", "especialidade",
+                "oncologico", "mes_relativo_sentinela"]
 DETAIL_TITLES = {"pessoa": "Cadastro (pessoa)", "drg": "Internações (DRG)"}
 PATIENT_TABS = ["Eventos", "Comorbidades", "Resumo"] + list(DETAIL_TITLES.values())
 
@@ -312,7 +314,7 @@ def comorbidities_tab(t, hide):
     if "comorbidade" not in comorb:                       # sem registro (ou processamento antigo)
         comorb = pd.DataFrame(columns=["data", "comorbidade", "classificacao"])
     comorb = t.relative(comorb)
-    st.markdown(f"**Comorbidades** — {len(comorb):,} registro(s) de {comorb['comorbidade'].nunique():,} "
+    st.markdown(f"**Comorbidades** — {thousands(len(comorb))} registro(s) de {thousands(comorb['comorbidade'].nunique())} "
                 "comorbidade(s), em ordem de data")
     if comorb.empty:
         st.caption("Nenhuma comorbidade registrada.")
@@ -320,7 +322,7 @@ def comorbidities_tab(t, hide):
         tab = _without_empty(comorb, hide)
         st.dataframe(tab, hide_index=True, width="stretch", column_config=columns(
             tab, data="Data do evento clínico que registrou a comorbidade (dat_evento)"))
-    st.markdown(f"**Programas de cuidado** — {len(programs):,} programa(s) em que o paciente está "
+    st.markdown(f"**Programas de cuidado** — {thousands(len(programs))} programa(s) em que o paciente está "
                 "(linhas de cuidado e produtos; não são comorbidades)")
     if programs.empty:
         st.caption("Nenhum programa de cuidado.")
@@ -349,18 +351,11 @@ def _without_empty(df, hide):
     return df.dropna(axis=1, how="all") if hide else df
 
 
-def paged_table(t, hide):
+def events_table(t, hide):
     # colunas vazias são avaliadas no paciente inteiro, para não mudarem entre páginas
-    ev = _without_empty(t.relative_items()[MAIN_COLUMNS], hide)
-    c1, c2, c3 = st.columns([1, 1, 3])
-    size = c1.selectbox("Linhas por página", [10, 25, 50, 100], key=f"tam::{t.id_pessoa}")
-    n_pages = max(1, -(-len(ev) // size))
-    page = c2.number_input("Página", min_value=1, max_value=n_pages, value=1, step=1,
-                           key=f"pag::{t.id_pessoa}::{size}")
-    first = (page - 1) * size
-    c3.caption(f"Eventos {first + 1:,}–{min(first + size, len(ev)):,} de {len(ev):,} · página {page} de {n_pages}")
-    rows = ev.iloc[first:first + size]
-    st.dataframe(rows, hide_index=True, width="stretch", column_config=columns(rows))
+    items = t.relative_items()
+    ev = _without_empty(items[[c for c in MAIN_COLUMNS if c in items]], hide)
+    paged_table(ev, f"ev::{t.id_pessoa}", columns, noun="Eventos")
 
 
 @st.fragment
@@ -388,7 +383,7 @@ def patient():
                 if t.items.empty:
                     st.info("Sem eventos.")
                 else:
-                    paged_table(t, hide)
+                    events_table(t, hide)
             with tabs[1]:
                 comorbidities_tab(t, hide)
             with tabs[2]:
@@ -405,7 +400,7 @@ def patient():
                     if det.empty:
                         st.info(f"Sem registros em `{table}` para este paciente.")
                     else:
-                        st.caption(f"{len(det):,} linha(s) · {det.shape[1]} colunas")
+                        st.caption(f"{thousands(len(det))} linha(s) · {det.shape[1]} colunas")
                         det = _without_empty(det, hide)
                         st.dataframe(det, hide_index=True, width="stretch", column_config=columns(det))
 

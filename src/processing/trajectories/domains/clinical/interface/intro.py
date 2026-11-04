@@ -4,6 +4,8 @@ import re
 
 import streamlit as st
 
+from trajectories.core.formatting import br_number, thousands
+
 # Um só lugar para o significado de cada grupo (introdução, nota e tooltip do filtro usam isto).
 GROUP_TABLE = [
     {"group": "cancer_com_sentinela", "drg": "sim", "onco": "sim (ou CID)", "sankey": "**sim**",
@@ -40,7 +42,7 @@ GROUP_HELP = "\n\n".join(f"**{g}**: {t}" for g, t in MEANING.items())
 
 
 def _pct(n, total):
-    return f"{100 * n / total:.1f}%" if total else "-"
+    return br_number(100 * n / total, 1, suffix="%") if total else "-"
 
 
 def groups_table(counts, with_example=False):
@@ -52,7 +54,7 @@ def groups_table(counts, with_example=False):
         n = int(counts.get(g["group"], 0))
         text = g["summary"] + (f"<br>*Ex.: {g['example']}*" if with_example else "")
         lines.append(f"| `{g['group']}` | {g['drg']} | {g['onco']} | {g['sankey']} | "
-                     f"{n:,} ({_pct(n, total)}) | {text} |")
+                     f"{thousands(n)} ({_pct(n, total)}) | {text} |")
     return "\n".join(lines)
 
 
@@ -204,8 +206,8 @@ def intro(man):
     st.markdown(f"""
 Este app mostra a **trajetória de cada paciente**: todos os atendimentos clínicos (consultas,
 exames, procedimentos) registrados na view **requisitante** entre **{cfg['data_inicio'][:4]} e
-{cfg['data_fim'][:4]}**, em ordem de data. Ao todo, **{man.get('n_pacientes', 0):,} pacientes** e
-**{man.get('n_eventos', 0):,} eventos**.
+{cfg['data_fim'][:4]}**, em ordem de data. Ao todo, **{thousands(man.get('n_pacientes', 0))} pacientes** e
+**{thousands(man.get('n_eventos', 0))} eventos**.
 
 O foco é o **câncer de pulmão, próstata e colorretal**: o que aconteceu com o paciente nos
 meses **antes** do diagnóstico.
