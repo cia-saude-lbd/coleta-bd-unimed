@@ -38,7 +38,7 @@ from trajectories.domains.cost.interface.intro import (MEASURE_HELP, cost_by_can
                                                patient_guide)
 from trajectories.core.interface.cards import metric_cards, thousands  # noqa: E402
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
-from trajectories.core.interface.tables import paged_table, styled  # noqa: E402
+from trajectories.core.interface.tables import long_table, styled  # noqa: E402
 from trajectories.core.formatting import br_number  # noqa: E402
 from trajectories.domains.cost.query.cleaning import ProcedureCleaning  # noqa: E402
 from trajectories.domains.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
@@ -241,8 +241,9 @@ def chart(t):
     st.plotly_chart(t.cost_figure(period, start, end), width="stretch")
     st.caption(("Cada barra é um dia do ano escolhido (dias sem procedimento = 0). " if period == "day" else "")
                + "Vermelho = custo oncológico (biópsia, anatomopatológico, consulta com oncologista, "
-               "radioterapia...); azul = demais. Itens sem valor (material, medicamento, taxa, diária) não "
-               "entram no custo; o nº deles está na dica de cada barra.")
+               "radioterapia...); azul = demais. Só os itens com valor entram no custo (material, medicamento, "
+               "taxa e diária vêm sem valor); a dica de cada barra mostra quantos procedimentos houve e "
+               "quantos tinham valor.")
 
 
 PROCEDURE_COLUMNS = ["data", "rotulo", "cod_prod_med", "procedimento", "tipo", "custo", "oncologico", "tipo_atendimento",
@@ -292,14 +293,14 @@ def patient():
                 continue
             st.caption(f"{thousands(len(series))} {plural[period]} com procedimento (sem os períodos vazios)"
                        + (". É a base da previsão: o mensal é a soma destes dias." if period == "day" else ""))
-            paged_table(series, f"{period}::{pid}", columns, SERIES_FORMATS)
+            long_table(series, f"{period}::{pid}", columns, SERIES_FORMATS, noun=plural[period])
     with tabs[3]:
         if t.items.empty:
             st.info("Sem procedimentos.")
         else:
             proc = t.relative_items()
-            paged_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}",
-                        columns, SERIES_FORMATS)
+            long_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}",
+                       columns, SERIES_FORMATS, noun="procedimentos")
     with tabs[4]:
         fields = summary_fields(t.meta)
         summary = pd.DataFrame({"campo": fields.index,
@@ -313,10 +314,11 @@ with tab_patient:
     patient()
 
 with tab_cleaning:
-    counts = repo.quality().get("contagens", {})
-    cleaning_tab(ProcedureCleaning(repo.quality(), man), man, columns,
+    no_value = int(repo.quality().get("contagens", {}).get("procedimentos_sem_valor", 0))
+    cleaning = ProcedureCleaning(repo.quality(), man)
+    cleaning_tab(cleaning, man, columns,
                  final_help="linhas que viraram procedimento depois dos cortes abaixo (nada é colapsado: "
                             "cada cobrança conta)",
-                 extra_metrics=[("Sem valor", thousands(int(counts.get('procedimentos_sem_valor', 0))),
-                                 "vlr_unid_proced = -1 (material, medicamento, taxa, diária): não entram "
-                                 "no custo")])
+                 extra_metrics=[("Com valor", thousands(cleaning.final_rows - no_value),
+                                 "procedimentos com valor (os que entram no custo). Os demais vêm com "
+                                 f"vlr_unid_proced = -1 (material, medicamento, taxa, diária): {thousands(no_value)}")])

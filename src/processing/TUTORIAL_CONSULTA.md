@@ -1,7 +1,7 @@
 # Tutorial: consultar os dados processados e prepará-los para previsão
 
 Este tutorial mostra como **ler** os dois processamentos (clínico e custo) e como **montar os dados
-de treino e teste** para a previsão de custo bottom-up (diário → mês → ano). Todo o código usa só
+de treino e teste** para a previsão do custo mensal de cada paciente (mês → ano → câncer). Todo o código usa só
 pandas; no fim há o atalho com o pacote `trajectories`, que faz as mesmas leituras.
 
 O passo a passo de consulta, pronto para rodar, também está no notebook
@@ -42,30 +42,30 @@ estão ordenados por paciente: ler 1 paciente com `filters` é instantâneo.
 
 ## 2. O que tem em cada tabela (custo)
 
-### `series/diario/` — a base da previsão
+### `series/diario/`, `series/mensal/`, `series/anual/` — custo por período
 
 | coluna | o que é |
 |---|---|
 | `id_pessoa` | paciente |
 | `dia` | o dia (sem hora) |
-| `custo` | **custo total do dia** (R$): soma do custo dos itens com valor. **É o alvo da previsão.** |
+| `custo` | **custo total do dia** (R$): soma do custo dos itens com valor. No mensal, **é o alvo da previsão.** |
 | `custo_oncologico` | parte do `custo` que é oncológica (biópsia, anatomopatológico, consulta com oncologista, radioterapia...) |
 | `n_procedimentos` | itens cobrados no dia (com e sem valor) |
 | `n_sem_valor` | itens do dia sem valor (não entram no `custo`) |
 
-- **Só existem os dias com algum procedimento.** Para séries temporais, complete os outros dias
-  com 0 (seção 4.3).
 - `series/mensal/` (coluna `mes`, o 1º dia do mês) e `series/anual/` (coluna `ano`) têm as mesmas
-  medidas. Elas são a **soma exata** do diário, então servem de "real" para conferir as previsões.
+  medidas. São a **soma exata** do diário. **A previsão usa o mensal.**
+- **Só existem os períodos com algum procedimento.** Para séries temporais, complete os outros
+  com 0 (seção 4.4).
 
 ### `procedimentos/` — cada item cobrado
 
 `id_pessoa`, `data`, `cod_prod_med` e `procedimento` (código e descrição), `tipo` (HONORARIO,
 SERVICO COMPLEMENTAR, MATERIAL, MEDICAMENTO, TAXA, DIARIA, GABARITO), `custo`, `oncologico`,
 `rotulo` (grupo do procedimento), `cid`, `especialidade`, `tipo_atendimento`,
-`local_atendimento`, `id_prestador`... É daqui que saem as **principais variáveis da previsão**:
-o que o paciente vem fazendo, quanto isso custa e há quanto tempo (seção 4.4). O `custo` dos itens
-sem valor é vazio (`NaN`).
+`local_atendimento`, `id_prestador`... O `custo` dos itens sem valor é vazio (`NaN`). A previsão
+desta etapa não usa os procedimentos, só o custo mensal; eles servem para entender o custo de um
+paciente (o que ele fez em cada mês).
 
 > **Limitação importante:** material, medicamento, taxa, diária e gabarito vêm **sem valor** na view
 > (só ~41% das cobranças têm valor). O `custo` é, portanto, o custo **conhecido** (sobretudo
@@ -82,7 +82,7 @@ sem valor é vazio (`NaN`).
 | `sexo`, `data_nascimento`, `idade_no_sentinela` | cadastro |
 | `data_inclusao`, `data_exclusao` | entrada e saída do plano |
 | `n_comorbidades`, `comorbidades`, `cid_outro_cancer`, `n_internacoes_drg`... | outras características |
-| `custo_total`, `n_procedimentos`, `primeiro_procedimento`, `ultimo_procedimento` | **resumo do período inteiro** (ver o alerta de vazamento na seção 4.4) |
+| `custo_total`, `n_procedimentos`, `primeiro_procedimento`, `ultimo_procedimento` | **resumo do período inteiro**: não entram como variável (seção 4.5) |
 
 O significado de todas as colunas está na dica do cabeçalho das tabelas dos apps e em
 `trajectories/domains/cost/interface/dictionary.py`.
@@ -136,11 +136,20 @@ by_cancer = pd.read_parquet(COST / "series" / "por_cancer_mensal.parquet")
 
 ## 4. Preparar os dados para a previsão
 
-A previsão é **bottom-up**: prevê-se o custo de cada paciente **por dia** e soma-se para chegar ao
-mês, ao ano, ao câncer e ao total. A informação principal para isso é o **histórico de
-procedimentos** de cada paciente até a data de corte (seção 4.4): é o procedimento que dita o custo
-futuro. Esta seção monta tudo o que é comum aos modelos. A tarefa completa (modelos, métricas,
+A pergunta de pesquisa (PP1) é: **dado o diagnóstico de câncer de pulmão, próstata e colorretal,
+qual é o custo total projetado para o paciente no próximo ano e em horizontes mais longos (3 a 5
+anos)?** A previsão é do **custo mensal de cada paciente**, usando **só o custo e a data**: cada
+paciente é uma série temporal (custo × mês), e o modelo vê a série até a data de corte e prevê os
+meses seguintes. O custo do paciente em cada ano e no horizonte inteiro (1, 3 ou 5 anos), o de
+cada câncer e o total são a **soma** dos meses previstos (bottom-up). Esta seção monta tudo o que é comum aos modelos. A tarefa completa (modelos, métricas,
 relatório) está em [TAREFA_PREVISAO_BOTTOM_UP.md](TAREFA_PREVISAO_BOTTOM_UP.md).
+
+Há **dois cenários de histórico**, com os mesmos pacientes e o mesmo período a prever:
+
+| cenário | a série de cada paciente começa | o que se quer ver |
+|---|---|---|
+| `plano` | quando ele entrou no plano (ou jan/2015, início dos dados): **todos os dados do paciente** | histórico longo, com anos antes do câncer |
+| `sentinela` | no mês da sentinela (o diagnóstico, o primeiro vestígio de câncer): **só a partir do diagnóstico** | histórico curto, só a fase do câncer |
 
 ```python
 import numpy as np
@@ -150,6 +159,7 @@ from pathlib import Path
 COST = Path("/data/predicao-custo/custos")
 CANCERS = ["pulmao", "prostata", "colorretal"]
 SEED = 42
+DATA_START = pd.Timestamp("2015-01-01")         # início dos dados (manifesto.json: config.data_inicio)
 ```
 
 ### 4.1 Até quando vão os dados, e a data de corte
@@ -161,25 +171,35 @@ by_month = pd.read_parquet(COST / "series" / "por_cancer_mensal.parquet")
 total = by_month[by_month["cancer"] == "3 cânceres"].set_index("mes")[["custo", "n_pacientes"]]
 print(total.tail(8))      # último mês com dado; os últimos caem de repente? (atraso de faturamento)
 
-CUTOFF = pd.Timestamp("2024-12-31")             # último dia visto pelo modelo
-END_1M = CUTOFF + pd.offsets.MonthEnd(1)        # 1 mês à frente: o mês seguinte inteiro
-END_12M = CUTOFF + pd.offsets.MonthEnd(12)      # 1 ano à frente: os 12 meses seguintes
-HISTORY_START = CUTOFF - pd.DateOffset(years=3) + pd.Timedelta(days=1)   # 3 anos de histórico
+MONTHS = 12                                     # horizonte: 12 (próximo ano), 36 (3 anos) ou 60 (5 anos)
+CUTOFF = pd.Timestamp("2024-12-31")             # último dia visto pelo modelo (sempre 31/dez)
+END = CUTOFF + pd.offsets.MonthEnd(MONTHS)      # último mês previsto
 ```
 
+Cada horizonte tem o seu corte, para que os meses a prever existam na base (2015 a 2025):
+
+| horizonte | corte de teste | prevê |
+|---|---|---|
+| 12 meses (próximo ano) | 31/12/2024 | 2025 |
+| 36 meses (3 anos) | 31/12/2022 | 2023 a 2025 |
+| 60 meses (5 anos) | 31/12/2020 | 2021 a 2025 |
+
+Como o corte é sempre 31/dez, o "ano 1" do horizonte é o ano civil seguinte ao corte.
+
 > **Atraso de faturamento:** as contas dos últimos meses da base podem ainda não ter chegado todas.
-> Se `total.tail()` mostrar uma queda brusca no fim, não use esses meses como teste: recue o corte.
+> Se `total.tail()` mostrar uma queda brusca no fim, não use esses meses como teste: recue **todos**
+> os cortes.
 
 ### 4.2 Coorte: quem entra na previsão
 
 Pacientes com um dos 3 cânceres **já diagnosticados no corte** (sentinela até o corte) e que ainda
-estavam no plano no corte. O diagnóstico depois do corte é futuro: usar seria vazamento. Como o
-treino usa vários cortes do passado (seção 4.6), a coorte é uma função do corte.
+estavam no plano no corte. O diagnóstico depois do corte é futuro: usar seria vazamento. A coorte é
+a **mesma nos dois cenários**.
 
 ```python
 patients = pd.read_parquet(COST / "pacientes.parquet", columns=[
     "id_pessoa", *[f"cancer_{c}" for c in CANCERS], "tipo_cancer", "sentinela_data",
-    "sexo", "data_nascimento", "data_exclusao"])
+    "data_inclusao", "data_exclusao", "primeiro_procedimento"])
 has_cancer = patients[[f"cancer_{c}" for c in CANCERS]].any(axis=1)
 
 
@@ -200,214 +220,79 @@ print(cancer_of["cancer"].value_counts())
 ```
 
 Quem saiu do plano **depois** do corte continua na coorte: no momento da previsão não se sabe quem
-vai sair, e o custo zero depois da saída é um resultado real. Reporte esses pacientes à parte.
-
-### 4.3 Painel diário completo (os dias sem procedimento valem 0)
-
-```python
-def daily_panel(ids, start, end):
-    """(id_pessoa, dia) de start a end, todos os dias: dia sem procedimento = 0."""
-    s = pd.read_parquet(COST / "series" / "diario",
-                        columns=["id_pessoa", "dia", "custo", "custo_oncologico", "n_procedimentos"],
-                        filters=[("id_pessoa", "in", list(ids)), ("dia", ">=", start), ("dia", "<=", end)])
-    every = pd.MultiIndex.from_product([sorted(set(ids)), pd.date_range(start, end, freq="D")],
-                                       names=["id_pessoa", "dia"])
-    return s.set_index(["id_pessoa", "dia"]).reindex(every, fill_value=0)
-
-
-panel = daily_panel(cohort["id_pessoa"], HISTORY_START, END_12M)
-day = panel.index.get_level_values("dia")
-train = panel[day <= CUTOFF]                       # o que o modelo vê
-test_12m = panel[day > CUTOFF]                     # o "real" do horizonte de 1 ano
-test_1m = panel[(day > CUTOFF) & (day <= END_1M)]  # o "real" do horizonte de 1 mês
-
-print(f"{panel.shape[0]:,} linhas; {(panel['custo'] == 0).mean():.1%} dos dias sem custo")
-```
-
-O painel tem `n_pacientes × n_dias` linhas (ex.: 20 mil pacientes × 4 anos ≈ 29 milhões de linhas,
-~1 GB). Se faltar memória, encurte o histórico ou processe os pacientes em lotes (por bucket).
-
-O índice `(id_pessoa, dia)` é o formato de **painel** do sktime: dá para passar `train[["custo"]]`
-direto para um forecaster.
-
-### 4.4 Procedimentos: o que dita o custo futuro
-
-O custo de um dia é a soma dos procedimentos feitos nele, e o valor de cada procedimento é
-praticamente **fixo pelo código** (na amostra, o mesmo `cod_prod_med` tem sempre o mesmo valor).
-Por isso, o que o paciente **vem fazendo** é a principal informação sobre o que ele vai gastar.
-Quem está no meio da radioterapia, entre ciclos de quimioterapia ou acabou de operar tem um custo
-futuro muito diferente de quem só faz exames de controle, ainda que os dois tenham gastado o mesmo
-no último ano.
+vai sair, e o custo zero depois da saída é um resultado real. Reporte esses pacientes à parte. **Em 3
+e 5 anos isso pesa muito** (saída do plano, óbito): muitos pacientes não chegam ao fim do horizonte.
 
 ```python
-PROC_COLUMNS = ["id_pessoa", "data", "cod_prod_med", "rotulo", "tipo", "custo", "oncologico"]
-
-
-def read_procedures(ids, start, end):
-    """Procedimentos (1 linha por item cobrado) dos pacientes entre start e end."""
-    p = pd.read_parquet(COST / "procedimentos", columns=PROC_COLUMNS,
-                        filters=[("id_pessoa", "in", list(ids)), ("data", ">=", start), ("data", "<=", end)])
-    return p.assign(dia=p["data"].dt.normalize())
-
-
-# todos os pacientes com câncer (a coorte muda com o corte), do início do histórico ao corte
-proc = read_procedures(patients.loc[has_cancer, "id_pessoa"], HISTORY_START, CUTOFF)
-
-# o código define o valor? (coeficiente de variação do valor por código; ~0 = valor fixo)
-price = proc[proc["custo"] > 0].groupby("cod_prod_med")["custo"]
-print((price.std() / price.mean()).describe())
-
-# os grupos de procedimento que mais pesam no custo (escolhidos SÓ com o histórico até o corte)
-print(proc.groupby("rotulo")["custo"].sum().sort_values(ascending=False).head(20))
-GROUPS = proc.groupby("rotulo")["custo"].sum().nlargest(15).index.tolist()
+# quem sai do plano dentro do horizonte (para reportar à parte)
+left = cohort.set_index("id_pessoa")["data_exclusao"].between(CUTOFF, END, inclusive="right")
+print(f"{left.mean():.0%} saem do plano no horizonte de {MONTHS} meses")
 ```
 
-- **Grupo** é o `rotulo` (quimioterapia, radioterapia, biópsia, tomografia, consulta,
-  internação...). Os demais rótulos viram `"demais"`. Quantos grupos usar é um hiperparâmetro; os
-  códigos (`cod_prod_med`) mais caros podem entrar como grupos próprios.
-- Os itens **sem valor** (material, medicamento, taxa...) não têm custo, mas **contam**: a
-  quantidade deles também diz o que o paciente está fazendo.
-
-O **retrato do paciente no corte**: para cada grupo, quantos procedimentos fez e quanto custaram nos
-últimos 30, 90 e 365 dias, e há quantos dias fez o último. O grupo `"total"` é o custo do paciente
-inteiro, e `"oncologico"` são os itens oncológicos.
+### 4.3 O início da série em cada cenário
 
 ```python
-WINDOWS = (30, 90, 365)
+month = lambda d: d.dt.to_period("M").dt.start_time              # data -> 1º dia do mês
 
-
-def procedure_features(proc, cut, groups=GROUPS, windows=WINDOWS):
-    """Procedimentos até o corte -> 1 linha por paciente: n_<janela>_<grupo>, custo_<janela>_<grupo>
-    e dias_desde_<grupo> (dias desde o último; max(windows) se não fez na janela mais longa)."""
-    p = proc[(proc["dia"] <= cut) & (proc["dia"] > cut - pd.Timedelta(days=max(windows)))]
-    p = p.assign(dias_atras=(cut - p["dia"]).dt.days,
-                 grupo=p["rotulo"].where(p["rotulo"].isin(groups), "demais"))
-    long = pd.concat([p, p.assign(grupo="total"), p[p["oncologico"]].assign(grupo="oncologico")])
-    parts = {}
-    for w in windows:
-        g = long[long["dias_atras"] < w].groupby(["id_pessoa", "grupo"])
-        parts[f"n_{w}d"] = g.size().unstack()
-        parts[f"custo_{w}d"] = g["custo"].sum().unstack()
-    parts["dias_desde"] = long.groupby(["id_pessoa", "grupo"])["dias_atras"].min().unstack()
-    names = [*groups, "demais", "total", "oncologico"]            # as mesmas colunas em todo corte
-    feats = pd.concat({k: v.reindex(columns=names) for k, v in parts.items()}, axis=1)
-    feats.columns = [f"{k}_{g}" for k, g in feats.columns]
-    return feats
-
-
-procedure_features(proc, CUTOFF).filter(like="quimioterapia").head()
+c = cohort.set_index("id_pessoa")
+sentinel_month = month(c["sentinela_data"])
+plan_month = month(c["data_inclusao"]).clip(lower=DATA_START)
+STARTS = {
+    # entrada no plano; sem a data, o 1º procedimento; nunca depois da sentinela
+    "plano": pd.concat([plan_month, month(c["primeiro_procedimento"]), sentinel_month], axis=1).min(axis=1),
+    "sentinela": sentinel_month,
+}
 ```
 
-**Sem vazamento:** `proc` só vai até o corte, e `procedure_features` ainda filtra `dia <= cut`. Na
-validação e no backtesting, cada corte vê só os procedimentos até ele.
+- `data_inclusao` pode faltar ou vir depois da sentinela (cadastro com mais de uma carteirinha).
+  Por isso o início do `plano` é o mais cedo entre a entrada no plano, o 1º procedimento e a
+  sentinela.
+- No cenário `sentinela`, quem foi diagnosticado perto do corte tem **poucos meses** de série (às
+  vezes 1). Esse é um dos pontos a observar: como cada modelo lida com séries curtas.
 
-### 4.5 Outras variáveis, e o que vaza o futuro
-
-**Só pode entrar o que se sabia no dia do corte.** Cuidado com as colunas de `pacientes.parquet`
-que resumem o período inteiro:
-
-| coluna | problema | o que fazer |
-|---|---|---|
-| `custo_total`, `n_procedimentos`, `n_sem_valor`, `n_dias_com_procedimento` | incluem o futuro | usar `procedure_features` (até o corte) |
-| `ultimo_procedimento`, `primeiro_onco_*` | podem ser depois do corte | idem (`dias_desde_*`) |
-| `sentinela_data`, `cid_*_data` | podem ser depois do corte | a coorte já exige sentinela ≤ corte |
-| `n_comorbidades`, `comorbidades` | comorbidades com data depois do corte | recontar em `detalhes/comorbidades` com `data <= corte` |
-| `data_exclusao` | é futuro se for depois do corte | não usar como variável |
-
-Do paciente entram idade no corte, sexo, tipo de câncer e dias desde a sentinela. Do **dia
-previsto** entram as variáveis conhecidas antes de acontecer: dia da semana, mês, feriado e
-quantos dias depois do corte ele está.
-
-### 4.6 Tabela de treino: o retrato no corte → o custo de cada dia seguinte
-
-Os procedimentos do futuro não são conhecidos, então o modelo não pode usá-los dia a dia. Ele
-recebe o **retrato no corte** e a **distância** até o dia previsto (`h`), e prevê o custo daquele
-dia (previsão **direta**, sem recursão):
-
-```
-corte c ── retrato: procedimentos e custo até c, dados do paciente ──┐
-                                                                     ├──▶ custo do dia c + h
-dia c + h ── h (1 a 365), dia da semana, mês, dias desde a sentinela ┘
-```
-
-O modelo aprende, por exemplo, que "quem fez 15 sessões de radioterapia nos últimos 30 dias ainda
-tem custo alto nos próximos 10 a 20 dias e depois cai", ou que "quem está em quimioterapia tem
-custo de novo a cada ~21 dias".
+### 4.4 Painel mensal completo (os meses sem procedimento valem 0)
 
 ```python
-def snapshot(cut, ids):
-    """Retrato de cada paciente no corte: procedimentos até o corte + dados do paciente."""
-    f = procedure_features(proc, cut).reindex(ids)
-    f = f.fillna({c: max(WINDOWS) if c.startswith("dias_desde") else 0 for c in f.columns})
-    pat = patients.set_index("id_pessoa").loc[ids]
-    f["idade_no_corte"] = (cut - pat["data_nascimento"]).dt.days / 365.25
-    f["sexo_m"] = pat["sexo"].map({"F": 0.0, "M": 1.0}).astype(float)
-    f["dias_desde_sentinela_no_corte"] = (cut - pat["sentinela_data"]).dt.days
-    for c in CANCERS:
-        f[f"cancer_{c}"] = pat[f"cancer_{c}"].astype(float)
-    return f
+def monthly_panel(starts, end):
+    """(id_pessoa, mes): de cada início até `end`, todos os meses; mês sem procedimento = 0."""
+    s = pd.read_parquet(COST / "series" / "mensal", columns=["id_pessoa", "mes", "custo"],
+                        filters=[("id_pessoa", "in", list(starts.index)), ("mes", "<=", end)])
+    every = pd.MultiIndex.from_tuples(
+        [(pid, m) for pid, start in starts.items() for m in pd.date_range(start, end, freq="MS")],
+        names=["id_pessoa", "mes"])
+    return s.set_index(["id_pessoa", "mes"])["custo"].reindex(every, fill_value=0).to_frame()
 
 
-def direct_rows(cut, end, ids):
-    """1 linha por paciente × dia de (cut, end]: o retrato no corte + h + calendário do dia."""
-    snap = snapshot(cut, ids)
-    days = pd.date_range(cut + pd.Timedelta(days=1), end, freq="D")
-    idx = pd.MultiIndex.from_product([snap.index, days], names=["id_pessoa", "dia"])
-    X = snap.reindex(idx.get_level_values("id_pessoa")).set_axis(idx).astype("float32")
-    d = idx.get_level_values("dia")
-    X["h"] = (d - cut).days
-    X["dia_semana"] = d.dayofweek
-    X["mes"] = d.month
-    X["dias_desde_sentinela"] = X["dias_desde_sentinela_no_corte"] + X["h"]
-    return X
+panels = {name: monthly_panel(starts, END) for name, starts in STARTS.items()}
+train = {name: p[p.index.get_level_values("mes") <= CUTOFF] for name, p in panels.items()}
+
+# o "real" do horizonte é o mesmo nos dois cenários (os meses depois do corte)
+test = panels["plano"][panels["plano"].index.get_level_values("mes") > CUTOFF]
+
+for name, t in train.items():
+    n = t.groupby("id_pessoa").size()
+    print(f"{name}: {len(n):,} pacientes; meses de histórico: mediana {n.median():.0f}, mínimo {n.min()}, "
+          f"máximo {n.max()}; {(n < 12).mean():.0%} com menos de 12 meses")
 ```
 
-**Treino com vários cortes do passado.** Cada corte de treino dá um retrato e o custo real dos dias
-seguintes. O alvo de **todo** corte de treino precisa terminar até o `CUTOFF`: depois dele é o teste.
+O índice `(id_pessoa, mes)` é o formato de **painel** do sktime: dá para passar `train["plano"]`
+direto para um forecaster. As séries têm tamanhos diferentes (cada uma começa num mês).
 
-```python
-ZERO_FRAC = 0.1          # fração dos dias sem custo mantida no treino (hiperparâmetro)
-rng = np.random.default_rng(SEED)
+### 4.5 Variáveis: só o custo e a data
 
+Nesta tarefa, **nada além do custo e da data** entra no modelo. Do custo, só os meses **até o
+corte**; da data, o que se sabe antes de o mês acontecer:
 
-def training_table(cuts, months):
-    """Linhas (retrato no corte, dia seguinte) de vários cortes; alvo = custo do dia em R$.
-    Mantém todos os dias com custo e ZERO_FRAC dos dias sem custo, com peso 1/ZERO_FRAC."""
-    parts = []
-    for cut in cuts:
-        end = cut + pd.offsets.MonthEnd(months)
-        assert end <= CUTOFF, "o alvo do treino não pode passar do corte"
-        ids = cohort_at(cut)["id_pessoa"]
-        X = direct_rows(cut, end, ids)
-        y = daily_panel(ids, cut + pd.Timedelta(days=1), end)["custo"].reindex(X.index, fill_value=0)
-        keep = (y > 0) | (rng.random(len(y)) < ZERO_FRAC)
-        parts.append(X[keep].assign(custo=y[keep], peso=np.where(y[keep] > 0, 1.0, 1 / ZERO_FRAC),
-                                    corte=cut))
-    return pd.concat(parts)
+| variável | de onde vem |
+|---|---|
+| custo dos meses anteriores (lags), médias dos últimos 3/6/12 meses | a própria série, até o corte |
+| mês do ano (1 a 12) | a data do mês previsto |
+| meses desde o início da série | a data: no cenário `sentinela`, é o tempo desde o diagnóstico |
 
+As colunas de `pacientes.parquet` (`custo_total`, `n_procedimentos`, comorbidades...) **não
+entram**. Muitas resumem o período inteiro e vazariam o futuro.
 
-cuts_1m = pd.date_range(end=CUTOFF - pd.offsets.MonthEnd(1), periods=12, freq="ME")    # 12 fins de mês
-cuts_12m = pd.date_range(end=CUTOFF - pd.offsets.MonthEnd(12), periods=4, freq="QE")   # 4 trimestres
-train_1m = training_table(cuts_1m, 1)          # para o modelo de 1 mês à frente
-train_12m = training_table(cuts_12m, 12)       # para o modelo de 1 ano à frente
-
-FEATURES = [c for c in train_1m.columns if c not in ("custo", "peso", "corte")]
-X_test_1m = direct_rows(CUTOFF, END_1M, cohort["id_pessoa"])[FEATURES]
-X_test_12m = direct_rows(CUTOFF, END_12M, cohort["id_pessoa"])[FEATURES]
-```
-
-- O 1º corte de treino precisa de 1 ano de procedimentos antes dele (`max(WINDOWS)`): com
-  `HISTORY_START` 3 anos antes do `CUTOFF`, os cortes acima cabem.
-- **Memória:** cada corte gera `pacientes × dias` linhas, com ~130 variáveis. Por isso o treino
-  guarda só uma fração dos dias sem custo (com o peso que compensa) e as variáveis em `float32`. Se
-  ainda não couber, use menos grupos ou uma amostra fixa de pacientes (`SEED`). O teste
-  (`X_test_*`) não é amostrado.
-- `sexo_m` e `idade_no_corte` ficam vazios (`NaN`) quando o cadastro não tem o dado. LightGBM,
-  XGBoost e CatBoost aceitam `NaN`; para o Extra Trees, preencha antes (ex.: com a mediana do treino).
-- O modelo é qualquer regressor com `sample_weight`:
-  `model.fit(train_1m[FEATURES], train_1m["custo"], sample_weight=train_1m["peso"])`.
-
-### 4.7 Formato padrão das previsões
+### 4.6 Formato padrão das previsões
 
 Todos os modelos gravam as previsões **no mesmo formato**, para que a comparação, as métricas e a
 interface usem o mesmo código:
@@ -415,44 +300,48 @@ interface usem o mesmo código:
 | coluna | exemplo |
 |---|---|
 | `id_pessoa` | 196573 |
-| `dia` | 2025-01-01 |
-| `previsto` | custo previsto no dia (R$, **na escala original**, ≥ 0) |
+| `mes` | 2025-01-01 (1º dia do mês) |
+| `previsto` | custo previsto no mês (R$, **na escala original**, ≥ 0) |
 | `modelo` | `"lightgbm_global"` |
+| `cenario` | `"plano"` ou `"sentinela"` |
 | `corte` | 2024-12-31 |
-| `horizonte` | `"1m"` ou `"12m"` |
+| `horizonte` | `"12m"`, `"36m"` ou `"60m"` |
 
 ```python
-# exemplo: baseline "média diária dos últimos 90 dias", repetida em todo o horizonte
-last_90 = train[train.index.get_level_values("dia") > CUTOFF - pd.Timedelta(days=90)]
-mean_90 = last_90["custo"].groupby("id_pessoa").mean()
-pred = test_12m[[]].reset_index()
-pred["previsto"] = pred["id_pessoa"].map(mean_90).fillna(0)
-pred = pred.assign(modelo="media_90d", corte=CUTOFF, horizonte="12m")
-pred.to_parquet("previsoes_media_90d_2024-12-31.parquet", index=False)
+# exemplo: baseline "média mensal dos últimos 12 meses", repetida em todo o horizonte
+def mean_last(history, months):
+    recent = history[history.index.get_level_values("mes") > CUTOFF - pd.DateOffset(months=months)]
+    return recent["custo"].groupby("id_pessoa").mean()
+
+
+pred = test[[]].reset_index()
+pred["previsto"] = pred["id_pessoa"].map(mean_last(train["plano"], 12)).fillna(0)
+pred = pred.assign(modelo="media_12m", cenario="plano", corte=CUTOFF, horizonte=f"{MONTHS}m")
+pred.to_parquet(f"previsoes_media_12m_plano_{MONTHS}m_{CUTOFF:%Y-%m-%d}.parquet", index=False)
 ```
 
-### 4.8 Bottom-up: do dia ao mês, ao ano e ao câncer
+### 4.7 Bottom-up: do mês ao ano, ao horizonte e ao câncer
 
 ```python
-def by_period(daily, value, period=None):
-    """Soma diária -> por paciente e mês (period="M") ou no horizonte inteiro (period=None)."""
-    d = daily.reset_index() if "dia" not in daily.columns else daily
-    keys = ["id_pessoa"] + ([d["dia"].dt.to_period(period).dt.start_time.rename("mes")] if period else [])
-    return d.groupby(keys)[value].sum()
+real_month = test["custo"]                                                 # paciente x mês
+pred_month = pred.set_index(["id_pessoa", "mes"])["previsto"].reindex(real_month.index, fill_value=0)
 
+# paciente x ano do horizonte (1 = o ano seguinte ao corte, ..., 5)
+year_n = real_month.index.get_level_values("mes").year - CUTOFF.year
+real_by_year = real_month.groupby(["id_pessoa", year_n.rename("ano_horizonte")]).sum()
+pred_by_year = pred_month.groupby(["id_pessoa", year_n.rename("ano_horizonte")]).sum()
 
-real_month = by_period(test_12m, "custo", "M")                       # paciente x mês
-pred_month = by_period(pred, "previsto", "M").reindex(real_month.index, fill_value=0)
-real_year = by_period(test_12m, "custo")                             # paciente: total dos 12 meses
-pred_year = by_period(pred, "previsto").reindex(real_year.index, fill_value=0)
+# paciente: o custo total no horizonte inteiro (a resposta da PP1)
+real_year = real_month.groupby("id_pessoa").sum()
+pred_year = pred_month.groupby("id_pessoa").sum()
 
 # por câncer e mês (montante): quem tem 2 tipos entra nos 2
-month = (pd.DataFrame({"real": real_month, "previsto": pred_month}).reset_index()
-         .merge(cancer_of, on="id_pessoa"))
-cancer_month = month.groupby(["cancer", "mes"])[["real", "previsto"]].sum()
+month_tab = (pd.DataFrame({"real": real_month, "previsto": pred_month}).reset_index()
+             .merge(cancer_of, on="id_pessoa"))
+cancer_month = month_tab.groupby(["cancer", "mes"])[["real", "previsto"]].sum()
 ```
 
-### 4.9 Métricas
+### 4.8 Métricas
 
 ```python
 def metrics(real, pred):
@@ -468,12 +357,22 @@ def metrics(real, pred):
     })
 
 
-metrics(real_year, pred_year)                                   # paciente, 1 ano à frente
+metrics(real_month, pred_month)                                 # paciente-mês
+metrics(real_year, pred_year)                                   # paciente: total do horizonte (1, 3 ou 5 anos)
+
+# como o erro cresce com a distância: uma linha por ano do horizonte
+pd.DataFrame({"real": real_by_year, "previsto": pred_by_year}).groupby("ano_horizonte")     .apply(lambda g: metrics(g["real"], g["previsto"]), include_groups=False)
 year = pd.DataFrame({"real": real_year, "previsto": pred_year}).reset_index().merge(cancer_of, on="id_pessoa")
 year.groupby("cancer").apply(lambda g: metrics(g["real"], g["previsto"]), include_groups=False)
+
+# pelo tamanho do histórico (o ponto central da comparação entre os cenários)
+length = train["sentinela"].groupby("id_pessoa").size()
+band = pd.cut(length, [0, 3, 6, 12, 24, np.inf], labels=["1-3", "4-6", "7-12", "13-24", "25+"])
+year.assign(meses_desde_sentinela=year["id_pessoa"].map(band)).groupby("meses_desde_sentinela", observed=True) \
+    .apply(lambda g: metrics(g["real"], g["previsto"]), include_groups=False)
 ```
 
-### 4.10 Gráfico de linha: custo total por câncer, real × previsto
+### 4.9 Gráfico de linha: custo total por câncer, real × previsto
 
 O mesmo gráfico da aba **Custo por câncer** do app, com o histórico, o real do horizonte (linha
 contínua) e a previsão (tracejada).
@@ -481,7 +380,7 @@ contínua) e a previsão (tracejada).
 ```python
 import plotly.graph_objects as go
 
-hist_month = (by_period(train, "custo", "M").reset_index().merge(cancer_of, on="id_pessoa")
+hist_month = (train["plano"]["custo"].reset_index().merge(cancer_of, on="id_pessoa")
               .groupby(["cancer", "mes"])["custo"].sum())
 fig = go.Figure()
 for cancer in cancer_month.index.unique("cancer"):
@@ -491,9 +390,13 @@ for cancer in cancer_month.index.unique("cancer"):
     fig.add_trace(go.Scatter(x=t.index, y=t["previsto"], name=f"{cancer} (previsto)",
                              mode="lines+markers", line=dict(dash="dash")))
 fig.add_vline(x=CUTOFF, line_dash="dot", line_color="gray")
-fig.update_layout(yaxis_title="custo total por mês (R$)", hovermode="x unified", height=450)
+fig.update_layout(yaxis_title="custo total por mês (R$)", hovermode="x unified", height=450,
+                  separators=",.")                      # números no padrão brasileiro
 fig.show()
 ```
+
+O histórico do gráfico vem do cenário `plano`, que tem os meses antes do diagnóstico. No
+`sentinela`, cada paciente só entra na soma a partir do diagnóstico.
 
 ---
 

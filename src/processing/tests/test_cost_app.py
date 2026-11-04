@@ -59,7 +59,7 @@ def test_cost_app_patient(cost, monkeypatch):
     at = _open(cost, monkeypatch)
     # padrão: grupo "cancer_com_sentinela", o paciente de maior custo (id 1, R$ 50)
     assert _metric(at, "Custo total (R$)") == "R$ 50,00"
-    assert _metric(at, "Procedimentos") == "6" and _metric(at, "Sem valor") == "1 (17%)"
+    assert _metric(at, "Procedimentos") == "6" and _metric(at, "Com valor") == "5 (83%)"
     assert {"Custo por dia", "Custo por mês", "Custo por ano", "Procedimentos", "Resumo"} <= {t.label for t in at.tabs}
     assert next(r for r in at.radio if r.key == "cancer::periodo").options == ["mês", "ano"]   # por câncer: sem dia
     per = next(r for r in at.radio if r.key == "per::1")
@@ -80,7 +80,7 @@ def test_cost_app_cleaning(cost, monkeypatch):
     at = _open(cost, monkeypatch)
     # a mesma aba do clínico: métricas, cascata, dimensões, grupos
     assert _metric(at, "Linhas lidas (requisitante)") == "23" and _metric(at, "Procedimentos finais") == "19"
-    assert "2" in [m.value for m in at.metric if m.label == "Sem valor"]   # (o card do paciente também tem um)
+    assert "17" in [m.value for m in at.metric if m.label == "Com valor"]  # 19 finais - 2 sem valor
     assert any(s.value == "Do requisitante aos procedimentos" for s in at.subheader)
     assert any("pessoa" in d.value.columns for d in at.dataframe)                      # dimensões
     groups = next(d.value for d in at.dataframe if "critério" in d.value.columns)
@@ -95,22 +95,17 @@ def test_cost_app_asks_for_series_when_missing(cost, monkeypatch):
     assert any("cost process --patients-only" in w.value for w in at.warning)
 
 
-def test_cost_app_tables_sort_and_filter_every_row(cost, monkeypatch):
-    """Ordenar e filtrar valem para a tabela inteira (antes da paginação), não só para a página."""
+def test_cost_app_tables_whole_and_filtered(cost, monkeypatch):
+    """A tabela vai inteira (o cabeçalho ordena todas as linhas); o filtro por coluna também vale
+    para todas."""
     at = _open(cost, monkeypatch)
 
     def procedures():
         return next(d.value for d in at.dataframe if {"cod_prod_med", "tipo", "tipo_atendimento"} <= set(d.value.columns))
 
-    every = procedures()
-    assert len(every) == 6
-    next(s for s in at.selectbox if s.key == "ord::proc::1").set_value("custo").run()
-    next(t for t in at.toggle if t.key == "desc::proc::1").set_value(True).run()
-    assert not at.exception, at.exception
-    costs = procedures()["custo"]
-    assert costs.iloc[0] == every["custo"].max() and costs.isna().iloc[-1]     # sem valor vai para o fim
+    assert len(procedures()) == 6                                              # sem paginação
     next(s for s in at.selectbox if s.key == "fcol::proc::1").set_value("tipo").run()
     next(t for t in at.text_input if t.key == "ftxt::proc::1").set_value("material").run()
     assert not at.exception, at.exception
     assert procedures()["tipo"].str.contains("MATERIAL", case=False).all()
-    assert any("no total" in c.value for c in at.caption)
+    assert any("de 6 procedimentos" in c.value for c in at.caption)

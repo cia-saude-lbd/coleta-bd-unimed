@@ -156,8 +156,8 @@ def patient_guide():
   altura total da barra é o custo total.
 - No **dia**, o gráfico mostra **um ano por vez** (escolha em *Ano*; começa no ano da sentinela).
 - A linha **tracejada vermelha** é o **sentinela** (a data que tratamos como o diagnóstico).
-- Passe o mouse numa barra para ver quantos procedimentos houve e quantos vieram **sem valor**
-  (medicamentos, materiais, diárias: não entram no custo).
+- Passe o mouse numa barra para ver quantos procedimentos houve e quantos tinham **valor** (só
+  esses entram no custo; medicamentos, materiais e diárias vêm sem valor).
 - Nas abas abaixo: **Custo por dia**, **por mês** e **por ano** (só os períodos com procedimento;
   o mensal é a soma dos dias e o anual a soma dos meses),
   **Procedimentos** (cada item cobrado, com o seu custo) e **Resumo**.

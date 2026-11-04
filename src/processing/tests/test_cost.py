@@ -83,7 +83,7 @@ def test_patient_cost_series_per_month_and_year(cost):
     days = t.cost_figure("day", pd.Timestamp("2020-01-01"), pd.Timestamp("2020-12-31"))   # 1 ano no diário
     assert len(days.data[0].x) == 366 and sum(days.data[0].y) == 20              # o ano todo; vazios = 0
     c = t.cards()
-    assert c["Custo total (R$)"] == 50 and c["Procedimentos"] == 6 and c["Sem valor"] == "1 (17%)"
+    assert c["Custo total (R$)"] == 50 and c["Procedimentos"] == 6 and c["Com valor"] == "5 (83%)"
     assert fill_gaps(t.monthly, "month").equals(month)
 
 

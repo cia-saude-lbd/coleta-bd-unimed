@@ -3,6 +3,7 @@ gravadas em series/ (por paciente, por dia, mês e ano, e por câncer, por mês 
 "day", "month" ou "year"; as colunas gravadas são "dia", "mes" e "ano"."""
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from trajectories.config.config import PROCESSINGS, default_output, resolve_views_base
@@ -62,11 +63,11 @@ class CostTrajectory(Trajectory):
         """Os cards no topo da aba Paciente (o app mostra exatamente estes)."""
         m = self.meta
         n = len(self.items)
-        no_value = int(self.items["custo"].isna().sum()) if n else 0
+        valued = int(self.items["custo"].notna().sum()) if n else 0
         return pd.Series({
             "Grupo": m.get("grupo"), "Câncer": m.get("tipo_cancer"), "Sentinela": self.sentinel,
             "Custo total (R$)": float(self.monthly["custo"].sum()) if len(self.monthly) else 0.0,
-            "Procedimentos": n, "Sem valor": f"{thousands(no_value)} ({100 * no_value / n:.0f}%)" if n else "-",
+            "Procedimentos": n, "Com valor": f"{thousands(valued)} ({100 * valued / n:.0f}%)" if n else "-",
         }, dtype=object)
 
     def summary(self):
@@ -86,9 +87,9 @@ class CostTrajectory(Trajectory):
         col = PERIOD_COLUMN[period]
         s = fill_gaps(self.cost_series(period, complete=False), period, start, end)
         others = s["custo"] - s["custo_oncologico"]
-        extra = s[["n_procedimentos", "n_sem_valor"]].to_numpy()
+        extra = np.column_stack([s["n_procedimentos"], s["n_procedimentos"] - s["n_sem_valor"]])
         tip = ("R$ %{y:,.2f}<br>procedimentos no " + PERIOD_LABEL[period] + ": %{customdata[0]:,}"
-               "<br>sem valor: %{customdata[1]:,}<extra>%{fullData.name}</extra>")
+               "<br>com valor: %{customdata[1]:,}<extra>%{fullData.name}</extra>")
         fig = go.Figure([
             go.Bar(x=s[col], y=s["custo_oncologico"], name="oncológico", marker_color=ONCO_COLOR,
                    customdata=extra, hovertemplate=tip),
