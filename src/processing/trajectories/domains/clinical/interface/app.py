@@ -1,7 +1,7 @@
 """Explorador de trajetórias (Streamlit). Abrir com `python main.py clinical app`.
 Aba Introdução: como ler o app, como o câncer é identificado, os 4 grupos, cuidados.
 Aba Sankey: uma caixa de filtro por período antes da sentinela (o mais próximo primeiro).
-Aba Paciente: escolher um paciente; gráfico de eventos e tabela de eventos.
+Aba Paciente: escolher um paciente; gráfico de eventos e tabela paginada.
 Aba Limpeza dos dados: o que foi descartado, colapsado ou removido no processamento.
 
 Desempenho: cada aba é um fragment (um clique reexecuta só a própria aba) e tudo que lê disco
@@ -42,7 +42,7 @@ from trajectories.config.rules import in_group_order  # noqa: E402
 from trajectories.config.storage import FORMAT_VERSION  # noqa: E402
 from trajectories.core.interface.cards import metric_cards, thousands  # noqa: E402
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
-from trajectories.core.interface.tables import long_table, styled  # noqa: E402
+from trajectories.core.interface.tables import paged_table, styled  # noqa: E402
 from trajectories.core.query.repository import Trajectory, TrajectoryRepository  # noqa: E402
 
 st.set_page_config(page_title="Trajetórias", layout="wide")
@@ -354,7 +354,7 @@ def _without_empty(df, hide):
 def events_table(t, hide):
     items = t.relative_items()
     ev = _without_empty(items[[c for c in MAIN_COLUMNS if c in items]], hide)
-    long_table(ev, f"ev::{t.id_pessoa}", columns, noun="eventos")
+    paged_table(ev, f"ev::{t.id_pessoa}", columns, noun="eventos")
 
 
 @st.fragment

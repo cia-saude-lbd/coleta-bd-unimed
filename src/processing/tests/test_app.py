@@ -34,7 +34,7 @@ def test_app_patient_dashboard(repo, monkeypatch):
     assert _metric(at, "Grupo") == "cancer_com_sentinela"
     assert _metric(at, "Eventos") == "4"
     assert _metric(at, "Sentinela") == "10/01/2020"
-    assert any(c.value.startswith("4 eventos.") for c in at.caption)   # a tabela inteira
+    assert any("de 4 · página 1 de 1" in c.value for c in at.caption)   # tabela paginada
     assert len(at.get("plotly_chart")) >= 2                              # Sankey + linhas
 
     at.text_input[0].set_value("2").run()                                # busca por id

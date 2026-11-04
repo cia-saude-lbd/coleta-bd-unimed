@@ -38,7 +38,7 @@ from trajectories.domains.cost.interface.intro import (MEASURE_HELP, cost_by_can
                                                patient_guide)
 from trajectories.core.interface.cards import metric_cards, thousands  # noqa: E402
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
-from trajectories.core.interface.tables import long_table, styled  # noqa: E402
+from trajectories.core.interface.tables import paged_table, styled  # noqa: E402
 from trajectories.core.formatting import br_number  # noqa: E402
 from trajectories.domains.cost.query.cleaning import ProcedureCleaning  # noqa: E402
 from trajectories.domains.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
@@ -293,13 +293,13 @@ def patient():
                 continue
             st.caption(f"{thousands(len(series))} {plural[period]} com procedimento (sem os períodos vazios)"
                        + (". É a base da previsão: o mensal é a soma destes dias." if period == "day" else ""))
-            long_table(series, f"{period}::{pid}", columns, SERIES_FORMATS, noun=plural[period])
+            paged_table(series, f"{period}::{pid}", columns, SERIES_FORMATS, noun=plural[period])
     with tabs[3]:
         if t.items.empty:
             st.info("Sem procedimentos.")
         else:
             proc = t.relative_items()
-            long_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}",
+            paged_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}",
                        columns, SERIES_FORMATS, noun="procedimentos")
     with tabs[4]:
         fields = summary_fields(t.meta)

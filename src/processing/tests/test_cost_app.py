@@ -95,17 +95,22 @@ def test_cost_app_asks_for_series_when_missing(cost, monkeypatch):
     assert any("cost process --patients-only" in w.value for w in at.warning)
 
 
-def test_cost_app_tables_whole_and_filtered(cost, monkeypatch):
-    """A tabela vai inteira (o cabeçalho ordena todas as linhas); o filtro por coluna também vale
-    para todas."""
+def test_cost_app_tables_sort_and_filter_every_row(cost, monkeypatch):
+    """Paginada, mas "Ordenar por" e o filtro valem para a tabela inteira (antes de cortar a página)."""
     at = _open(cost, monkeypatch)
 
     def procedures():
         return next(d.value for d in at.dataframe if {"cod_prod_med", "tipo", "tipo_atendimento"} <= set(d.value.columns))
 
-    assert len(procedures()) == 6                                              # sem paginação
+    every = procedures()
+    assert len(every) == 6
+    next(s for s in at.selectbox if s.key == "ord::proc::1").set_value("custo").run()
+    next(s for s in at.selectbox if s.key == "ordem::proc::1").set_value("decrescente").run()
+    assert not at.exception, at.exception
+    costs = procedures()["custo"]
+    assert costs.iloc[0] == every["custo"].max() and costs.isna().iloc[-1]     # sem valor vai para o fim
     next(s for s in at.selectbox if s.key == "fcol::proc::1").set_value("tipo").run()
     next(t for t in at.text_input if t.key == "ftxt::proc::1").set_value("material").run()
     assert not at.exception, at.exception
     assert procedures()["tipo"].str.contains("MATERIAL", case=False).all()
-    assert any("de 6 procedimentos" in c.value for c in at.caption)
+    assert any("(de 6 no total)" in c.value for c in at.caption)
