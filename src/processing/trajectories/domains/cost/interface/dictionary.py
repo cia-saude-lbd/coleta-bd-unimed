@@ -10,7 +10,7 @@ DESCRIPTIONS = {
     "tipo_prestador": "Tipo do prestador que pediu (dsc_tipo_prestador_req)",
     "local_atendimento": "Local do atendimento (dsc_tipo_local_atend)",
     "rotulo": "Categoria do item pelas regras do processamento (as mesmas do clínico); "
-              "sem regra = outros: <tipo>",
+              "sem regra = outros: <tipo> (honorário sem regra = cirurgia e procedimentos)",
     "oncologico": "Procedimento ou especialidade oncológica (a mesma regra do clínico)",
     "custo": "Valor do item em R$ (vlr_unid_proced; o requisitante não tem quantidade: cada linha é 1 item). "
              "Vazio quando a view traz -1 (sem valor: sempre em material, medicamento, taxa, diária e gabarito)",

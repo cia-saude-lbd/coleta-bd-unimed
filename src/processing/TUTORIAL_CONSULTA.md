@@ -778,33 +778,22 @@ continuam:** todas as séries de um paciente começam no início do cenário (`S
 
 ### 6.1 Ler os procedimentos e juntar nos grupos
 
-Os 16 grupos da tarefa saem do `rotulo`, com a ajuda do `procedimento` e do `tipo` para o que
-o `rotulo` deixa em `outros` (tabela na seção "Dados" da tarefa). Só os itens com valor
-(`custo > 0`) entram; a base é grande, então lemos um bucket por vez.
+Os 16 grupos da tarefa saem do `rotulo` (tabela na seção "Dados" da tarefa): as consultas viram
+`consulta`, o que sobra em `outros: <tipo>` vira `outros exames`, e os grupos pequenos são juntados.
+`cirurgia e procedimentos`, `medicina nuclear` e os demais já vêm prontos no `rotulo`. Só os itens
+com valor (`custo > 0`) entram; a base é grande, então lemos um bucket por vez.
 
 ```python
 LAB = ["hemograma", "glicemia", "perfil lipidico", "funcao renal", "funcao hepatica", "tireoide", "eletrolitos",
        "inflamacao", "coagulacao", "urina", "cultura", "vitaminas e ferro", "hemoterapia"]
 ENDOSCOPY = ["colonoscopia", "endoscopia", "broncoscopia"]
 OTHERS = ["exame cardiaco", "raio-x", "fisioterapia", "mamografia", "funcao pulmonar", "psicologia", "urgencia"]
-FROM_OTHERS = [   # itens que o `rotulo` deixa em "outros", reconhecidos pela descrição
-    (r"^US\b", "ultrassom"),
-    (r"IMUNO.?H?ISTOQUIM|PECA (?:ANATOMICA|CIRURGICA)|GRUPOS DE LINFONODOS|COLORACAO ESPECIAL", "anatomopatologico"),
-    (r"CINTILOGRAFIA|\bPET\b|PET.?CT|MEDICINA NUCLEAR", "medicina nuclear"),
-    (r"POLIPECTOMIA", "endoscopia"),
-]
 
 
-def task_group(items):
-    """rotulo (+ procedimento e tipo) -> um dos 16 grupos da tarefa."""
-    g = items["rotulo"].str.replace(r"^consulta:.*$", "consulta", regex=True)
-    rest = g.str.startswith("outros")                                  # ainda sem grupo
-    proc = items["procedimento"].fillna("")
-    for pattern, name in FROM_OTHERS:
-        hit = rest & proc.str.contains(pattern, regex=True)
-        g, rest = g.mask(hit, name), rest & ~hit
-    honorario = items["tipo"].eq("HONORARIO")
-    g = g.mask(rest & honorario, "cirurgia e procedimentos").mask(rest & ~honorario, "outros exames")
+def task_group(rotulo):
+    """rotulo -> um dos 16 grupos da tarefa."""
+    g = (rotulo.str.replace(r"^consulta:.*$", "consulta", regex=True)
+         .str.replace(r"^outros(:.*)?$", "outros exames", regex=True))
     g = g.mask(g.isin(LAB), "laboratorio").mask(g.isin(ENDOSCOPY), "endoscopia").mask(g.isin(OTHERS), "demais")
     return g.mask(g.isin(["psa", "marcador tumoral"]), "marcador tumoral e psa")
 
@@ -813,9 +802,9 @@ def group_items(ids, end):
     """Custo de cada paciente x grupo x mês, só dos itens com valor, até `end`. Um bucket por vez."""
     parts = []
     for f in sorted((COST / "procedimentos").glob("bucket=*.parquet")):
-        items = pd.read_parquet(f, columns=["id_pessoa", "data", "rotulo", "procedimento", "tipo", "custo"],
+        items = pd.read_parquet(f, columns=["id_pessoa", "data", "rotulo", "custo"],
                                 filters=[("id_pessoa", "in", ids), ("data", "<=", end), ("custo", ">", 0)])
-        items = items.assign(grupo=task_group(items), mes=month(items["data"]))
+        items = items.assign(grupo=task_group(items["rotulo"]), mes=month(items["data"]))
         parts.append(items.groupby(["id_pessoa", "grupo", "mes"])["custo"].sum())
     return pd.concat(parts)
 

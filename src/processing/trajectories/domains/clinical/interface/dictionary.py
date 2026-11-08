@@ -16,7 +16,8 @@ DESCRIPTIONS = {
     "especialidade": "Especialidade do médico que pediu o atendimento",
     "tipo_atendimento": "Ambulatorial, hospitalar ou pronto atendimento (dsc_tipo_atendimento)",
     "rotulo": "Categoria do evento pelas regras do processamento (ex.: tomografia, hemograma, "
-              "consulta: cardiologia); sem regra = outros: <tipo>",
+              "consulta: cardiologia); sem regra = outros: <tipo> (honorário sem regra = cirurgia e "
+              "procedimentos)",
     "oncologico": "Marcado quando o procedimento ou a especialidade é oncológica "
                   "(quimioterapia, radioterapia, biópsia, anatomopatológico...)",
     "id_prestador": "Identificador do médico/prestador que pediu",

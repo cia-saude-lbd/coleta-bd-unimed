@@ -75,6 +75,8 @@ class Labeler:
         consultation = ("consulta: " + spec.str.lower()).where(spec_ok, "consulta")
 
         others = ("outros: " + type_n.str.lower()).where(type_n.ne(""), "outros")
+        by_type = type_n.map(rules.UNMATCHED_BY_TYPE)                 # ex.: honorário sem regra
+        others = by_type.where(by_type.notna(), others)
         lab = base.where(base.notna(), others)
         return lab.where(~is_consultation, consultation).astype("string")
 

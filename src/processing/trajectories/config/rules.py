@@ -9,18 +9,27 @@ Os valores (regex, rótulos, nomes de grupo) são dados e ficam em português.""
 # Consultas com estas especialidades recebem só o rótulo "consulta".
 EMPTY_SPECIALTIES = ("GENERICA", "NAO INFORMADO", "NAO SE APLICA", "")
 
-# Rótulo = primeira regra que casa (a ordem importa); nenhuma regra -> "outros: <tipo>".
+# Item que nenhuma regra classifica: "outros: <tipo>", menos o honorário, que sem regra é quase
+# sempre cirurgia ou procedimento médico (prostatectomia, linfadenectomia, colectomia, hemodiálise...)
+# e é a maior parte do custo que ficava em "outros".
+UNMATCHED_BY_TYPE = {"HONORARIO": "cirurgia e procedimentos"}
+
+# Rótulo = primeira regra que casa (a ordem importa); nenhuma regra -> UNMATCHED_BY_TYPE ou "outros: <tipo>".
 PROCEDURE_GROUPS = [
     # antibiograma cita "quimioterápicos" (antimicrobianos): tem de vir antes da oncologia
     (r"ANTIBIOGRAMA", "cultura"),
     # oncologia antes das regras genéricas
     (r"QUIMIOTERAP|ANTINEOPLAS|\bQT ORAL\b|TERAPIA ONCOLOGICA", "quimioterapia"),
     (r"RADIOTERAP|BRAQUITERAP|ACELERADOR LINEAR|RADIOCIRURGIA", "radioterapia"),
-    (r"ANATOMO.?PATOLOG|IMUNO.?HISTOQUIM|CITOPATOLOG", "anatomopatologico"),
+    # a base escreve "IMUNOISTOQUIMICA" (sem H); peça cirúrgica e linfonodos também são anatomopatológico
+    (r"ANATOMO.?PATOLOG|IMUNO.?H?ISTOQUIM|CITOPATOLOG|PECA (ANATOMICA|CIRURGICA)|GRUPOS DE LINFONODOS"
+     r"|^COLORACAO ESPECIAL", "anatomopatologico"),
+    # antes de tomografia e tireoide: "CINTILOGRAFIA DA TIREOIDE ... 99M TC" casaria com as duas
+    (r"CINTILOGRAFIA|\bPET\b|PET.?CT|MEDICINA NUCLEAR", "medicina nuclear"),
     # exame endoscópico antes da biópsia: o procedimento diz mais; a biópsia fica em `oncologico`
-    (r"COLONOSCOPIA|RETOSSIGMOIDOSCOPIA", "colonoscopia"),
+    (r"COLONOSCOPIA|RETOSSIGMOIDOSCOPIA|POLIPECTOMIA DE COLON", "colonoscopia"),
     (r"BRONCOSCOPIA", "broncoscopia"),
-    (r"ENDOSCOPIA", "endoscopia"),
+    (r"ENDOSCOPIA|POLIPECTOMIA D[OA] (ESOFAGO|ESTOMAGO|DUODENO)", "endoscopia"),
     (r"BIOPSIA", "biopsia"),
     (r"ANTIGENO PROSTATICO|\bPSA\b", "psa"),
     (r"\bCEA\b|ANTIGENO CARCINOEMBRIONARIO|\bCA ?125\b|\bCA ?19.?9\b|ALFA.?FETOPROTEINA", "marcador tumoral"),
@@ -33,7 +42,8 @@ PROCEDURE_GROUPS = [
     (r"MAMOGRAFIA", "mamografia"),
     (r"TOMOGRAFIA|\bTC\b", "tomografia"),
     (r"RESSONANCIA|\bRM\b", "ressonancia"),
-    (r"ULTRA.?SSON|ULTRASSONOGRAFIA|ECOGRAFIA|DOPPLER", "ultrassom"),
+    # a base abrevia como "US ABDOME TOTAL", "US MAMAS"...; antes de tireoide e urina ("US ... TIREOIDE")
+    (r"ULTRA.?SSON|ULTRASSONOGRAFIA|ECOGRAFIA|DOPPLER|^US\b", "ultrassom"),
     (r"ECOCARDIOGRAMA", "ecocardiograma"),
     (r"\bECG\b|ELETROCARDIOGRAMA|HOLTER|ERGOMETRIC", "exame cardiaco"),
     (r"\bRX\b|RADIOGRAFIA|RAIO.?X", "raio-x"),

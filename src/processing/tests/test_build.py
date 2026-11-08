@@ -209,6 +209,35 @@ def test_hospitalization_label_does_not_catch_daily_life():
         "internacao", "internacao", "fisioterapia", "outros: servico complementar"]
 
 
+def test_labels_that_fell_into_others():
+    """Casos reais de um bucket que caíam em "outros" (ou num grupo errado) antes das regras novas."""
+    r = Labeler(Config(views_base="."))
+    proc = pd.Series([
+        "US ABDOME TOTAL (ABDOME SUPERIOR RINS BEXIGA AORTA VEIA CAVA INFERIOR E ADRENAIS)",
+        "US ORGAOS SUPERFICIAIS (TIREOIDE OU ESCROTO OU PENIS OU CRANIO)",        # era tireoide
+        "US APARELHO URINARIO RINS URETERES E BEXIGA",                            # era urina
+        "PROCEDIMENTO DIAGNOSTICO EM PAINEL DE IMUNOISTOQUIMICA (DUAS A CINCO REACOES)",
+        "PROCEDIMENTO DIAGNOSTICO EM PECA ANATOMICA OU CIRURGICA SIMPLES",
+        "PROCEDIMENTO DIAGNOSTICO EM GRUPOS DE LINFONODOS, ESTRUTURAS VIZINHAS E MARGENS DE PECAS",
+        "COLORACAO ESPECIAL POR COLORACAO",
+        "PNEUMOCYSTI CARINII, PESQUISA POR COLORACAO ESPECIAL",                    # microbiologia
+        "PET DEDICADO ONCOLOGICO COM DIRETRIZ DE UTILIZACAO ANS",
+        "CINTILOGRAFIA DA TIREOIDE E/OU CAPTACAO (TECNECIO - 99M TC)",            # era tomografia
+        "POLIPECTOMIA DE COLON (INDEPENDENTE DO NUMERO DE POLIPOS)",
+        "POLIPECTOMIA DO ESOFAGO, ESTOMAGO OU DUODENO (INDEPENDENTE DO NUMERO DE POLIPOS)",
+        "USO DE SALA",                                                            # "US" só como palavra
+        "PROSTATA VESICULECTOMIA RADICAL LAPAROSCOPICA",                          # honorário sem regra
+        "LINFADENECTOMIA PELVICA LAPAROSCOPICA",
+        "MATERIAL SEM REGRA",
+    ])
+    kind = pd.Series(["SERVICO COMPLEMENTAR"] * 13 + ["HONORARIO"] * 2 + ["MATERIAL"])
+    assert r.label(proc, kind, pd.Series(["GENERICA"] * len(proc))).tolist() == [
+        "ultrassom", "ultrassom", "ultrassom", "anatomopatologico", "anatomopatologico", "anatomopatologico",
+        "anatomopatologico", "outros: servico complementar", "medicina nuclear", "medicina nuclear",
+        "colonoscopia", "endoscopia", "outros: servico complementar",
+        "cirurgia e procedimentos", "cirurgia e procedimentos", "outros: material"]
+
+
 def test_request_id_minus_one_becomes_null(repo):
     ev = repo.patient_items(3)
     assert ev["id_solic"].isna().sum() == 2 and not (ev["id_solic"] == -1).any()

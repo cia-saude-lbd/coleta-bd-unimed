@@ -72,8 +72,8 @@ Os mesmos da tarefa 1, em `/data/predicao-custo/custos/` na sumatra.
 > o **teste extra**.
 
 - **De onde vem a série:** `procedimentos/` (uma linha por item cobrado), colunas `id_pessoa`,
-  `data`, `rotulo`, `procedimento`, `tipo` e `custo`. O custo de cada grupo em cada mês é a **soma
-  do `custo`** dos itens daquele grupo no mês.
+  `data`, `rotulo` e `custo`. O custo de cada grupo em cada mês é a **soma do `custo`** dos itens
+  daquele grupo no mês.
 - **O grupo do procedimento** parte do `rotulo` que a base já traz (o mesmo da interface), juntado
   em **16 grupos** pela função `task_group` do tutorial (seção 6.1). Os grupos são fixos, iguais
   para todos:
@@ -81,11 +81,11 @@ Os mesmos da tarefa 1, em `/data/predicao-custo/custos/` na sumatra.
 | grupo | o que entra | % do custo* |
 |---|---|---|
 | `consulta` | todas as consultas (`consulta: <especialidade>` vira só `consulta`) | 25 |
-| `cirurgia e procedimentos` | os honorários que não têm grupo (prostatectomia, linfadenectomia, colectomia, lobectomia...) | 23 |
+| `cirurgia e procedimentos` | os honorários sem outro grupo (prostatectomia, linfadenectomia, colectomia, lobectomia...) | 23 |
 | `internacao` | internação | 7 |
 | `radioterapia` | radioterapia | 6 |
 | `tomografia` | tomografia | 6 |
-| `outros exames` | os demais serviços complementares sem grupo | 6 |
+| `outros exames` | o que o processamento deixa em `outros: <tipo>` (sobretudo serviços complementares sem grupo) | 6 |
 | `laboratorio` | hemograma, glicemia, perfil lipídico, função renal e hepática, tireoide, eletrólitos, inflamação, coagulação, urina, cultura, vitaminas e ferro, hemoterapia | 5 |
 | `ressonancia` | ressonância | 4 |
 | `ultrassom` | ultrassom, inclusive os escritos "US ..." | 4 |
@@ -227,8 +227,7 @@ preparo da seção 4 e os modelos da seção 5). Não há biblioteca nova além 
 | `pacientes.parquet` | a coorte, o câncer e o início das séries (como na tarefa 1) |
 
 - A base de procedimentos é muito grande: leiam **um arquivo (bucket) por vez**, só com as colunas
-  `id_pessoa`, `data`, `rotulo`, `procedimento`, `tipo` e `custo`, e só os itens com valor
-  (tutorial, seção 6.1).
+  `id_pessoa`, `data`, `rotulo` e `custo`, e só os itens com valor (tutorial, seção 6.1).
 
 **Pronto quando:** conseguem ler os procedimentos de um paciente e juntar nos 16 grupos com
 `task_group` (seção "Dados").
