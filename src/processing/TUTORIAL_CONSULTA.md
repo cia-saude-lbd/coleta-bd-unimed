@@ -64,8 +64,8 @@ estão ordenados por paciente: ler 1 paciente com `filters` é instantâneo.
 SERVICO COMPLEMENTAR, MATERIAL, MEDICAMENTO, TAXA, DIARIA, GABARITO), `custo`, `oncologico`,
 `rotulo` (grupo do procedimento), `cid`, `especialidade`, `tipo_atendimento`,
 `local_atendimento`, `id_prestador`... O `custo` dos itens sem valor é vazio (`NaN`). A previsão
-desta etapa não usa os procedimentos, só o custo mensal; eles servem para entender o custo de um
-paciente (o que ele fez em cada mês).
+da tarefa 1 não usa os procedimentos, só o custo mensal; a continuação (seção 6) usa o `rotulo` e o
+`custo` para montar uma série por paciente e grupo de procedimento.
 
 > **Limitação importante:** material, medicamento, taxa, diária e gabarito vêm **sem valor** na view
 > (só ~41% das cobranças têm valor). O `custo` é, portanto, o custo **conhecido** (sobretudo
@@ -144,7 +144,7 @@ meses seguintes. O custo do paciente em cada ano e no horizonte inteiro (1, 3 ou
 cada câncer e o total são a **soma** dos meses previstos (bottom-up). Esta seção monta tudo o que é comum aos modelos. A tarefa completa (modelos, métricas,
 relatório) está em [TAREFA_PREVISAO_BOTTOM_UP.md](TAREFA_PREVISAO_BOTTOM_UP.md).
 
-Há **dois cenários de histórico**, com os mesmos pacientes e o mesmo período a prever:
+Há **dois cenários de histórico**, com o mesmo período a prever:
 
 | cenário | a série de cada paciente começa | o que se quer ver |
 |---|---|---|
@@ -160,41 +160,63 @@ COST = Path("/data/predicao-custo/custos")
 CANCERS = ["pulmao", "prostata", "colorretal"]
 SEED = 42
 DATA_START = pd.Timestamp("2015-01-01")         # início dos dados (manifesto.json: config.data_inicio)
+DATA_END = pd.Timestamp("2025-06-30")           # fim dos dados: eles acabam no meio de 2025
+MIN_HISTORY = 24                                # meses mínimos de série: as mais curtas ficam de fora
 ```
 
 ### 4.1 Até quando vão os dados, e a data de corte
 
 O **corte** é o último dia que o modelo pode ver; tudo depois dele é o futuro a prever.
 
+`series/por_cancer_mensal.parquet` tem o custo somado de **todos** os pacientes de cada câncer, mês a
+mês (o gráfico "Custo por câncer" da interface). Serve para a análise descritiva e para ver até
+onde vão os dados; não serve de "real" das previsões, que é medido só na coorte.
+
 ```python
 by_month = pd.read_parquet(COST / "series" / "por_cancer_mensal.parquet")
 total = by_month[by_month["cancer"] == "3 cânceres"].set_index("mes")[["custo", "n_pacientes"]]
-print(total.tail(8))      # último mês com dado; os últimos caem de repente? (atraso de faturamento)
+print(total.tail(8))      # o último mês com dado (jun/2025)
 
-MONTHS = 12                                     # horizonte: 12 (próximo ano), 36 (3 anos) ou 60 (5 anos)
-CUTOFF = pd.Timestamp("2024-12-31")             # último dia visto pelo modelo (sempre 31/dez)
+MONTHS = 12                                     # horizonte: 12, 36 ou 60 meses (6 no teste extra)
+CUTOFF = pd.Timestamp("2023-12-31")             # último dia visto pelo modelo (sempre 31/dez)
 END = CUTOFF + pd.offsets.MonthEnd(MONTHS)      # último mês previsto
 ```
 
-Cada horizonte tem o seu corte, para que os meses a prever existam na base (2015 a 2025):
+A base vai de **jan/2015 a jun/2025: os dados acabam no meio de 2025** (só existem jan a jun/2025).
+Por isso **2025 é usado só como teste**, nunca no treino. Cada horizonte tem o seu corte, para que os meses a prever existam na base:
 
 | horizonte | corte de teste | prevê |
 |---|---|---|
-| 12 meses (próximo ano) | 31/12/2024 | 2025 |
-| 36 meses (3 anos) | 31/12/2022 | 2023 a 2025 |
-| 60 meses (5 anos) | 31/12/2020 | 2021 a 2025 |
+| 12 meses (próximo ano) | 31/12/2023 | 2024 |
+| 36 meses (3 anos) | 31/12/2021 | 2022 a 2024 |
+| 60 meses (5 anos) | 31/12/2019 | 2020 a 2024 |
+| 6 meses (teste extra) | 31/12/2024 | jan a jun/2025 |
 
 Como o corte é sempre 31/dez, o "ano 1" do horizonte é o ano civil seguinte ao corte.
 
-> **Atraso de faturamento:** as contas dos últimos meses da base podem ainda não ter chegado todas.
-> Se `total.tail()` mostrar uma queda brusca no fim, não use esses meses como teste: recue **todos**
-> os cortes.
+> **2025 só no teste extra:** a base só tem até jun/2025. Um ano incompleto não serve para treinar,
+> mas os 6 meses servem para testar: `CUTOFF = 31/12/2024` e `MONTHS = 6`.
 
 ### 4.2 Coorte: quem entra na previsão
 
-Pacientes com um dos 3 cânceres **já diagnosticados no corte** (sentinela até o corte) e que ainda
-estavam no plano no corte. O diagnóstico depois do corte é futuro: usar seria vazamento. A coorte é
-a **mesma nos dois cenários**.
+Pacientes com um dos 3 cânceres **já diagnosticados no corte** (sentinela até o corte) e que
+**continuam no plano até o fim dos dados (30/06/2025)**. O diagnóstico depois do corte é futuro:
+usar seria vazamento. A coorte (o grupo de pacientes que entra na previsão) é onde o erro é
+medido. Além disso, a **série do paciente no cenário** precisa ter pelo menos `MIN_HISTORY` (24)
+meses até o corte: no `sentinela`, 24 meses desde o diagnóstico; no `plano`, 24 meses desde a
+entrada no plano. Por isso a coorte do `plano` pode ter mais pacientes (diagnosticados há pouco, mas
+com tempo de plano), e a comparação entre os cenários usa os pacientes das duas coortes.
+
+**Treino × coorte.** No cenário `plano`, o treino usa **todos os pacientes com câncer** que continuam
+no plano, com todo o histórico até o corte, inclusive quem só vai ser diagnosticado depois do corte.
+No `sentinela`, o treino só começa na sentinela, então esses pacientes ainda não têm meses de
+treino. O erro é sempre medido só na coorte, nos dois cenários.
+
+> **Só quem continua no plano.** Queremos prever o custo de quem continua gerando custo para a
+> Unimed. Quem saiu do plano (mudou de plano, cancelou ou faleceu) passa a ter custo zero de
+> repente e atrapalharia a previsão; por isso fica fora do treino e do teste. A regra usa a data de
+> saída do plano, e não "teve procedimento em 2025": escolher pacientes pelo custo do período de
+> teste deixaria o resultado melhor do que é.
 
 ```python
 patients = pd.read_parquet(COST / "pacientes.parquet", columns=[
@@ -204,13 +226,18 @@ has_cancer = patients[[f"cancer_{c}" for c in CANCERS]].any(axis=1)
 
 
 def cohort_at(cut):
-    """Pacientes com um dos 3 cânceres já diagnosticados no corte e ainda no plano no corte."""
+    """Pacientes com um dos 3 cânceres já diagnosticados no corte e que continuam no plano até o fim
+    dos dados (jun/2025). O mínimo de MIN_HISTORY meses de série é aplicado por cenário (seção 4.4)."""
     return patients[has_cancer
                     & (patients["sentinela_data"] <= cut)
-                    & ~(patients["data_exclusao"] <= cut)]       # sem data de exclusão = ainda no plano
+                    & ~(patients["data_exclusao"] <= DATA_END)]  # sem data de saída = continua no plano
 
 
-cohort = cohort_at(CUTOFF)
+cohort = cohort_at(CUTOFF)                       # diagnosticados no corte (antes do mínimo de meses)
+
+# quem tem séries montadas: todos os pacientes com câncer e sentinela que continuam no plano.
+# No treino de cada corte, o `plano` usa todos eles; o `sentinela` só tem meses a partir da sentinela.
+active = patients[has_cancer & patients["sentinela_data"].notna() & ~(patients["data_exclusao"] <= DATA_END)]
 
 # câncer de cada paciente, formato longo (quem tem 2 tipos aparece 2 vezes, como no app)
 cancer_of = (cohort.melt(id_vars="id_pessoa", value_vars=[f"cancer_{c}" for c in CANCERS], var_name="cancer")
@@ -219,14 +246,12 @@ cancer_of = (cohort.melt(id_vars="id_pessoa", value_vars=[f"cancer_{c}" for c in
 print(cancer_of["cancer"].value_counts())
 ```
 
-Quem saiu do plano **depois** do corte continua na coorte: no momento da previsão não se sabe quem
-vai sair, e o custo zero depois da saída é um resultado real. Reporte esses pacientes à parte. **Em 3
-e 5 anos isso pesa muito** (saída do plano, óbito): muitos pacientes não chegam ao fim do horizonte.
+Quantos ficam de fora por terem saído do plano (vai para o documento de resultados):
 
 ```python
-# quem sai do plano dentro do horizonte (para reportar à parte)
-left = cohort.set_index("id_pessoa")["data_exclusao"].between(CUTOFF, END, inclusive="right")
-print(f"{left.mean():.0%} saem do plano no horizonte de {MONTHS} meses")
+diagnosed = patients[has_cancer & (patients["sentinela_data"] <= CUTOFF)]
+left = (diagnosed["data_exclusao"] <= DATA_END).sum()
+print(f"{left:,} de {len(diagnosed):,} diagnosticados até o corte saíram do plano e ficam de fora")
 ```
 
 ### 4.3 O início da série em cada cenário
@@ -234,7 +259,7 @@ print(f"{left.mean():.0%} saem do plano no horizonte de {MONTHS} meses")
 ```python
 month = lambda d: d.dt.to_period("M").dt.start_time              # data -> 1º dia do mês
 
-c = cohort.set_index("id_pessoa")
+c = active.set_index("id_pessoa")
 sentinel_month = month(c["sentinela_data"])
 plan_month = month(c["data_inclusao"]).clip(lower=DATA_START)
 STARTS = {
@@ -247,8 +272,10 @@ STARTS = {
 - `data_inclusao` pode faltar ou vir depois da sentinela (cadastro com mais de uma carteirinha).
   Por isso o início do `plano` é o mais cedo entre a entrada no plano, o 1º procedimento e a
   sentinela.
-- No cenário `sentinela`, quem foi diagnosticado perto do corte tem **poucos meses** de série (às
-  vezes 1). Esse é um dos pontos a observar: como cada modelo lida com séries curtas.
+- Séries com menos de `MIN_HISTORY` (24) meses até o corte ficam fora do treino e da coorte do
+  cenário (seção 4.4): não há séries curtas demais.
+- Quem só é diagnosticado depois do corte tem meses de treino no `plano` (antes do corte), mas não
+  no `sentinela` (a série dele começa depois do corte).
 
 ### 4.4 Painel mensal completo (os meses sem procedimento valem 0)
 
@@ -263,16 +290,32 @@ def monthly_panel(starts, end):
     return s.set_index(["id_pessoa", "mes"])["custo"].reindex(every, fill_value=0).to_frame()
 
 
-panels = {name: monthly_panel(starts, END) for name, starts in STARTS.items()}
-train = {name: p[p.index.get_level_values("mes") <= CUTOFF] for name, p in panels.items()}
+def history(panel, cut):
+    """Os meses até o corte, só das séries com pelo menos MIN_HISTORY meses (as curtas ficam de fora)."""
+    h = panel[panel.index.get_level_values("mes") <= cut]
+    n_months = h.groupby(level="id_pessoa")["custo"].transform("size")
+    return h[n_months >= MIN_HISTORY]
 
-# o "real" do horizonte é o mesmo nos dois cenários (os meses depois do corte)
-test = panels["plano"][panels["plano"].index.get_level_values("mes") > CUTOFF]
+
+panels = {name: monthly_panel(starts, END) for name, starts in STARTS.items()}
+train = {name: history(p, CUTOFF) for name, p in panels.items()}
+
+# coorte de cada cenário: diagnosticados no corte com série de pelo menos MIN_HISTORY meses nele
+cohorts = {name: set(cohort["id_pessoa"]) & set(t.index.get_level_values("id_pessoa")) for name, t in train.items()}
+common = cohorts["plano"] & cohorts["sentinela"]          # para comparar os dois cenários
+
+# o "real" do horizonte: os meses depois do corte, dos pacientes da coorte do `plano` (que contém a
+# do `sentinela`); ao medir o erro de um cenário, filtrem pela coorte dele (seção 4.7)
+after = panels["plano"].index.get_level_values("mes") > CUTOFF
+in_cohort = panels["plano"].index.get_level_values("id_pessoa").isin(cohorts["plano"])
+test = panels["plano"][after & in_cohort]
 
 for name, t in train.items():
     n = t.groupby("id_pessoa").size()
-    print(f"{name}: {len(n):,} pacientes; meses de histórico: mediana {n.median():.0f}, mínimo {n.min()}, "
-          f"máximo {n.max()}; {(n < 12).mean():.0%} com menos de 12 meses")
+    print(f"{name}: {len(n):,} pacientes no treino; meses de histórico: mediana {n.median():.0f}, "
+          f"mínimo {n.min()}, máximo {n.max()}; {(n < 12).mean():.0%} com menos de 12 meses")
+print(f"coorte: plano {len(cohorts['plano']):,}, sentinela {len(cohorts['sentinela']):,}, "
+      f"nas duas {len(common):,} pacientes")
 ```
 
 O índice `(id_pessoa, mes)` é o formato de **painel** do sktime: dá para passar `train["plano"]`
@@ -300,11 +343,11 @@ interface usem o mesmo código:
 | coluna | exemplo |
 |---|---|
 | `id_pessoa` | 196573 |
-| `mes` | 2025-01-01 (1º dia do mês) |
+| `mes` | 2024-01-01 (1º dia do mês) |
 | `previsto` | custo previsto no mês (R$, **na escala original**, ≥ 0) |
 | `modelo` | `"lightgbm_global"` |
 | `cenario` | `"plano"` ou `"sentinela"` |
-| `corte` | 2024-12-31 |
+| `corte` | 2023-12-31 |
 | `horizonte` | `"12m"`, `"36m"` ou `"60m"` |
 
 ```python
@@ -324,6 +367,9 @@ pred.to_parquet(f"previsoes_media_12m_plano_{MONTHS}m_{CUTOFF:%Y-%m-%d}.parquet"
 
 ```python
 real_month = test["custo"]                                                 # paciente x mês
+# comparação 1: a coorte inteira do cenário da previsão (no `sentinela` ela é menor)
+# comparação 2: troquem `cohorts[...]` por `common` (só os pacientes das duas coortes)
+real_month = real_month[real_month.index.get_level_values("id_pessoa").isin(cohorts[pred["cenario"].iloc[0]])]
 pred_month = pred.set_index(["id_pessoa", "mes"])["previsto"].reindex(real_month.index, fill_value=0)
 
 # paciente x ano do horizonte (1 = o ano seguinte ao corte, ..., 5)
@@ -367,7 +413,7 @@ year.groupby("cancer").apply(lambda g: metrics(g["real"], g["previsto"]), includ
 
 # pelo tamanho do histórico (o ponto central da comparação entre os cenários)
 length = train["sentinela"].groupby("id_pessoa").size()
-band = pd.cut(length, [0, 3, 6, 12, 24, np.inf], labels=["1-3", "4-6", "7-12", "13-24", "25+"])
+band = pd.cut(length, [0, 35, 59, np.inf], labels=["24-35", "36-59", "60+"])
 year.assign(meses_desde_sentinela=year["id_pessoa"].map(band)).groupby("meses_desde_sentinela", observed=True) \
     .apply(lambda g: metrics(g["real"], g["previsto"]), include_groups=False)
 ```
@@ -400,7 +446,573 @@ O histórico do gráfico vem do cenário `plano`, que tem os meses antes do diag
 
 ---
 
-## 5. Atalho: o pacote `trajectories`
+## 5. Código de apoio dos modelos
+
+Ponto de partida para a tarefa de previsão (ajustem e validem vocês). Usa o preparo da seção 4:
+`train`, `test`, `cohort_at`, `mean_last`, `metrics`, `CUTOFF`, `END` e `MONTHS`.
+
+```python
+SCENARIO = "sentinela"          # rode tudo para "plano" e para "sentinela"
+y_train = train[SCENARIO]
+```
+
+### 5.1 Baselines e modelos de séries temporais com sktime
+
+O painel `(id_pessoa, mes)` já está no formato de painel do sktime: cada forecaster é ajustado em
+cada paciente automaticamente.
+
+```python
+from sktime.forecasting.base import ForecastingHorizon
+from sktime.forecasting.naive import NaiveForecaster
+
+fh = ForecastingHorizon(pd.date_range(CUTOFF + pd.Timedelta(days=1), END, freq="MS"), is_relative=False)
+
+
+def to_standard(y_pred, model, horizon):
+    """Saída do sktime -> formato padrão (id_pessoa, mes, previsto, modelo, cenario, corte, horizonte)."""
+    out = y_pred.rename(columns={"custo": "previsto"}).reset_index()
+    return out.assign(previsto=out["previsto"].clip(lower=0), modelo=model, cenario=SCENARIO,
+                      corte=CUTOFF, horizonte=horizon)
+
+
+baselines = {
+    "media_12m": NaiveForecaster(strategy="mean", window_length=12),
+    "ano_anterior": NaiveForecaster(strategy="last", sp=12),      # os 12 últimos meses repetidos
+}
+preds = [to_standard(f.fit(y_train).predict(fh), name, f"{MONTHS}m") for name, f in baselines.items()]
+```
+
+Os modelos de séries temporais (um por paciente) usam a mesma `to_standard`:
+
+```python
+from sktime.forecasting.ets import AutoETS
+from sktime.forecasting.statsforecast import StatsForecastAutoARIMA
+
+models = {
+    "autoets": AutoETS(auto=True, additive_only=True),      # aditivo: a série tem zeros
+    "autoarima": StatsForecastAutoARIMA(sp=12),              # implementação rápida (statsforecast)
+}
+preds += [to_standard(f.fit(y_train).predict(fh), name, f"{MONTHS}m") for name, f in models.items()]
+```
+
+Como todas as séries têm pelo menos 24 meses (`MIN_HISTORY`, seção 4.4), todos esses modelos
+conseguem prever todos os pacientes.
+
+### 5.2 Árvores como previsor global (XGBoost, LightGBM, CatBoost)
+
+O sktime transforma qualquer regressor em previsor de séries com o `make_reduction`: cada mês vira
+uma linha, com os `window_length` meses anteriores como variáveis, e **um único modelo** aprende com
+todos os pacientes (`pooling="global"`). A previsão é **recursiva**: o mês previsto vira variável do
+seguinte. A interface é a mesma das baselines (`fit`, `predict`, `to_standard`):
+
+```python
+from catboost import CatBoostRegressor
+from lightgbm import LGBMRegressor
+from sktime.forecasting.compose import make_reduction
+from xgboost import XGBRegressor
+
+trees = {   # perda Tweedie: custo em R$, com muitos zeros
+    "lightgbm": LGBMRegressor(objective="tweedie", random_state=SEED, verbose=-1),
+    "xgboost": XGBRegressor(objective="reg:tweedie", random_state=SEED),
+    "catboost": CatBoostRegressor(loss_function="Tweedie:variance_power=1.5", random_seed=SEED, verbose=0),
+}
+for name, regressor in trees.items():
+    forecaster = make_reduction(regressor, window_length=12, strategy="recursive", pooling="global")
+    preds.append(to_standard(forecaster.fit(y_train).predict(fh), name, f"{MONTHS}m"))
+```
+
+- `window_length` (3, 6, 12) é hiperparâmetro, junto com os do regressor.
+- Em 36 e 60 passos o erro da recursão se acumula: olhem o erro por ano do horizonte.
+
+#### Alternativa mais rápida (se o `make_reduction` demorar demais)
+
+O `make_reduction` prevê um paciente por vez. Com muitos pacientes e muitas combinações de
+hiperparâmetros, pode demorar. A versão abaixo faz a mesma coisa para todos os pacientes de uma vez,
+e é a usada pelo TabPFN
+(seção 5.4).
+
+```python
+LAGS = 12          # meses anteriores, um a um (hiperparâmetro: 3, 6, 12)
+
+
+def _matrix(train):
+    """Séries como matriz pacientes x meses (NaN antes do início), com LAGS meses vazios à esquerda."""
+    m = train["custo"].unstack("mes")
+    return m.index, m.columns, np.hstack([np.full((len(m), LAGS), np.nan), m.to_numpy()])
+
+
+def _features(hist, age, month):
+    """Variáveis de 1 mês previsto, para todos os pacientes de uma vez, só com custo e data:
+    os LAGS meses anteriores (log1p), a média dos últimos 12, os meses desde o início da série
+    (no cenário sentinela, o tempo desde o diagnóstico) e o mês do ano."""
+    with np.errstate(all="ignore"):
+        mean_12 = np.nanmean(hist[:, -12:], axis=1)                  # NaN se não há nenhum mês
+    return np.column_stack([np.log1p(hist[:, -LAGS:]), np.log1p(mean_12), age,
+                            np.full(len(hist), month)])
+
+
+def fit_global(model, train):
+    """1 modelo para todos os pacientes: cada mês (a partir do 2º da série) vira uma linha; alvo =
+    custo do mês em R$ (perda Tweedie: muitos zeros)."""
+    ids, months, x = _matrix(train)
+    age = np.cumsum(~np.isnan(x), axis=1) - 1                       # posição na série (0 = 1º mês)
+    X, y = [], []
+    for j, mes in enumerate(months):
+        col = LAGS + j
+        ok = age[:, col] >= 1                                       # ao menos 1 mês de histórico
+        if ok.any():
+            X.append(_features(x[ok, :col], age[ok, col], mes.month))
+            y.append(x[ok, col])
+    return model.fit(np.vstack(X), np.concatenate(y))
+
+
+def predict_global(model, train, end):
+    """Recursivo e vetorizado: prevê o próximo mês de todos os pacientes de uma vez; a previsão entra
+    no histórico do mês seguinte. Devolve (id_pessoa, mes, previsto) em R$."""
+    ids, months, x = _matrix(train)
+    age = (~np.isnan(x)).sum(axis=1)                                # meses de histórico no corte
+    future = pd.date_range(months[-1] + pd.offsets.MonthBegin(1), end, freq="MS")
+    out = np.empty((len(ids), len(future)))
+    for j, mes in enumerate(future):
+        out[:, j] = model.predict(_features(x, age + j, mes.month)).clip(min=0)
+        x = np.column_stack([x, out[:, j]])
+    pred = pd.DataFrame(out, index=ids, columns=future)
+    return pred.rename_axis(columns="mes").stack().rename("previsto").reset_index()
+
+
+from sklearn.base import clone
+from xgboost import XGBRegressor
+
+base = XGBRegressor(objective="reg:tweedie", tweedie_variance_power=1.5, n_estimators=300,
+                    learning_rate=0.05, max_depth=4, random_state=SEED)
+model = fit_global(clone(base), y_train)
+pred = (predict_global(model, y_train, END)
+        .assign(modelo="xgboost_global", cenario=SCENARIO, corte=CUTOFF, horizonte=f"{MONTHS}m"))
+```
+
+- Serve para qualquer regressor com `fit`/`predict`: `LGBMRegressor(objective="tweedie")`,
+  `CatBoostRegressor(loss_function="Tweedie:variance_power=1.5")` e o TabPFN (seção 5.4). Os três
+  aceitam `NaN`.
+- Os **meses desde o início da série** mudam de sentido entre os cenários: tempo no plano ×
+  tempo desde o diagnóstico. Vejam no SHAP (`shap.TreeExplainer(model)`) como cada modelo a usa.
+
+### 5.3 Prophet (um modelo por paciente, em paralelo)
+
+```python
+import logging
+from joblib import Parallel, delayed
+from prophet import Prophet
+
+
+
+def prophet_patient(id_pessoa, series, end, **params):
+    """1 Prophet para 1 paciente. series: custo mensal até o corte, na escala original."""
+    future = pd.date_range(series.index[-1] + pd.offsets.MonthBegin(1), end, freq="MS")
+    logging.getLogger("cmdstanpy").setLevel(logging.WARNING)          # o Prophet escreve muito no log
+    m = Prophet(weekly_seasonality=False, daily_seasonality=False, **params).fit(
+        pd.DataFrame({"ds": series.index, "y": series.to_numpy()}))
+    yhat = m.predict(pd.DataFrame({"ds": future}))["yhat"].to_numpy()
+    return pd.DataFrame({"id_pessoa": id_pessoa, "mes": future, "previsto": yhat.clip(min=0)})
+
+
+def prophet_all(train, end, n_jobs=8, **params):
+    """Um Prophet por paciente, em paralelo (n_jobs processos)."""
+    by_patient = train["custo"].groupby(level="id_pessoa")
+    parts = Parallel(n_jobs=n_jobs)(delayed(prophet_patient)(pid, s.droplevel("id_pessoa"), end, **params)
+                                    for pid, s in by_patient)
+    return pd.concat(parts, ignore_index=True)
+
+
+pred = prophet_all(y_train, END, growth="flat", yearly_seasonality="auto")
+pred = pred.assign(modelo="prophet", cenario=SCENARIO, corte=CUTOFF, horizonte=f"{MONTHS}m")
+```
+
+- Com `growth="linear"`, uma série curta extrapola a tendência dos poucos meses que tem, e em 3 a 5
+  anos isso explode. Comparem com `"flat"`.
+- A sazonalidade anual só é estimável com 2 anos ou mais de série (`yearly_seasonality="auto"`
+  decide sozinho).
+
+### 5.4 Modelos fundacionais (Chronos, TimesFM, TabPFN)
+
+Modelos pré-treinados em milhões de séries, que preveem sem treino na nossa base (*zero-shot*).
+São abertos: os pesos são baixados uma vez do Hugging Face e rodam numa máquina nossa, **sem
+mandar dados para APIs externas**. Com GPU ficam bem mais rápidos: **se precisarem de GPU, avisem,
+que criamos uma máquina no RunPod**. Sem GPU, prototipem com poucos pacientes.
+
+**Chronos-Bolt** (`pip install chronos-forecasting`): recebe a série de cada paciente (de qualquer
+tamanho) e devolve os meses seguintes, até 64 meses.
+
+```python
+import torch
+from chronos import BaseChronosPipeline
+
+pipe = BaseChronosPipeline.from_pretrained("amazon/chronos-bolt-small", device_map="cpu",
+                                           torch_dtype=torch.float32)       # "cuda" se houver GPU
+
+
+def chronos_all(train, end, batch=256):
+    """Previsão de cada paciente, em lotes. Usa a MÉDIA prevista: a mediana de meses com muitos
+    zeros é 0, e a soma (o custo total) sairia errada."""
+    last = train.index.get_level_values("mes").max()                    # último mês visto (o corte)
+    months = pd.date_range(last + pd.offsets.MonthBegin(1), end, freq="MS")
+    ids, contexts = zip(*[(pid, torch.tensor(s.to_numpy(), dtype=torch.float32))
+                          for pid, s in train["custo"].groupby(level="id_pessoa")])
+    means = []
+    for i in range(0, len(contexts), batch):
+        _, mean = pipe.predict_quantiles(list(contexts[i:i + batch]), prediction_length=len(months),
+                                         quantile_levels=[0.5])
+        means.append(mean.numpy())
+    pred = pd.DataFrame(np.vstack(means).clip(min=0), index=pd.Index(ids, name="id_pessoa"), columns=months)
+    return pred.rename_axis(columns="mes").stack().rename("previsto").reset_index()
+
+
+pred = chronos_all(y_train, END).assign(modelo="chronos_bolt_small", cenario=SCENARIO, corte=CUTOFF,
+                                       horizonte=f"{MONTHS}m")
+```
+
+**TimesFM** (`pip install timesfm`, modelo `google/timesfm-2.0-500m-pytorch`): a mesma ideia, uma
+lista de séries entra e o horizonte sai. A interface muda entre versões; sigam a documentação da
+versão instalada e devolvam o resultado no formato padrão, como em `chronos_all`.
+
+**TabPFN** (`pip install tabpfn`): um modelo fundacional para **tabelas**. Ele entra como o
+regressor do previsor global da seção 5.2, no lugar da árvore. Ele aprende "em contexto" com um
+número limitado de linhas, então treina com uma amostra fixa:
+
+```python
+from tabpfn import TabPFNRegressor
+
+
+class SampledTabPFN:
+    """TabPFN com uma amostra fixa das linhas de treino (ele tem limite de linhas)."""
+
+    def __init__(self, max_rows=10_000, **params):
+        self.max_rows, self.model = max_rows, TabPFNRegressor(random_state=SEED, **params)
+
+    def fit(self, X, y):
+        keep = np.random.default_rng(SEED).choice(len(y), size=min(len(y), self.max_rows), replace=False)
+        self.model.fit(X[keep], y[keep])
+        return self
+
+    def predict(self, X):
+        return self.model.predict(X)
+
+
+model = fit_global(SampledTabPFN(), y_train)
+pred = (predict_global(model, y_train, END)
+        .assign(modelo="tabpfn_global", cenario=SCENARIO, corte=CUTOFF, horizonte=f"{MONTHS}m"))
+```
+
+- `max_rows` é hiperparâmetro (o limite depende da versão do TabPFN). Como quase todas as linhas
+  são meses com custo zero, testem também uma amostra que mantenha todos os meses com custo.
+- A previsão é recursiva e vai a todos os pacientes em cada mês: com muitos pacientes e 60 meses,
+  é lenta sem GPU.
+
+### 5.5 Validação com Grid Search (horizonte de 1 ano: 3 cortes)
+
+Montem `STARTS` e o painel (seções 4.3 e 4.4) com `END = pd.Timestamp("2023-12-31")`. Em cada
+corte, o modelo treina com todos os meses até o corte e o erro é medido só na coorte daquele corte.
+O Grid Search testa **todas** as combinações da grade da tarefa (a mesma para todos) e guarda o erro
+médio de cada uma:
+
+```python
+from sklearn.base import clone
+from sklearn.model_selection import ParameterGrid
+
+VALIDATION_CUTS = pd.to_datetime(["2020-12-31", "2021-12-31", "2022-12-31"])
+panel = panels[SCENARIO]
+mes = panel.index.get_level_values("mes")
+
+
+def validate(make_forecaster, months=12):
+    """Erro médio de uma combinação nos cortes de validação. make_forecaster() devolve um
+    forecaster novo (sem treino)."""
+    results = []
+    for cut in VALIDATION_CUTS:
+        end = cut + pd.offsets.MonthEnd(months)
+        fh_cut = ForecastingHorizon(pd.date_range(cut + pd.Timedelta(days=1), end, freq="MS"), is_relative=False)
+        hist = history(panel, cut)                                       # séries com 24 meses ou mais
+        pred = make_forecaster().fit(hist).predict(fh_cut)["custo"].clip(lower=0)
+        ids = set(cohort_at(cut)["id_pessoa"]) & set(hist.index.get_level_values("id_pessoa"))
+        in_cohort = panel.index.get_level_values("id_pessoa").isin(ids)
+        real = panel.loc[(mes > cut) & (mes <= end) & in_cohort, "custo"].groupby("id_pessoa").sum()
+        previsto = pred.groupby("id_pessoa").sum().reindex(real.index, fill_value=0)
+        results.append(metrics(real, previsto))
+    return pd.DataFrame(results).mean()
+
+
+# a grade da tarefa para as árvores (exemplo com o LightGBM)
+GRID = {"window_length": [3, 6, 12], "n_estimators": [200, 500], "learning_rate": [0.05, 0.1],
+        "max_depth": [3, 6]}
+
+rows = []
+for params in ParameterGrid(GRID):
+    window = params["window_length"]
+    regressor = LGBMRegressor(objective="tweedie", tweedie_variance_power=1.5, random_state=SEED, verbose=-1,
+                              **{k: v for k, v in params.items() if k != "window_length"})
+    err = validate(lambda: make_reduction(clone(regressor), window_length=window, strategy="recursive",
+                                          pooling="global"))
+    rows.append({**params, "cenario": SCENARIO, "horizonte": "12m", **err})
+
+grid = pd.DataFrame(rows)
+grid = (grid.assign(montante_abs=grid["erro_montante_%"].abs())      # menor MAE; empate: menor |montante|
+        .sort_values(["MAE", "montante_abs"]).drop(columns="montante_abs"))
+grid.to_csv("hiperparametros_lightgbm.csv", index=False)               # a 1ª linha é a escolhida
+```
+
+- Para outro modelo, troquem só o que vai dentro do `lambda` (o forecaster) e a grade. Os modelos
+  que não são do sktime (Prophet, Chronos) seguem o mesmo laço, trocando as linhas que treinam e
+  preveem (`prophet_all(panel[mes <= cut], end)`, `chronos_all(panel[mes <= cut], end)`).
+- No horizonte de 3 anos: `VALIDATION_CUTS = pd.to_datetime(["2018-12-31"])` e `months=36`.
+- Paciente sem as datas cheias para a validação do seu horizonte: usa os mesmos hiperparâmetros da
+  validação de 1 ano.
+
+---
+
+## 6. Continuação: séries paciente × grupo de procedimento
+
+Código da continuação ([TAREFA_PREVISAO_PACIENTE_PROCEDIMENTO.md](TAREFA_PREVISAO_PACIENTE_PROCEDIMENTO.md)):
+cada série é **um paciente com um grupo de procedimento** (o `rotulo`), com o custo daquele grupo
+em cada mês. Usa tudo da seção 4 (`STARTS`, `panels`, `train`, `test`, `cohort_at`, `history`,
+`cohorts`, `common`, `cancer_of`, `metrics`, `month`) e os modelos da seção 5. **Os dois cenários
+continuam:** todas as séries de um paciente começam no início do cenário (`STARTS[cenário]`).
+
+### 6.1 Ler os procedimentos e juntar nos grupos
+
+Os 16 grupos da tarefa saem do `rotulo`, com a ajuda do `procedimento` e do `tipo` para o que
+o `rotulo` deixa em `outros` (tabela na seção "Dados" da tarefa). Só os itens com valor
+(`custo > 0`) entram; a base é grande, então lemos um bucket por vez.
+
+```python
+LAB = ["hemograma", "glicemia", "perfil lipidico", "funcao renal", "funcao hepatica", "tireoide", "eletrolitos",
+       "inflamacao", "coagulacao", "urina", "cultura", "vitaminas e ferro", "hemoterapia"]
+ENDOSCOPY = ["colonoscopia", "endoscopia", "broncoscopia"]
+OTHERS = ["exame cardiaco", "raio-x", "fisioterapia", "mamografia", "funcao pulmonar", "psicologia", "urgencia"]
+FROM_OTHERS = [   # itens que o `rotulo` deixa em "outros", reconhecidos pela descrição
+    (r"^US\b", "ultrassom"),
+    (r"IMUNO.?H?ISTOQUIM|PECA (?:ANATOMICA|CIRURGICA)|GRUPOS DE LINFONODOS|COLORACAO ESPECIAL", "anatomopatologico"),
+    (r"CINTILOGRAFIA|\bPET\b|PET.?CT|MEDICINA NUCLEAR", "medicina nuclear"),
+    (r"POLIPECTOMIA", "endoscopia"),
+]
+
+
+def task_group(items):
+    """rotulo (+ procedimento e tipo) -> um dos 16 grupos da tarefa."""
+    g = items["rotulo"].str.replace(r"^consulta:.*$", "consulta", regex=True)
+    rest = g.str.startswith("outros")                                  # ainda sem grupo
+    proc = items["procedimento"].fillna("")
+    for pattern, name in FROM_OTHERS:
+        hit = rest & proc.str.contains(pattern, regex=True)
+        g, rest = g.mask(hit, name), rest & ~hit
+    honorario = items["tipo"].eq("HONORARIO")
+    g = g.mask(rest & honorario, "cirurgia e procedimentos").mask(rest & ~honorario, "outros exames")
+    g = g.mask(g.isin(LAB), "laboratorio").mask(g.isin(ENDOSCOPY), "endoscopia").mask(g.isin(OTHERS), "demais")
+    return g.mask(g.isin(["psa", "marcador tumoral"]), "marcador tumoral e psa")
+
+
+def group_items(ids, end):
+    """Custo de cada paciente x grupo x mês, só dos itens com valor, até `end`. Um bucket por vez."""
+    parts = []
+    for f in sorted((COST / "procedimentos").glob("bucket=*.parquet")):
+        items = pd.read_parquet(f, columns=["id_pessoa", "data", "rotulo", "procedimento", "tipo", "custo"],
+                                filters=[("id_pessoa", "in", ids), ("data", "<=", end), ("custo", ">", 0)])
+        items = items.assign(grupo=task_group(items), mes=month(items["data"]))
+        parts.append(items.groupby(["id_pessoa", "grupo", "mes"])["custo"].sum())
+    return pd.concat(parts)
+
+
+one = group_items([196573], END)            # os grupos de 1 paciente, mês a mês
+print(one.groupby("grupo").sum().sort_values(ascending=False))
+```
+
+### 6.2 Painel paciente × grupo (os meses sem o grupo valem 0)
+
+```python
+def group_panel(starts, end):
+    """(id_pessoa, grupo, mes): do início do cenário até `end`, todos os meses de cada grupo que o
+    paciente teve com valor; mês sem o grupo = 0. Itens antes do início do cenário ficam de fora."""
+    s = group_items(list(starts.index), end)
+    pairs = s.index.droplevel("mes").unique().to_frame(index=False)
+    first = pairs["id_pessoa"].map(starts)                             # início do cenário
+    m0 = first.dt.year * 12 + first.dt.month - 1                       # mês como número inteiro
+    n = (end.year * 12 + end.month - m0).clip(lower=0)                 # meses do início até `end`
+    rep = pairs.loc[pairs.index.repeat(n)]
+    m = m0.loc[rep.index].to_numpy() + rep.groupby(level=0).cumcount().to_numpy()
+    rep = rep.assign(mes=pd.to_datetime(pd.DataFrame({"year": m // 12, "month": m % 12 + 1, "day": 1})).to_numpy())
+    return s.reindex(pd.MultiIndex.from_frame(rep), fill_value=0).to_frame()
+
+
+def group_history(panel, cut):
+    """Os meses até o corte, só dos pacientes com pelo menos MIN_HISTORY meses de série e só dos
+    grupos que o paciente teve com valor até o corte (os outros não têm série: o previsto é 0)."""
+    h = panel[panel.index.get_level_values("mes") <= cut]
+    keys = ["id_pessoa", "grupo"]
+    n_months = h.groupby(level=keys)["custo"].transform("size")
+    seen = h.groupby(level=keys)["custo"].transform("sum") > 0
+    return h[(n_months >= MIN_HISTORY) & seen]
+
+
+group_panels = {name: group_panel(starts, END) for name, starts in STARTS.items()}
+group_train = {name: group_history(p, CUTOFF) for name, p in group_panels.items()}
+
+for name, t in group_train.items():
+    pairs = t.index.droplevel("mes").unique()
+    per_patient = pairs.to_frame(index=False).groupby("id_pessoa").size()
+    print(f"{name}: {len(pairs):,} séries; {per_patient.mean():.1f} grupos por paciente; séries por grupo:")
+    print(pairs.to_frame(index=False)["grupo"].value_counts().head(15))
+```
+
+Duas conferências (passo 3 da tarefa):
+
+```python
+# 1) a soma dos grupos de cada paciente x mês é o `custo` de series/mensal (o painel da tarefa 1)
+total = group_panels["plano"]["custo"].groupby(level=["id_pessoa", "mes"]).sum()
+monthly = panels["plano"]["custo"]
+print(f"maior diferença: R$ {(monthly - total.reindex(monthly.index, fill_value=0)).abs().max():.2f}")  # ~0
+
+# 2) os pacientes do treino são os da tarefa 1 (menos os sem nenhum custo até o corte)
+for name in group_train:
+    g = set(group_train[name].index.get_level_values("id_pessoa"))
+    t = set(train[name].index.get_level_values("id_pessoa"))
+    print(f"{name}: {len(g - t)} fora da tarefa 1 (deve ser 0); {len(t - g)} sem nenhuma série")
+```
+
+O real do paciente no teste continua sendo o `test` da seção 4.4 (todos os grupos, inclusive os que
+ele não tinha até o corte).
+
+### 6.3 Rodar os modelos: um por série ou um por grupo
+
+O painel de **um grupo** tem o mesmo formato da tarefa 1, `(id_pessoa, mes)`. Por isso todo o
+código da seção 5 serve sem mudança, um grupo por vez:
+
+- **séries temporais e fundacionais** (baselines, AutoETS, AutoARIMA, Prophet, Chronos, TimesFM):
+  um modelo por série, como antes;
+- **árvores e TabPFN**: um modelo global **por grupo**, com todos os pacientes daquele grupo.
+
+```python
+from sklearn.base import clone
+
+SCENARIO = "sentinela"          # rode tudo para "plano" e para "sentinela"
+y_train = group_train[SCENARIO]
+
+
+def by_group(run, y_train):
+    """Roda `run(painel de 1 grupo)` em cada grupo e junta, com a coluna `grupo`. `run` recebe o
+    painel (id_pessoa, mes) do grupo e devolve um DataFrame com id_pessoa e mes."""
+    parts = [run(y.droplevel("grupo")).assign(grupo=grupo) for grupo, y in y_train.groupby(level="grupo")]
+    return pd.concat(parts, ignore_index=True)
+
+
+def to_patient(pred):
+    """Soma os grupos: a previsão por paciente x mês, no formato padrão da tarefa 1 (seção 4.6)."""
+    keys = ["id_pessoa", "mes", "modelo", "cenario", "corte", "horizonte"]
+    return pred.groupby(keys, as_index=False)["previsto"].sum()
+
+
+# baselines (seção 5.1), por série
+preds = [by_group(lambda y: to_standard(clone(f).fit(y).predict(fh), name, f"{MONTHS}m"), y_train)
+         for name, f in baselines.items()]
+
+# árvore via sktime (seção 5.2): um modelo global por grupo
+regressor = LGBMRegressor(objective="tweedie", tweedie_variance_power=1.5, random_state=SEED, verbose=-1)
+preds.append(by_group(lambda y: to_standard(
+    make_reduction(clone(regressor), window_length=12, strategy="recursive", pooling="global").fit(y).predict(fh),
+    "lightgbm", f"{MONTHS}m"), y_train))
+
+# Prophet, Chronos e o previsor global vetorizado (seções 5.2 a 5.4), do mesmo jeito:
+#   by_group(lambda y: prophet_all(y, END).assign(modelo="prophet", ...), y_train)
+#   by_group(lambda y: chronos_all(y, END).assign(modelo="chronos_bolt_small", ...), y_train)
+#   by_group(lambda y: predict_global(fit_global(SampledTabPFN(), y), y, END).assign(...), y_train)
+```
+
+Salvem a previsão **por grupo** (com a coluna `grupo`), e usem a soma por paciente nas métricas:
+
+```python
+pred = preds[-1]                                  # a de um modelo
+pred.to_parquet(f"previsoes_lightgbm_{SCENARIO}_{MONTHS}m_grupo.parquet", index=False)
+pred_patient = to_patient(pred)                   # é o `pred` das seções 4.7 e 4.8
+```
+
+**Conferência das baselines:** `to_patient` das baselines dá **a mesma previsão** das baselines da
+tarefa 1 (a média dos últimos 12 meses de cada grupo, somada, é a média do total; o mesmo para o
+último ano repetido). Se não der, há erro na montagem das séries.
+
+### 6.4 Validação com Grid Search
+
+Igual à seção 5.5 (mesmos `VALIDATION_CUTS`, `panel`, `mes` e grade), com um modelo por grupo. O
+erro continua sendo o do **custo total do paciente** no horizonte (a soma dos grupos):
+
+```python
+gpanel = group_panels[SCENARIO]
+
+
+def validate_groups(make_forecaster, months=12):
+    """Como `validate` (seção 5.5): treina por grupo, soma os grupos por paciente e mede o erro do
+    custo total do paciente, só na coorte de cada corte."""
+    results = []
+    for cut in VALIDATION_CUTS:
+        end = cut + pd.offsets.MonthEnd(months)
+        fh_cut = ForecastingHorizon(pd.date_range(cut + pd.Timedelta(days=1), end, freq="MS"), is_relative=False)
+        hist = group_history(gpanel, cut)
+        pred = by_group(lambda y: make_forecaster().fit(y).predict(fh_cut).clip(lower=0).reset_index(), hist)
+        ids = set(cohort_at(cut)["id_pessoa"]) & set(history(panel, cut).index.get_level_values("id_pessoa"))
+        in_cohort = panel.index.get_level_values("id_pessoa").isin(ids)
+        real = panel.loc[(mes > cut) & (mes <= end) & in_cohort, "custo"].groupby("id_pessoa").sum()
+        previsto = pred.groupby("id_pessoa")["custo"].sum().reindex(real.index, fill_value=0)
+        results.append(metrics(real, previsto))
+    return pd.DataFrame(results).mean()
+
+
+rows = []
+for params in ParameterGrid(GRID):
+    window = params["window_length"]
+    regressor = LGBMRegressor(objective="tweedie", tweedie_variance_power=1.5, random_state=SEED, verbose=-1,
+                              **{k: v for k, v in params.items() if k != "window_length"})
+    err = validate_groups(lambda: make_reduction(clone(regressor), window_length=window, strategy="recursive",
+                                                 pooling="global"))
+    rows.append({**params, "cenario": SCENARIO, "horizonte": "12m", **err})
+
+grid = pd.DataFrame(rows)
+grid = (grid.assign(montante_abs=grid["erro_montante_%"].abs())
+        .sort_values(["MAE", "montante_abs"]).drop(columns="montante_abs"))
+grid.to_csv("hiperparametros_lightgbm_grupo.csv", index=False)           # a 1ª linha é a escolhida
+```
+
+- Os modelos que não são do sktime trocam a linha do `pred` (ex.:
+  `by_group(lambda y: prophet_all(y, end), hist)`, que já devolve a coluna `previsto` no lugar de
+  `custo`).
+- As regras de 3 anos, 5 anos, teste extra e datas cheias são as da seção 5.5.
+
+### 6.5 Métricas: bottom-up do grupo ao paciente
+
+**As métricas são as da tarefa 1, no custo do paciente.** `pred_patient` (seção 6.3, a soma da
+previsão dos grupos de cada paciente) entra como `pred` nas seções 4.7 e 4.8, e o resto é igual à
+tarefa 1 (inclusive as duas comparações entre os cenários).
+
+**Grupos novos** (figura 5 do passo 2 e passo 9 da tarefa): quanto do custo real do horizonte vem de
+grupos que o paciente não tinha até o corte, e que por isso têm previsto 0:
+
+```python
+g = group_panels["plano"]                         # o real por grupo, com todos os grupos do horizonte
+after = g.index.get_level_values("mes") > CUTOFF
+in_cohort = g.index.get_level_values("id_pessoa").isin(cohorts[SCENARIO])          # ou `common`
+real_group = g.loc[after & in_cohort, "custo"]                                   # paciente x grupo x mês
+seen = real_group.index.droplevel("mes").isin(group_train[SCENARIO].index.droplevel("mes").unique())
+print(f"{real_group[~seen].sum() / real_group.sum():.1%} do custo real do horizonte vem de grupos novos")
+```
+
+**Tarefa 1 × esta tarefa**, no mesmo modelo, cenário, horizonte e recorte (usem o mesmo nome de
+`modelo` nas duas):
+
+```python
+t1 = pd.read_csv("metricas_lightgbm.csv")
+t2 = pd.read_csv("metricas_lightgbm_grupo.csv")
+comp = t1.merge(t2, on=["modelo", "cenario", "horizonte", "recorte"], suffixes=("_tarefa1", "_grupo"))
+comp[["modelo", "cenario", "horizonte", "recorte", "MAE_tarefa1", "MAE_grupo", "WAPE_tarefa1", "WAPE_grupo"]]
+```
+
+---
+
+## 7. Atalho: o pacote `trajectories`
 
 As mesmas leituras existem prontas no pacote que os apps usam (kernel do `.venv` do projeto,
 `poetry install --with analysis`):
@@ -423,7 +1035,7 @@ cost.cost_by_cancer("month")          # custo de todos os pacientes de cada cân
 cost.cancer_summary()                 # pacientes e custo de cada câncer no período inteiro
 ```
 
-## 6. Mais
+## 8. Mais
 
 - **O que significa cada coluna:** dica no cabeçalho das tabelas dos apps, ou
   `trajectories/domains/clinical/interface/dictionary.py` e `trajectories/domains/cost/interface/dictionary.py`.
