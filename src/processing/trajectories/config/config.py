@@ -80,6 +80,7 @@ class Config:
     item_types: tuple = None                     # None -> os tipos de item do processamento
 
     procedure_groups: list = field(default_factory=lambda: list(rules.PROCEDURE_GROUPS))
+    unmatched_by_type: dict = field(default_factory=lambda: dict(rules.UNMATCHED_BY_TYPE))
     oncology_pattern: str = rules.ONCOLOGY_PATTERN
     oncology_exclude: str = rules.ONCOLOGY_EXCLUDE
     oncology_specialties: str = rules.ONCOLOGY_SPECIALTIES
@@ -91,13 +92,14 @@ class Config:
 
     # Se algum destes mudou, as linhas gravadas (eventos/procedimentos) deixam de valer: --force.
     ITEM_FIELDS: ClassVar[tuple] = ("view_items", "start_date", "end_date", "n_buckets", "procedure_groups",
-                                    "oncology_pattern", "oncology_exclude", "oncology_specialties", "item_types")
+                                    "unmatched_by_type", "oncology_pattern", "oncology_exclude", "oncology_specialties", "item_types")
     # Se só estes mudaram, basta refazer pacientes e detalhes (--patients-only).
     PATIENT_FIELDS: ClassVar[tuple] = ("drg_cancers", "drg_exclude", "cid_cancers", "cid_any_cancer", "cid_views")
     SAVED_KEYS: ClassVar[dict] = {
         "view_items": "view_itens", "start_date": "data_inicio", "end_date": "data_fim",
         "n_buckets": "n_buckets", "format_version": "versao_formato",
-        "procedure_groups": "grupos_procedimento", "oncology_pattern": "padrao_oncologico",
+        "procedure_groups": "grupos_procedimento", "unmatched_by_type": "sem_regra_por_tipo",
+        "oncology_pattern": "padrao_oncologico",
         "oncology_exclude": "excluir_oncologico", "oncology_specialties": "especialidades_oncologicas",
         "drg_cancers": "canceres_drg", "drg_exclude": "excluir_drg", "cid_cancers": "canceres_cid",
         "cid_any_cancer": "cancer_cid_qualquer", "cid_views": "views_cid",

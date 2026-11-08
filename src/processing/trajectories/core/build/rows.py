@@ -57,6 +57,7 @@ class Labeler:
         self.re_not_onco = re.compile(cfg.oncology_exclude)
         self.re_onco_specialty = re.compile(cfg.oncology_specialties)
         self.empty_specialties = set(rules.EMPTY_SPECIALTIES)
+        self.unmatched_by_type = dict(cfg.unmatched_by_type)
 
     def _rule(self, txt):
         for pattern, label in self.rules:
@@ -75,7 +76,7 @@ class Labeler:
         consultation = ("consulta: " + spec.str.lower()).where(spec_ok, "consulta")
 
         others = ("outros: " + type_n.str.lower()).where(type_n.ne(""), "outros")
-        by_type = type_n.map(rules.UNMATCHED_BY_TYPE)                 # ex.: honorário sem regra
+        by_type = type_n.map(self.unmatched_by_type)                  # ex.: honorário sem regra
         others = by_type.where(by_type.notna(), others)
         lab = base.where(base.notna(), others)
         return lab.where(~is_consultation, consultation).astype("string")
