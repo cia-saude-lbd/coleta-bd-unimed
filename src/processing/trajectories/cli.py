@@ -77,11 +77,9 @@ def cmd_impact_quality(a):
     manifest = json.loads((folder / "manifesto.json").read_text(encoding="utf-8"))
     quality = json.loads((folder / "qualidade.json").read_text(encoding="utf-8"))
     print(f"Processing: {folder}  ({manifest['gerado_em']}, cost {manifest['custos']['assinatura']}, "
-          f"rules {manifest['config']['assinatura']})
-")
+          f"rules {manifest['config']['assinatura']})\n")
     print(pd.Series(quality["contagens"], name="n").to_string())
-    print("
-views:", manifest["config"]["visoes"], "| cancers:", manifest["config"]["canceres"],
+    print("\nviews:", manifest["config"]["visoes"], "| cancers:", manifest["config"]["canceres"],
           "| years:", manifest["anos"])
 
 

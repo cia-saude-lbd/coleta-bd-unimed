@@ -106,3 +106,11 @@ def test_never_deletes_another_folder(base_cost, tmp_path):
         ImpactPipeline(Config("impact", views_base=base_cost.views_base, output=base_cost.output),
                        cost_output=base_cost.output).run()
     assert json.loads((base_cost.output / "manifesto.json").read_text(encoding="utf-8"))["n_pacientes"] > 0
+
+
+def test_cli_parses_impact_commands():
+    """O CLI importa e reconhece os comandos do impact (um erro de sintaxe nele não aparece em outro teste)."""
+    from trajectories import cli
+    with pytest.raises(SystemExit) as e:
+        cli.main(["impact", "process", "-h"])
+    assert e.value.code == 0
