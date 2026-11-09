@@ -3,7 +3,7 @@ ano, com o custo total, os pacientes, o custo médio por paciente (total / pacie
 entre os pacientes; e a variabilidade desse custo médio entre os prestadores do mesmo procedimento.
 
 Só os pacientes com um dos 3 cânceres (coluna cancer: cada câncer e "3 cânceres") e só os itens com valor
-e com prestador. Cada linha sai em vários recortes (coluna recorte): geral, o item dentro ou fora de uma
+e com prestador. Estorno (custo negativo, só nas views com quantidade) entra somado com o sinal. Cada linha sai em vários recortes (coluna recorte): geral, o item dentro ou fora de uma
 internação, e o paciente que teve ou não internação.
 
 Roda por bucket (cada paciente está em um bucket só): cada bucket grava parciais com n, soma e soma dos
@@ -25,6 +25,39 @@ def consultation_as_one(rotulo):
     return rotulo.astype("string").str.replace(r"^consulta:.*$", "consulta", regex=True)
 
 
+def has_value(cost):
+    """Máscara (numpy) do custo conhecido e diferente de zero (o vazio não é custo: NaN != 0 daria True)."""
+    cost = pd.to_numeric(cost, errors="coerce")
+    return (cost.notna() & cost.ne(0)).to_numpy(dtype=bool)
+
+
+def usable(items, view=None, report=None):
+    """Itens com valor (custo diferente de zero, com o sinal) e com prestador. Com report, conta o que
+    fica de fora e os estornos."""
+    valued = items[has_value(items["custo"])]
+    has_provider = valued["id_prestador"].gt(0).fillna(False).to_numpy()
+    if report is not None:
+        report.add(f"{view}_itens_com_valor", len(valued))
+        report.add(f"{view}_itens_sem_prestador", (~has_provider).sum())
+        report.add(f"{view}_custo_sem_prestador_reais", round(float(valued.loc[~has_provider, "custo"].sum())))
+        negative = valued["custo"].lt(0).to_numpy()
+        report.add(f"{view}_itens_estorno", negative.sum())
+        report.add(f"{view}_custo_estorno_reais", round(float(valued.loc[negative, "custo"].sum())))
+    return valued[has_provider]
+
+
+def general_dimensions(items):
+    """Contagens das dimensões que usam todos os pacientes: tipo e especialidade de cada prestador e
+    descrição/rótulo de cada código (todos os itens, com ou sem valor)."""
+    valid = usable(items)
+    out = {f"prov_{col}": valid.groupby(["id_prestador", col]).size().rename("n").reset_index()
+           for col in ("tipo_prestador", "especialidade")}
+    dim = items.assign(rotulo=consultation_as_one(items["rotulo"]))
+    out["procedure_names"] = (dim.groupby(["cod_prod_med", "procedimento", "rotulo", "tipo"], dropna=False)
+                              .size().rename("n").reset_index())
+    return out
+
+
 def mode_by(df, key, col):
     """O valor mais frequente de `col` para cada `key`, a partir de contagens (coluna n)."""
     d = df.dropna(subset=[col]).sort_values([key, "n", col], ascending=[True, False, True], kind="stable")
@@ -34,22 +67,16 @@ def mode_by(df, key, col):
 class ProviderProcedureBuilder:
     """Parciais de 1 bucket. `view` é a visão do prestador (requisitante = o profissional que pediu)."""
 
-    def __init__(self, view, cancer_groups, hospitalized, report):
+    def __init__(self, view, cancer_groups, hospitalized, report, count_usable=True):
         self.view = view
+        self.count_usable = count_usable              # False: o que fica de fora já foi contado (recebedor)
         self.cancer_groups = cancer_groups            # {câncer: ids}, com "3 cânceres"
         self.all_cancer = cancer_groups[ALL_CANCERS]
         self.hospitalized = set(hospitalized)         # pacientes com alguma internação
         self.report = report
 
     def usable(self, items):
-        """Itens com valor e com prestador; conta no relatório o que fica de fora."""
-        r = self.report
-        valued = items[items["custo"].gt(0).fillna(False).to_numpy()]
-        has_provider = valued["id_prestador"].gt(0).fillna(False).to_numpy()
-        r.add(f"{self.view}_itens_com_valor", len(valued))
-        r.add(f"{self.view}_itens_sem_prestador", (~has_provider).sum())
-        r.add(f"{self.view}_custo_sem_prestador_reais", round(float(valued.loc[~has_provider, "custo"].sum())))
-        return valued[has_provider]
+        return usable(items, self.view, self.report if self.count_usable else None)
 
     def _patient_month(self, items):
         """prestador x procedimento x mês x paciente, já com câncer e recorte (o nível do paciente)."""
@@ -62,6 +89,7 @@ class ProviderProcedureBuilder:
         keys = ["id_prestador", "cod_prod_med", "mes", "id_pessoa"]
         pm = v.groupby([*keys, "em_internacao"]).agg(custo=("custo", "sum"), n_itens=("custo", "size")).reset_index()
         general = pm.groupby(keys)[["custo", "n_itens"]].sum().reset_index()
+        self.report.add(f"{self.view}_paciente_mes_custo_negativo", int(general["custo"].lt(0).sum()))
         inside = pm["em_internacao"].to_numpy(dtype=bool)
         hosp = general["id_pessoa"].isin(self.hospitalized).to_numpy()
         cuts = {"geral": general, "em_internacao": pm[inside].drop(columns="em_internacao"),
@@ -100,27 +128,18 @@ class ProviderProcedureBuilder:
         return out
 
     def dimensions(self, items):
-        """Contagens para as dimensões: tipo/especialidade de cada prestador (todos os pacientes),
-        descrição/rótulo de cada código (todos os itens) e os números de cada prestador nos pacientes com
-        câncer."""
-        usable = self.usable_silent(items)
-        out = {}
-        for col in ("tipo_prestador", "especialidade"):
-            out[f"prov_{col}"] = (usable.groupby(["id_prestador", col]).size().rename("n").reset_index())
-        dim = items.assign(rotulo=consultation_as_one(items["rotulo"]))
-        out["procedure_names"] = (dim.groupby(["cod_prod_med", "procedimento", "rotulo", "tipo"], dropna=False)
-                                  .size().rename("n").reset_index())
-        c = usable[usable["id_pessoa"].isin(self.all_cancer).to_numpy()]
-        g = c.groupby("id_prestador")
-        out["prov_numbers"] = pd.DataFrame({"n_pacientes": g["id_pessoa"].nunique(), "n_itens": g.size(),
-                                            "custo_total": g["custo"].sum()}).reset_index()
-        out["prov_procedures"] = c[["id_prestador", "cod_prod_med"]].drop_duplicates()
-        return out
+        """Contagens para as dimensões: as de todos os pacientes (general_dimensions) e os números de cada
+        prestador nos pacientes com câncer."""
+        return {**general_dimensions(items), **self.cancer_dimensions(items)}
 
-    @staticmethod
-    def usable_silent(items):
-        valued = items[items["custo"].gt(0).fillna(False).to_numpy()]
-        return valued[valued["id_prestador"].gt(0).fillna(False).to_numpy()]
+    def cancer_dimensions(self, items):
+        """Os números de cada prestador nos pacientes com câncer (pacientes, itens, custo, procedimentos)."""
+        valid = usable(items)
+        c = valid[valid["id_pessoa"].isin(self.all_cancer).to_numpy()]
+        g = c.groupby("id_prestador")
+        return {"prov_numbers": pd.DataFrame({"n_pacientes": g["id_pessoa"].nunique(), "n_itens": g.size(),
+                                              "custo_total": g["custo"].sum()}).reset_index(),
+                "prov_procedures": c[["id_prestador", "cod_prod_med"]].drop_duplicates()}
 
 
 class ProviderReducer:
@@ -168,16 +187,17 @@ class ProviderReducer:
 
     def providers(self, parts):
         """PROVIDER_COLUMNS: o tipo e a especialidade mais frequentes e os números nos pacientes com câncer."""
-        cols = {c: self._sum([p[f"prov_{c}"] for p in parts], ["id_prestador", c], ["n"])
+        cols = {c: self._sum([p[f"prov_{c}"] for p in parts if f"prov_{c}" in p], ["id_prestador", c], ["n"])
                 for c in ("tipo_prestador", "especialidade")}
         ids = pd.Index(sorted(set(cols["tipo_prestador"]["id_prestador"]) | set(cols["especialidade"]["id_prestador"])),
                        name="id_prestador")
         out = pd.DataFrame(index=ids)
         for c, d in cols.items():
             out[c] = mode_by(d, "id_prestador", c)
-        numbers = self._sum([p["prov_numbers"] for p in parts], ["id_prestador"], ["n_pacientes", "n_itens", "custo_total"])
+        numbers = self._sum([p["prov_numbers"] for p in parts if "prov_numbers" in p], ["id_prestador"],
+                            ["n_pacientes", "n_itens", "custo_total"])
         out = out.join(numbers.set_index("id_prestador"))
-        pairs = [p["prov_procedures"] for p in parts if len(p["prov_procedures"])]
+        pairs = [p["prov_procedures"] for p in parts if len(p.get("prov_procedures", ()))]
         if pairs:
             out["n_procedimentos"] = pd.concat(pairs).drop_duplicates().groupby("id_prestador").size()
         else:
@@ -188,8 +208,9 @@ class ProviderReducer:
 
     def procedures(self, parts):
         """PROCEDURE_COLUMNS_DIM: a descrição, o rótulo e o tipo mais frequentes de cada código, e quantas
-        descrições diferentes ele tem (mais de 1 = o código foi usado para procedimentos distintos)."""
-        names = self._sum([p["procedure_names"] for p in parts], ["cod_prod_med", "procedimento", "rotulo", "tipo"], ["n"])
+        descrições diferentes ele tem (mais de 1 = o código foi usado para procedimentos distintos). `parts`
+        pode juntar as visões: os códigos são os mesmos."""
+        names = self._sum([p["procedure_names"] for p in parts if "procedure_names" in p], ["cod_prod_med", "procedimento", "rotulo", "tipo"], ["n"])
         out = pd.DataFrame({c: mode_by(names, "cod_prod_med", c) for c in ("procedimento", "rotulo", "tipo")})
         out["n_descricoes"] = names.dropna(subset=["procedimento"]).groupby("cod_prod_med")["procedimento"].nunique()
         out["n_descricoes"] = out["n_descricoes"].fillna(0).astype(int)

@@ -108,6 +108,54 @@ def test_never_deletes_another_folder(base_cost, tmp_path):
     assert json.loads((base_cost.output / "manifesto.json").read_text(encoding="utf-8"))["n_pacientes"] > 0
 
 
+INSTITUTION = "recebedor"
+BLOOD_COUNT = "40304361"
+
+
+def test_institution_view_sums_refunds_with_sign(impact):
+    """Recebedor: custo = valor x quantidade; o estorno (quantidade -1) desconta; só pacientes com câncer."""
+    pp = impact.provider_procedure("month", view=INSTITUTION, cod=BLOOD_COUNT).set_index("id_prestador")
+    assert set(pp.index) == {600, 700}                          # o paciente 3 (sem câncer) não entra
+    assert pp.loc[600, "custo_total"] == 7 and pp.loc[600, "n_itens"] == 2     # 2 x 7 - 1 x 7
+    assert pp.loc[700, "custo_total"] == 10 and pp.loc[700, "n_itens"] == 1    # a linha idêntica cai
+    v = impact.variability("year", view=INSTITUTION).set_index("cod_prod_med").loc[BLOOD_COUNT]
+    assert v["n_prestadores"] == 2 and v["custo_total"] == 17 and v["media_entre_prestadores"] == 8.5
+    q = impact.quality()["contagens"]
+    assert q["recebedor_itens_estorno"] == 1 and q["recebedor_custo_estorno_reais"] == -7
+    assert q["recebedor_dup_linhas_identicas"] == 1 and q["recebedor_itens_sem_valor"] == 1
+    assert q["recebedor_itens_sem_prestador"] == 0
+    assert q["recebedor_itens_com_valor"] == 5                 # a seringa (-1, sem valor) não conta
+
+
+def test_institution_view_uses_the_hospitalizations(impact):
+    inside = impact.provider_procedure("month", view=INSTITUTION, cut="em_internacao", cod=BIOPSY)
+    assert inside["id_prestador"].tolist() == [500] and inside["custo_total"].tolist() == [150]
+    prov = impact.providers(INSTITUTION).set_index("id_prestador")
+    assert prov.loc[600, "tipo_prestador"] == "LABORATORIO" and prov.loc[600, "n_pacientes"] == 1
+    assert impact.manifest["config"]["visoes"] == ["requisitante", INSTITUTION]
+    assert impact.manifest["periodo"][INSTITUTION] == {"primeiro_mes": "2020-01", "ultimo_mes": "2020-01"}
+    # as dimensões dos códigos juntam as visões e o requisitante continua igual
+    assert impact.provider_procedure("year", cod=GLUCOSE)["visao"].unique().tolist() == ["requisitante"]
+
+
+def test_institution_rows_are_kept_between_runs(base_cost, tmp_path):
+    """Rodar de novo não relê o recebedor (_linhas/ fica); o custo reprocessado faz reler (_linhas/ é refeita)."""
+    CostPipeline(base_cost).run()
+    cfg = Config("impact", views_base=base_cost.views_base, output=tmp_path / "saida_impacto")
+    first = ImpactPipeline(cfg, cost_output=base_cost.output).run()
+    rows = cfg.output / "_linhas"
+    witness = rows / "testemunha.txt"                 # some se _linhas/ for apagada
+    witness.write_text("x", encoding="utf-8")
+    second = ImpactPipeline(cfg, cost_output=base_cost.output).run()
+    assert witness.exists() and second["anos"] == first["anos"]
+    assert ImpactRepository(cfg.output).quality()["contagens"]["recebedor_itens_estorno"] == 1
+    saved = json.loads((rows / "_regras.json").read_text(encoding="utf-8"))
+    (rows / "_regras.json").write_text(json.dumps({**saved, "custos_gerado_em": "outro"}), encoding="utf-8")
+    third = ImpactPipeline(cfg, cost_output=base_cost.output).run(clean_rows=True)
+    assert not witness.exists() and third["competencias_recebedor"] == ["2020-01"]
+    assert not rows.exists()                          # --clean-staging
+
+
 def test_cli_parses_impact_commands():
     """O CLI importa e reconhece os comandos do impact (um erro de sintaxe nele não aparece em outro teste)."""
     from trajectories import cli

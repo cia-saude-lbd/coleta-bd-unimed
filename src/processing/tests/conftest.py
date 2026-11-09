@@ -13,7 +13,8 @@ paciente 6  pulmão (DRG), nenhum evento                         -> cancer_sem_s
 paciente 7  só CID D07.5 (próstata in situ) no executante, sem DRG nem evento clínico
             -> cancer (fonte cid), sentinela pelo CID em 2019-05-02
 a view requisitante é também a de custo (todos os itens; material e medicamento sem valor, como nos
-            dados reais). view executante: só lida para o CID (paciente 7)
+            dados reais). view executante: só lida para o CID (paciente 7). view recebedor: só lida pelo
+            impact (a instituição: hospital 500, laboratórios 600 e 700; um estorno e uma linha idêntica)
 linhas com id -1, data 1900 e 9999                              -> descartadas
 """
 import sys
@@ -51,6 +52,15 @@ def _exec(pid, date, cod, dsc, kind, qty=1.0, value=10.0, cid="NI", chemo="N", a
             "dsc_tipo_local_atend": "AMBULATORIO", "cod_tipo_registro": record, "id_diag_cid": cid,
             "cod_cid": None, "id_pessoa_prestador": 88, "nom_especialidade_prestador": spec,
             "dsc_tipo_prestador": "HOSPITAL", "ind_quimioterapico": chemo, "ind_adjuvante": adjuvant}
+
+
+def _receb(pid, date, cod, dsc, kind, provider, provider_type, qty=1.0, value=10.0, local="AMBULATORIO",
+           request=None):
+    return {"id_pessoa_cliente": pid, "id_solic": request or hash((pid, date, cod, "r")) % 10**6,
+            "dat_atendimento": f"{date} 00:00:00", "cod_prod_med": cod, "dsc_prod_med": dsc,
+            "dsc_tipo_prod_med": kind, "qtd_producao_item": qty, "vlr_unid_proced": value,
+            "cod_tipo_registro": "P", "dsc_tipo_local_atend": local, "id_pessoa_prestador_receb": provider,
+            "nom_especialidade_prestador_receb": "GENERICA", "dsc_tipo_prestador_receb": provider_type}
 
 
 def _write(df, folder):
@@ -110,6 +120,19 @@ def base(tmp_path):
         _exec(-1, "2020-01-05", *blood_count),                                       # sem paciente
     ]
     _write(pd.DataFrame(executante), v / "executante" / "competencia_mes=2020-01")
+
+    # recebedor (a instituição, PP2): só lido pelo impact
+    recebedor = [
+        _receb(1, "2020-01-10", *biopsy, provider=500, provider_type="HOSPITAL", value=150.0, local=HOSP),
+        _receb(1, "2020-01-10", "70000001", "SERINGA DESCARTAVEL 10 ML", "MATERIAL", 500, "HOSPITAL",
+               value=-1),                                                                  # sem valor
+        _receb(2, "2020-01-21", *blood_count, provider=600, provider_type="LABORATORIO", qty=2, value=7.0),
+        _receb(2, "2020-01-22", *blood_count, provider=600, provider_type="LABORATORIO", qty=-1, value=7.0),
+        _receb(3, "2020-01-21", *blood_count, provider=600, provider_type="LABORATORIO"),   # sem câncer
+        _receb(4, "2020-01-15", *blood_count, provider=700, provider_type="LABORATORIO", request=444),
+        _receb(4, "2020-01-15", *blood_count, provider=700, provider_type="LABORATORIO", request=444),
+    ]
+    _write(pd.DataFrame(recebedor), v / "recebedor" / "competencia_mes=2020-01")
 
     _write(pd.DataFrame({
         "seq_individuo": [10, 11, 20, 30, 40, 50, 60], "id_pessoa": [1, 1, 2, 3, 4, 5, 6],

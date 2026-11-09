@@ -40,7 +40,8 @@ PROCESSINGS = {
                            rules.CLINICAL_ITEM_TYPES, "tipos_evento"),
     "cost": Processing("cost", "procedimentos", "custos", "CUSTOS_PASTA", "requisitante",
                        rules.COST_ITEM_TYPES, "tipos_item"),
-    # Não lê as views: lê os procedimentos do custo já processado (a view é a de origem deles).
+    # Profissional: os procedimentos do custo já processado (requisitante). Instituição: lê a view do
+    # recebedor (storage.INSTITUTION_VIEW).
     "impact": Processing("impact", "itens", "impactos", "IMPACTOS_PASTA", "requisitante",
                          rules.COST_ITEM_TYPES, "tipos_item"),
 }

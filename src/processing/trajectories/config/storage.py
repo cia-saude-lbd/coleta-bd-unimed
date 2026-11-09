@@ -79,6 +79,25 @@ class OutputLayout:
     def staging_dir(self):
         return self.root / "_staging"
 
+    # linhas da view da instituição (só pacientes com câncer), por mês: retomável e mantida entre
+    # execuções enquanto as regras de _linhas/_regras.json não mudam
+    @property
+    def rows_root(self):
+        return self.root / "_linhas"
+
+    @property
+    def rows_rules(self):
+        return self.rows_root / "_regras.json"
+
+    def rows_bucket(self, view, b):
+        return self.rows_root / view / f"bucket={int(b):02d}"
+
+    def rows_marker(self, view, ym):
+        return self.rows_root / view / "_meses" / f"{ym}.json"
+
+    def rows_dimensions(self, view, name, ym):
+        return self.rows_root / view / "_dimensoes" / name / f"{ym}.parquet"
+
     @property
     def months_dir(self):
         return self.staging_dir / "_meses"
@@ -148,7 +167,11 @@ class OutputLayout:
 #     _staging/                              parciais por bucket (intermediário)
 # Coluna cancer: pulmao, prostata, colorretal e "3 cânceres" (os três juntos, cada paciente uma vez);
 # quem tem 2 cânceres entra nos dois.
-IMPACT_VIEWS = ("requisitante",)          # visões de prestador: requisitante = o profissional que pediu
+# Visões de prestador: requisitante = o profissional (quem pediu; lido dos procedimentos do custo) e
+# recebedor = a instituição (quem recebeu o pagamento; lido da view). Medido no bucket 0: o executante é
+# 73% médicos (repetiria o profissional); o recebedor é 100% instituição e sempre tem prestador.
+IMPACT_VIEWS = ("requisitante", "recebedor")
+INSTITUTION_VIEW = "recebedor"
 # coluna recorte: geral = tudo; internação do item (no período de uma internação do paciente) ou do
 # paciente (teve alguma internação)
 CUTS = ("geral", "em_internacao", "fora_internacao", "paciente_internado", "paciente_nao_internado")
@@ -201,6 +224,25 @@ class ImpactLayout:
     @property
     def staging_dir(self):
         return self.root / "_staging"
+
+    # linhas da view da instituição (só pacientes com câncer), por mês: retomável e mantida entre
+    # execuções enquanto as regras de _linhas/_regras.json não mudam
+    @property
+    def rows_root(self):
+        return self.root / "_linhas"
+
+    @property
+    def rows_rules(self):
+        return self.rows_root / "_regras.json"
+
+    def rows_bucket(self, view, b):
+        return self.rows_root / view / f"bucket={int(b):02d}"
+
+    def rows_marker(self, view, ym):
+        return self.rows_root / view / "_meses" / f"{ym}.json"
+
+    def rows_dimensions(self, view, name, ym):
+        return self.rows_root / view / "_dimensoes" / name / f"{ym}.parquet"
 
     def staging(self, name, b):
         return self.staging_dir / name / f"bucket={int(b):02d}.parquet"
