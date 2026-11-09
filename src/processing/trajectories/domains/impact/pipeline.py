@@ -4,8 +4,9 @@ instituição: lida da view, mês a mês). Etapas:
   0. recebedor: cada competência da view -> linhas com valor dos pacientes com câncer por bucket, em
      _linhas/ (retomável; mantida entre execuções enquanto as regras e o custo usado não mudam)
   1. por bucket: internações (todos os pacientes, do requisitante) e as parciais de prestador x
-     procedimento de cada visão (pacientes com câncer), em _staging/
-  2. soma dos buckets, ano a ano: prestador_procedimento/ e variabilidade/
+     procedimento de cada visão (pacientes com câncer), por mês, ano e na janela de N meses a partir da
+     1ª internação, em _staging/
+  2. soma dos buckets (mês e ano: ano a ano): prestador_procedimento/ e variabilidade/
   3. pacientes.parquet (todos), prestadores.parquet, procedimentos.parquet, qualidade.json, manifesto.json
 Fora a etapa 0, sempre refaz tudo. Se o custo for reprocessado, rode de novo (o manifesto guarda a
 assinatura do custo usado; as linhas do recebedor são relidas)."""
@@ -18,8 +19,9 @@ from pathlib import Path
 import pandas as pd
 
 from trajectories.config.config import Config
-from trajectories.config.storage import (CUTS, IMPACT_PATIENT_COLUMNS, IMPACT_VIEWS, INSTITUTION_VIEW, PERIOD_COLUMN,
-                                         VARIABILITY_COLUMNS, ImpactLayout, OutputLayout)
+from trajectories.config.storage import (CUTS, IMPACT_PATIENT_COLUMNS, IMPACT_PERIOD_COLUMN, IMPACT_VIEWS,
+                                         INSTITUTION_VIEW, VARIABILITY_COLUMNS, WINDOW_CUTS, ImpactLayout,
+                                         OutputLayout)
 from trajectories.core.build.quality import QualityReport
 from trajectories.core.build.source import ParquetSource
 from trajectories.core.log import log
@@ -30,7 +32,7 @@ from trajectories.domains.impact.build.providers import (READ_COLUMNS, ProviderP
                                                          general_dimensions, has_value, usable)
 
 PROCESSING = "impact"
-PERIODS = ("month", "year")
+PERIODS = ("month", "year")              # 1 arquivo por ano; a janela ("window") é 1 arquivo só
 ROWS_VERSION = 1             # mudou o formato de _linhas/? suba a versão: o recebedor é relido
 
 
@@ -105,6 +107,16 @@ class ImpactPipeline:
                          sort_keys=True, default=str)
         return hashlib.sha1(txt.encode("utf-8")).hexdigest()[:12]
 
+    def data_end(self, cost_manifest, n_buckets):
+        """O último dia dos dados: o fim da última competência do custo (nenhum atendimento é cobrado
+        depois dela). Sem competências no manifesto: a última data dos procedimentos."""
+        months = cost_manifest.get("competencias") or []
+        if months:
+            return (pd.Period(max(months), "M").end_time).normalize()
+        dates = [pd.read_parquet(f, columns=["data"])["data"].max()
+                 for f in (self.cost.items_bucket(b) for b in range(n_buckets)) if f.exists()]
+        return max(d for d in dates if pd.notna(d))
+
     def months(self, source):
         """Competências da view da instituição no período (+ o ano seguinte: faturamento tardio)."""
         start, end = self.cfg.start_date[:7], f"{int(self.cfg.end_date[:4]) + 1}-12"
@@ -153,10 +165,19 @@ class ImpactPipeline:
         folder = self.layout.rows_root / INSTITUTION_VIEW / "_dimensoes"
         return [{f.parent.name: pd.read_parquet(f) for f in folder.glob(f"*/{ym}.parquet")} for ym in months]
 
-    def stage_buckets(self, n_buckets, groups, report):
-        """Internações e parciais de cada bucket. Devolve o resumo de internação por paciente e as
-        contagens das dimensões de cada visão."""
+    def _write_partials(self, view, b, partials):
+        for name, part in partials.items():
+            if part.empty:                             # bucket sem paciente com câncer: nada a somar
+                continue
+            path = self.layout.staging(f"{view}/{name}", b)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part.to_parquet(path, index=False)
+
+    def stage_buckets(self, n_buckets, groups, report, data_end):
+        """Internações e parciais de cada bucket. Devolve o resumo de internação por paciente (com o custo
+        na janela) e as contagens das dimensões de cada visão."""
         hosp = HospitalizationBuilder(self.cfg)
+        months = int(self.cfg.hospitalization_window_months)
         summaries, dims = [], {v: [] for v in IMPACT_VIEWS}
         for b in range(n_buckets):
             f = self.cost.items_bucket(b)
@@ -168,7 +189,9 @@ class ImpactPipeline:
             target = self.layout.hospitalizations_bucket(b)
             target.parent.mkdir(parents=True, exist_ok=True)
             episodes.to_parquet(target, index=False)
-            summaries.append(hosp.summary(episodes))
+            summary = hosp.summary(episodes)
+            windows = hosp.window_ends(summary, months, data_end)
+            summaries.append(summary.merge(hosp.window_cost(items, summary, windows), on="id_pessoa", how="left"))
             hospitalized = episodes["id_pessoa"].unique()
             for view in IMPACT_VIEWS:
                 institution = view == INSTITUTION_VIEW
@@ -176,12 +199,8 @@ class ImpactPipeline:
                 # a internação é sempre a do requisitante (datas do local de atendimento)
                 view_items["em_internacao"] = hosp.during(view_items, episodes)
                 builder = ProviderProcedureBuilder(view, groups, hospitalized, report, count_usable=not institution)
-                for name, part in builder.partials(view_items).items():
-                    if part.empty:                     # bucket sem paciente com câncer: nada a somar
-                        continue
-                    path = self.layout.staging(f"{view}/{name}", b)
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    part.to_parquet(path, index=False)
+                self._write_partials(view, b, builder.partials(view_items))
+                self._write_partials(view, b, builder.window_partials(view_items, windows, months))
                 # recebedor: as dimensões de todos os pacientes vêm da leitura mês a mês
                 dims[view].append(builder.cancer_dimensions(view_items) if institution
                                   else builder.dimensions(view_items))
@@ -193,7 +212,7 @@ class ImpactPipeline:
         reducer = ProviderReducer(view)
         years_seen, months_seen = set(), set()
         for period in PERIODS:
-            col = PERIOD_COLUMN[period]
+            col = IMPACT_PERIOD_COLUMN[period]
             pp_files = sorted((self.layout.staging_dir / view / f"pp_{period}").glob("bucket=*.parquet"))
             proc_files = sorted((self.layout.staging_dir / view / f"proc_{period}").glob("bucket=*.parquet"))
             values = [pd.read_parquet(f, columns=[col])[col] for f in pp_files]
@@ -217,20 +236,39 @@ class ImpactPipeline:
             target.parent.mkdir(parents=True, exist_ok=True)
             var.to_parquet(target, index=False)
             log(f"{view} {period}: {len(years)} years, {len(var):,} procedure x period x cancer x cut rows")
+        self._reduce_window(reducer, view)
         # o último mês com dado: o último ano pode ser parcial (ex.: 2025 só até junho)
         span = ({"primeiro_mes": pd.Timestamp(min(months_seen)).strftime("%Y-%m"),
                  "ultimo_mes": pd.Timestamp(max(months_seen)).strftime("%Y-%m")} if months_seen else {})
         return reducer.providers(dims), sorted(years_seen), span
 
+    def _reduce_window(self, reducer, view):
+        """A janela a partir da 1ª internação: 1 arquivo de prestador x procedimento e 1 de variabilidade."""
+        read = lambda name: [pd.read_parquet(f) for f in   # noqa: E731
+                             sorted((self.layout.staging_dir / view / name).glob("bucket=*.parquet"))]
+        pp = reducer.provider_procedure(read("pp_window"), "window")
+        target = self.layout.provider_procedure(view, "window")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        pp.to_parquet(target, index=False)
+        var = reducer.variability(pp, read("proc_window"), "window")
+        var.to_parquet(self.layout.variability(view, "window"), index=False)
+        log(f"{view} window: {len(pp):,} provider x procedure rows, {len(var):,} procedure x cancer x cut rows")
+
     def stage_patients(self, patients, summaries):
         """Todos os pacientes do custo, com a internação (a 1ª internação é a sentinela de internação)."""
         parts = [s for s in summaries if len(s)]
-        summary = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["id_pessoa"])
+        summary = (pd.concat(parts, ignore_index=True) if parts
+                   else pd.DataFrame(columns=["id_pessoa", "paciente_internado", "primeira_internacao",
+                                              "n_internacoes", "dias_internado", "janela_internacao_completa",
+                                              "custo_janela_internacao"]))
         out = patients.merge(summary, on="id_pessoa", how="left")
         out["paciente_internado"] = out["paciente_internado"].astype("boolean").fillna(False).astype(bool)
         out["n_internacoes"] = out["n_internacoes"].fillna(0).astype(int)
         out["dias_internado"] = out["dias_internado"].fillna(0).astype(int)
         out["primeira_internacao"] = pd.to_datetime(out["primeira_internacao"])
+        out["janela_internacao_completa"] = (out["janela_internacao_completa"].astype("boolean").fillna(False)
+                                             .astype(bool))
+        out["custo_janela_internacao"] = pd.to_numeric(out["custo_janela_internacao"], errors="coerce")
         out = out[IMPACT_PATIENT_COLUMNS]
         out.to_parquet(self.layout.patients, index=False)
         return out
@@ -257,7 +295,8 @@ class ImpactPipeline:
         for ym in months:                      # contadores da leitura do recebedor, com o nome da visão
             for k, v in QualityReport.load(self.layout.rows_marker(INSTITUTION_VIEW, ym)).counts.items():
                 report.add(k if k.startswith(f"{INSTITUTION_VIEW}_") else f"{INSTITUTION_VIEW}_{k}", v)
-        summaries, dims = self.stage_buckets(n_buckets, groups, report)
+        data_end = self.data_end(cost_manifest, n_buckets)
+        summaries, dims = self.stage_buckets(n_buckets, groups, report, data_end)
         dims[INSTITUTION_VIEW] += self._institution_dimensions(months)
 
         years, providers, spans = set(), [], {}
@@ -276,6 +315,7 @@ class ImpactPipeline:
         report.add("pacientes", len(out))
         report.add("pacientes_internados", int(out["paciente_internado"].sum()))
         report.add("internacoes", int(out["n_internacoes"].sum()))
+        report.add("pacientes_janela_internacao_completa", int(out["janela_internacao_completa"].sum()))
         report.save(self.layout.quality)
         shutil.rmtree(self.layout.staging_dir, ignore_errors=True)
         if clean_rows:
@@ -286,6 +326,7 @@ class ImpactPipeline:
             "processamento": PROCESSING,
             "gerado_em": datetime.now().isoformat(timespec="seconds"),
             "config": {**self.cfg.impact_rules(), "visoes": list(IMPACT_VIEWS), "recortes": list(CUTS),
+                       "recortes_janela": list(WINDOW_CUTS),
                        "canceres": list(groups), "saida": str(self.cfg.output), "assinatura": signature},
             "custos": {"pasta": str(self.cost_dir), "assinatura": cost_manifest["config"]["assinatura"],
                        "gerado_em": cost_manifest.get("gerado_em")},
@@ -296,6 +337,14 @@ class ImpactPipeline:
             # 1º e último mês com dado de cada visão: o último ano pode ser parcial (ex.: 2025 até junho)
             "periodo": spans,
             "competencias_recebedor": months,
+            # janela a partir da 1ª internação: só quem tem os N meses inteiros até o fim dos dados
+            "janela_internacao": {
+                "meses": int(self.cfg.hospitalization_window_months),
+                "fim_dos_dados": data_end.strftime("%Y-%m-%d"),
+                "ultima_internacao_com_janela_completa":
+                    (data_end + pd.Timedelta(days=1) - pd.DateOffset(months=int(self.cfg.hospitalization_window_months))
+                     ).strftime("%Y-%m-%d"),
+            },
         }
         self.layout.manifest.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
         self.layout.rules.write_text(json.dumps(manifest["config"], indent=2, default=str), encoding="utf-8")

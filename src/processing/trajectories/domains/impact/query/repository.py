@@ -1,5 +1,6 @@
 """Consulta do processamento de impacto dos prestadores (não recalcula nada): lê o que a construção gravou
-em IMPACTOS_PASTA. Períodos: "month" (coluna mes) ou "year" (coluna ano)."""
+em IMPACTOS_PASTA. Períodos: "month" (coluna mes), "year" (coluna ano) ou "window" (coluna janela_meses: os
+N meses a partir da 1ª internação)."""
 import json
 from pathlib import Path
 
@@ -34,10 +35,14 @@ class ImpactRepository:
 
     def provider_procedure(self, period="month", view="requisitante", cancer=ALL_CANCERS, cut="geral",
                            cod=None, years=None):
-        """Prestador x procedimento x período: custo total, pacientes, custo médio por paciente e desvio."""
-        folder = self.layout.provider_procedure_dir(view, period)
-        files = sorted(folder.glob("ano=*.parquet"))
-        if years is not None:
+        """Prestador x procedimento x período: custo total, pacientes, custo médio por paciente e desvio,
+        custo médio por item e itens por paciente. period="window": a janela de N meses a partir da 1ª
+        internação (sem anos; recortes geral, em_internacao e fora_internacao)."""
+        if period == "window":
+            files = [self.layout.provider_procedure(view, "window")]
+        else:
+            files = sorted(self.layout.provider_procedure_dir(view, period).glob("ano=*.parquet"))
+        if years is not None and period != "window":
             files = [f for f in files if int(f.stem.split("=")[1]) in set(years)]
         filters = [("cancer", "==", cancer), ("recorte", "==", cut)]
         if cod is not None:

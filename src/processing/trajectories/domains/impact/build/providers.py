@@ -1,19 +1,22 @@
-"""Impacto dos prestadores (PP2): procedimentos do custo -> prestador x procedimento (cod_prod_med) x mês e
-ano, com o custo total, os pacientes, o custo médio por paciente (total / pacientes) e o desvio do custo
-entre os pacientes; e a variabilidade desse custo médio entre os prestadores do mesmo procedimento.
+"""Impacto dos prestadores (PP2): procedimentos -> prestador x procedimento (cod_prod_med) x período (mês, ano
+e a janela de N meses a partir da 1ª internação), com o custo total, os pacientes, o custo médio por paciente
+(total / pacientes) e o desvio do custo entre os pacientes; e a variabilidade desse custo médio entre os
+prestadores do mesmo procedimento.
 
 Só os pacientes com um dos 3 cânceres (coluna cancer: cada câncer e "3 cânceres") e só os itens com valor
-e com prestador. Estorno (custo negativo, só nas views com quantidade) entra somado com o sinal. Cada linha sai em vários recortes (coluna recorte): geral, o item dentro ou fora de uma
-internação, e o paciente que teve ou não internação.
+e com prestador. Estorno (custo negativo, só nas views com quantidade) entra somado com o sinal. Cada linha
+sai em vários recortes (coluna recorte): geral, o item dentro ou fora de uma internação, e o paciente que
+teve ou não internação (na janela, todos tiveram: só os recortes do item).
 
 Roda por bucket (cada paciente está em um bucket só): cada bucket grava parciais com n, soma e soma dos
 quadrados do custo por paciente, e a soma dos buckets dá a média e o desvio exatos (ProviderReducer)."""
 import numpy as np
 import pandas as pd
 
-from trajectories.config.storage import (PERIOD_COLUMN, PROCEDURE_COLUMNS_DIM, PROVIDER_COLUMNS,
+from trajectories.config.storage import (IMPACT_PERIOD_COLUMN, PROCEDURE_COLUMNS_DIM, PROVIDER_COLUMNS,
                                          PROVIDER_PROCEDURE_COLUMNS, VARIABILITY_COLUMNS)
 from trajectories.domains.cost.build.series import ALL_CANCERS
+from trajectories.domains.impact.build.hospitalizations import HospitalizationBuilder
 
 PARTIAL_MEASURES = ["n_pacientes", "soma", "soma2", "n_itens"]
 READ_COLUMNS = ["id_pessoa", "data", "cod_prod_med", "procedimento", "tipo", "rotulo", "custo",
@@ -100,32 +103,60 @@ class ProviderProcedureBuilder:
                  for cancer, ids in self.cancer_groups.items()]
         return pd.concat(parts, ignore_index=True)
 
+    @staticmethod
+    def _empty_partials(period):
+        col = IMPACT_PERIOD_COLUMN[period]
+        return {f"pp_{period}": pd.DataFrame(columns=["cancer", "recorte", "id_prestador", "cod_prod_med", col,
+                                                     *PARTIAL_MEASURES]),
+                f"proc_{period}": pd.DataFrame(columns=["cancer", "recorte", "cod_prod_med", col, "n_pacientes",
+                                                       "custo"])}
+
+    @staticmethod
+    def _aggregate(level, period):
+        """Nível do paciente (cancer, recorte, prestador, código, período, paciente: custo, n_itens) ->
+        parciais pp_ (n, soma, soma dos quadrados) e proc_ (o paciente conta uma vez no procedimento)."""
+        col = IMPACT_PERIOD_COLUMN[period]
+        keys = ["cancer", "recorte", "id_prestador", "cod_prod_med", col]
+        g = level.assign(custo2=level["custo"] ** 2).groupby(keys)
+        pp = pd.DataFrame({"n_pacientes": g.size(), "soma": g["custo"].sum(), "soma2": g["custo2"].sum(),
+                           "n_itens": g["n_itens"].sum()}).reset_index().sort_values(col, kind="stable")
+        # pacientes do procedimento (todos os prestadores juntos): o paciente conta uma vez só
+        per_patient = level.groupby(["cancer", "recorte", "cod_prod_med", col, "id_pessoa"])["custo"].sum()
+        gp = per_patient.groupby(level=["cancer", "recorte", "cod_prod_med", col])
+        proc = pd.DataFrame({"n_pacientes": gp.size(), "custo": gp.sum()}).reset_index()
+        return {f"pp_{period}": pp, f"proc_{period}": proc}
+
     def partials(self, items):
         """{nome: DataFrame} das parciais do bucket: prestador x procedimento (pp_) e procedimento (proc_),
         por mês e ano. Os itens precisam da coluna em_internacao."""
         pm = self._patient_month(self.usable(items))
-        out = {}
         if pm.empty:                                   # bucket sem paciente com câncer
-            for period, col in (("month", "mes"), ("year", "ano")):
-                base = ["cancer", "recorte", "cod_prod_med", col]
-                out[f"pp_{period}"] = pd.DataFrame(columns=[*base[:2], "id_prestador", *base[2:], *PARTIAL_MEASURES])
-                out[f"proc_{period}"] = pd.DataFrame(columns=[*base, "n_pacientes", "custo"])
-            return out
-        for period, col in (("month", "mes"), ("year", "ano")):
-            level = pm if period == "month" else (
-                pm.assign(ano=pm["mes"].dt.year).groupby(["cancer", "recorte", "id_prestador", "cod_prod_med",
-                                                          "ano", "id_pessoa"])[["custo", "n_itens"]].sum()
-                .reset_index())
-            keys = ["cancer", "recorte", "id_prestador", "cod_prod_med", col]
-            g = level.assign(custo2=level["custo"] ** 2).groupby(keys)
-            out[f"pp_{period}"] = pd.DataFrame({"n_pacientes": g.size(), "soma": g["custo"].sum(),
-                                                "soma2": g["custo2"].sum(), "n_itens": g["n_itens"].sum()}
-                                               ).reset_index().sort_values(col, kind="stable")
-            # pacientes do procedimento (todos os prestadores juntos): o paciente conta uma vez só
-            per_patient = level.groupby(["cancer", "recorte", "cod_prod_med", col, "id_pessoa"])["custo"].sum()
-            gp = per_patient.groupby(level=["cancer", "recorte", "cod_prod_med", col])
-            out[f"proc_{period}"] = pd.DataFrame({"n_pacientes": gp.size(), "custo": gp.sum()}).reset_index()
-        return out
+            return {**self._empty_partials("month"), **self._empty_partials("year")}
+        year = (pm.assign(ano=pm["mes"].dt.year)
+                .groupby(["cancer", "recorte", "id_prestador", "cod_prod_med", "ano", "id_pessoa"])
+                [["custo", "n_itens"]].sum().reset_index())
+        return {**self._aggregate(pm, "month"), **self._aggregate(year, "year")}
+
+    def window_partials(self, items, windows, months):
+        """Parciais da janela (pp_window, proc_window): os itens de cada paciente com câncer de
+        [1ª internação, + `months` meses), só dos pacientes de `windows` (janela inteira nos dados; ver
+        HospitalizationBuilder.window_ends). Recortes do item: geral, em_internacao, fora_internacao."""
+        v = usable(items)
+        v = v[v["id_pessoa"].isin(self.all_cancer).to_numpy()]
+        v = v[HospitalizationBuilder.in_window(v, windows)]
+        self.report.add(f"{self.view}_itens_janela_internacao", len(v))
+        if v.empty:
+            return self._empty_partials("window")
+        keys = ["id_prestador", "cod_prod_med", "id_pessoa"]
+        pm = v.groupby([*keys, "em_internacao"]).agg(custo=("custo", "sum"), n_itens=("custo", "size")).reset_index()
+        general = pm.groupby(keys)[["custo", "n_itens"]].sum().reset_index()
+        inside = pm["em_internacao"].to_numpy(dtype=bool)
+        cuts = {"geral": general, "em_internacao": pm[inside].drop(columns="em_internacao"),
+                "fora_internacao": pm[~inside].drop(columns="em_internacao")}
+        by_cut = pd.concat([d.assign(recorte=c) for c, d in cuts.items() if len(d)], ignore_index=True)
+        level = pd.concat([by_cut[by_cut["id_pessoa"].isin(ids).to_numpy()].assign(cancer=cancer)
+                           for cancer, ids in self.cancer_groups.items()], ignore_index=True)
+        return self._aggregate(level.assign(janela_meses=int(months)), "window")
 
     def dimensions(self, items):
         """Contagens para as dimensões: as de todos os pacientes (general_dimensions) e os números de cada
@@ -157,20 +188,24 @@ class ProviderReducer:
 
     def provider_procedure(self, parts, period):
         """Parciais -> PROVIDER_PROCEDURE_COLUMNS: custo médio por paciente e desvio (amostral, entre os
-        pacientes do prestador; vazio com 1 paciente)."""
-        col = PERIOD_COLUMN[period]
+        pacientes do prestador; vazio com 1 paciente). Custo médio por paciente = custo médio por item x
+        itens por paciente: as duas colunas dizem se a diferença entre prestadores é de preço ou de
+        quantidade."""
+        col = IMPACT_PERIOD_COLUMN[period]
         d = self._sum(parts, ["cancer", "recorte", "id_prestador", "cod_prod_med", col], PARTIAL_MEASURES)
         n = d["n_pacientes"].astype(float)
         mean = d["soma"] / n
         var = ((d["soma2"] - n * mean ** 2) / (n - 1)).where(n > 1)
+        items = d["n_itens"].astype(float)
         d = d.assign(visao=self.view, custo_total=d["soma"], custo_medio_paciente=mean,
-                     desvio_padrao_paciente=np.sqrt(var.clip(lower=0)))
+                     desvio_padrao_paciente=np.sqrt(var.clip(lower=0)),
+                     custo_medio_item=(d["soma"] / items).where(items > 0), itens_por_paciente=items / n)
         return d[PROVIDER_PROCEDURE_COLUMNS[period]]
 
     def variability(self, pp, proc_parts, period):
         """O custo médio por paciente de cada prestador, comparado entre os prestadores do mesmo
         procedimento, período, câncer e recorte."""
-        col = PERIOD_COLUMN[period]
+        col = IMPACT_PERIOD_COLUMN[period]
         keys = ["cancer", "recorte", "cod_prod_med", col]
         if pp.empty:
             return pd.DataFrame(columns=VARIABILITY_COLUMNS[period])

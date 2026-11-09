@@ -96,9 +96,11 @@ class Config:
     cid_views: tuple = rules.CID_VIEWS
     hospitalization_locations: tuple = rules.HOSPITALIZATION_LOCATIONS     # só o impact
     hospitalization_gap_days: int = rules.HOSPITALIZATION_GAP_DAYS
+    hospitalization_window_months: int = rules.HOSPITALIZATION_WINDOW_MONTHS
 
     # Regras do impact (fora da assinatura do clinical e do cost: mudar estas não reprocessa os dois).
-    IMPACT_FIELDS: ClassVar[tuple] = ("hospitalization_locations", "hospitalization_gap_days")
+    IMPACT_FIELDS: ClassVar[tuple] = ("hospitalization_locations", "hospitalization_gap_days",
+                                      "hospitalization_window_months")
     # Se algum destes mudou, as linhas gravadas (eventos/procedimentos) deixam de valer: --force.
     ITEM_FIELDS: ClassVar[tuple] = ("view_items", "start_date", "end_date", "n_buckets", "procedure_groups",
                                     "unmatched_by_type", "oncology_pattern", "oncology_exclude", "oncology_specialties", "item_types")
@@ -113,6 +115,7 @@ class Config:
         "drg_cancers": "canceres_drg", "drg_exclude": "excluir_drg", "cid_cancers": "canceres_cid",
         "cid_any_cancer": "cancer_cid_qualquer", "cid_views": "views_cid",
         "hospitalization_locations": "locais_internacao", "hospitalization_gap_days": "folga_dias_internacao",
+        "hospitalization_window_months": "janela_meses_internacao",
     }
 
     def __post_init__(self):

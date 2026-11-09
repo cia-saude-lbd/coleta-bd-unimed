@@ -91,6 +91,39 @@ def test_mean_and_deviation_add_up_across_buckets():
     row = ProviderReducer("requisitante").provider_procedure([a, b], "year").iloc[0]
     assert row["n_pacientes"] == 3 and row["custo_medio_paciente"] == 20
     assert np.isclose(row["desvio_padrao_paciente"], np.std([10, 20, 30], ddof=1))
+    # preço x quantidade: 60 / 5 itens = 12 por item; 5 itens / 3 pacientes; 12 x 5/3 = 20 por paciente
+    assert row["custo_medio_item"] == 12 and np.isclose(row["itens_por_paciente"], 5 / 3)
+
+
+def test_window_after_first_hospitalization(base_cost, tmp_path):
+    """Janela de 1 mês a partir da 1ª internação (os dados vão até 2020-02-29: o fim da última competência)."""
+    CostPipeline(base_cost).run()
+    cfg = Config("impact", views_base=base_cost.views_base, output=tmp_path / "saida_impacto",
+                 hospitalization_window_months=1)
+    ImpactPipeline(cfg, cost_output=base_cost.output).run()
+    r = ImpactRepository(cfg.output)
+    p = r.patients().set_index("id_pessoa")
+    # paciente 3: janela 2019-10-05 a 2019-11-04: a 1ª internação (4 itens) e a 2ª, em 01/11 (2 itens); a
+    # consulta e o hemograma de 01/10 ficam antes
+    assert bool(p.loc[3, "janela_internacao_completa"]) and p.loc[3, "custo_janela_internacao"] == 60
+    assert not p.loc[4, "janela_internacao_completa"] and pd.isna(p.loc[4, "custo_janela_internacao"])
+    # só pacientes com câncer e internados: o paciente 1 (biópsia na internação de 2020-01-10)
+    w = r.provider_procedure("window")
+    assert w[["id_prestador", "cod_prod_med", "custo_total", "n_itens"]].values.tolist() == [[99, BIOPSY, 20, 2]]
+    assert w["janela_meses"].tolist() == [1]
+    assert r.provider_procedure("window", cut="em_internacao")["custo_total"].tolist() == [20]
+    assert r.provider_procedure("window", cut="fora_internacao").empty
+    assert r.provider_procedure("window", view=INSTITUTION)["id_prestador"].tolist() == [500]
+    assert r.variability("window").set_index("cod_prod_med").loc[BIOPSY, "n_prestadores"] == 1
+    assert r.manifest["janela_internacao"] == {"meses": 1, "fim_dos_dados": "2020-02-29",
+                                               "ultima_internacao_com_janela_completa": "2020-02-01"}
+
+
+def test_window_needs_the_whole_window_in_the_data(impact):
+    """12 meses (o padrão): ninguém tem a janela inteira até 2020-02-29; a tabela sai vazia."""
+    assert impact.provider_procedure("window").empty
+    assert not impact.patients()["janela_internacao_completa"].any()
+    assert impact.manifest["janela_internacao"]["ultima_internacao_com_janela_completa"] == "2019-03-01"
 
 
 def test_never_deletes_another_folder(base_cost, tmp_path):

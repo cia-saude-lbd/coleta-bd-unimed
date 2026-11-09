@@ -136,6 +136,9 @@ HOSPITALIZATION_LOCATIONS = ("INTERNACAO EM HOSPITAL",)
 # Até N dias sem nenhum item entre duas datas continua a mesma internação (as datas são de cobrança:
 # um dia sem item não quer dizer alta). No bucket real, 1 a 3 dias dão quase as mesmas internações.
 HOSPITALIZATION_GAP_DAYS = 1
+# Janela a partir da 1ª internação (sentinela de internação): o custo de cada prestador nos N meses depois
+# dela. Só entra o paciente com a janela inteira nos dados (1ª internação até N meses antes do fim).
+HOSPITALIZATION_WINDOW_MONTHS = 12
 
 # ---------------------------------------------------------------- placeholders
 # Valores de preenchimento tratados como nulo.

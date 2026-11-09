@@ -175,19 +175,27 @@ INSTITUTION_VIEW = "recebedor"
 # coluna recorte: geral = tudo; internação do item (no período de uma internação do paciente) ou do
 # paciente (teve alguma internação)
 CUTS = ("geral", "em_internacao", "fora_internacao", "paciente_internado", "paciente_nao_internado")
+# Períodos do impacto: mês, ano e a janela de N meses a partir da 1ª internação (sentinela de internação;
+# só pacientes internados com a janela inteira nos dados). Na janela, só os recortes do item.
+IMPACT_PERIOD_COLUMN = {"month": "mes", "year": "ano", "window": "janela_meses"}
+IMPACT_PERIOD_FOLDER = {"month": "mensal", "year": "anual", "window": "janela_internacao"}
+WINDOW_CUTS = ("geral", "em_internacao", "fora_internacao")
 
 HOSPITALIZATION_COLUMNS = ["id_pessoa", "n_internacao", "inicio", "fim", "dias", "dias_com_item", "n_diarias",
                            "n_itens", "custo"]
 IMPACT_PATIENT_COLUMNS = ["id_pessoa", "grupo", "tipo_cancer", "cancer_pulmao", "cancer_prostata",
                           "cancer_colorretal", "sentinela_data", "paciente_internado", "primeira_internacao",
-                          "n_internacoes", "dias_internado"]
+                          "n_internacoes", "dias_internado", "janela_internacao_completa",
+                          "custo_janela_internacao"]
 PROVIDER_KEYS = ["visao", "cancer", "recorte", "id_prestador", "cod_prod_med"]
-PROVIDER_PROCEDURE_COLUMNS = {p: [*PROVIDER_KEYS, PERIOD_COLUMN[p], "custo_total", "n_itens", "n_pacientes",
-                                  "custo_medio_paciente", "desvio_padrao_paciente"] for p in ("month", "year")}
-VARIABILITY_COLUMNS = {p: ["visao", "cancer", "recorte", "cod_prod_med", PERIOD_COLUMN[p], "n_prestadores",
+# custo médio por paciente = custo médio por item x itens por paciente: separa preço de quantidade
+PROVIDER_PROCEDURE_COLUMNS = {p: [*PROVIDER_KEYS, c, "custo_total", "n_itens", "n_pacientes",
+                                  "custo_medio_paciente", "desvio_padrao_paciente", "custo_medio_item",
+                                  "itens_por_paciente"] for p, c in IMPACT_PERIOD_COLUMN.items()}
+VARIABILITY_COLUMNS = {p: ["visao", "cancer", "recorte", "cod_prod_med", c, "n_prestadores",
                            "n_pacientes", "custo_total", "custo_medio_paciente", "media_entre_prestadores",
                            "mediana_entre_prestadores", "desvio_entre_prestadores", "cv_entre_prestadores",
-                           "p10", "p90", "razao_p90_p10"] for p in ("month", "year")}
+                           "p10", "p90", "razao_p90_p10"] for p, c in IMPACT_PERIOD_COLUMN.items()}
 PROVIDER_COLUMNS = ["visao", "id_prestador", "tipo_prestador", "especialidade", "n_pacientes", "n_procedimentos",
                     "n_itens", "custo_total"]
 PROCEDURE_COLUMNS_DIM = ["cod_prod_med", "procedimento", "rotulo", "tipo", "n_descricoes"]
@@ -205,13 +213,16 @@ class ImpactLayout:
         return self.root / "internacoes" / f"bucket={int(b):02d}.parquet"
 
     def provider_procedure_dir(self, view, period):
-        return self.root / "prestador_procedimento" / view / PERIOD_FOLDER[period]
+        return self.root / "prestador_procedimento" / view / IMPACT_PERIOD_FOLDER[period]
 
-    def provider_procedure(self, view, period, year):
+    def provider_procedure(self, view, period, year=None):
+        """Mês e ano: 1 arquivo por ano. Janela da internação: 1 arquivo só."""
+        if period == "window":
+            return self.root / "prestador_procedimento" / view / f"{IMPACT_PERIOD_FOLDER[period]}.parquet"
         return self.provider_procedure_dir(view, period) / f"ano={int(year)}.parquet"
 
     def variability(self, view, period):
-        return self.root / "variabilidade" / view / f"{PERIOD_FOLDER[period]}.parquet"
+        return self.root / "variabilidade" / view / f"{IMPACT_PERIOD_FOLDER[period]}.parquet"
 
     @property
     def providers(self):
