@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from trajectories.config.storage import ImpactLayout
+from trajectories.config.storage import VARIABILITY_COLUMNS, ImpactLayout
+from trajectories.domains.impact.build.sankey import SANKEY_COLUMNS
 from trajectories.domains.cost.build.series import ALL_CANCERS
 
 
@@ -39,7 +40,7 @@ class ImpactRepository:
         custo médio por item e itens por paciente. period="window": a janela de N meses a partir da 1ª
         internação (sem anos; recortes geral, em_internacao e fora_internacao)."""
         if period == "window":
-            files = [self.layout.provider_procedure(view, "window")]
+            files = [f for f in [self.layout.provider_procedure(view, "window")] if f.exists()]
         else:
             files = sorted(self.layout.provider_procedure_dir(view, period).glob("ano=*.parquet"))
         if years is not None and period != "window":
@@ -51,11 +52,39 @@ class ImpactRepository:
         parts = [p for p in parts if len(p)]
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
-    def variability(self, period="month", view="requisitante", cancer=ALL_CANCERS, cut="geral", min_providers=1):
-        """Procedimento x período: o custo médio por paciente comparado entre os prestadores."""
-        v = pd.read_parquet(self.layout.variability(view, period),
-                            filters=[("cancer", "==", cancer), ("recorte", "==", cut)])
+    def variability(self, period="month", view="requisitante", cancer=ALL_CANCERS, cut="geral", min_providers=1,
+                    year=None):
+        """Procedimento x período: o custo médio por paciente comparado entre os prestadores. `year`: só
+        aquele ano (mês e ano)."""
+        f = self.layout.variability(view, period)
+        if not f.exists():                             # processamento anterior à janela da internação
+            return pd.DataFrame(columns=VARIABILITY_COLUMNS[period])
+        filters = [("cancer", "==", cancer), ("recorte", "==", cut)]
+        if year is not None and period == "year":
+            filters.append(("ano", "==", int(year)))
+        elif year is not None and period == "month":
+            filters += [("mes", ">=", pd.Timestamp(f"{int(year)}-01-01")),
+                        ("mes", "<", pd.Timestamp(f"{int(year) + 1}-01-01"))]
+        v = pd.read_parquet(f, filters=filters)
         return v[v["n_prestadores"] >= min_providers].reset_index(drop=True)
+
+    def sankey(self, view="requisitante"):
+        """Base do Sankey dos prestadores: paciente x período em volta da 1ª internação x prestador (custo)."""
+        f = self.layout.sankey(view)
+        return pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=SANKEY_COLUMNS)
+
+    def has_window(self):
+        """O processamento tem a janela da internação e o Sankey (feito depois de 2026-11-09)?"""
+        return "janela_internacao" in self.manifest
+
+    @property
+    def views(self):
+        return list(self.manifest["config"]["visoes"])
+
+    def last_month(self, view="requisitante"):
+        """O último mês com dado da visão (Timestamp) ou None: o último ano pode ser parcial."""
+        month = self.manifest.get("periodo", {}).get(view, {}).get("ultimo_mes")
+        return pd.Timestamp(month) if month else None
 
     def providers(self, view="requisitante"):
         p = pd.read_parquet(self.layout.providers)

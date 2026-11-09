@@ -1,0 +1,171 @@
+"""Textos que explicam as abas do impacto dos prestadores (PP2) no app de custo (mostrados ao usuário, em
+português) e o que é cada coluna dessas abas."""
+import streamlit as st
+
+PP2 = ("Qual é o impacto da variabilidade entre prestadores (profissionais e instituições) no custo de "
+       "procedimentos e no manejo anual desses pacientes?")
+
+VIEWS_TEXT = """
+| Visão | Quem é o prestador | De onde vem |
+|---|---|---|
+| **Profissional** | quem **pediu** o procedimento (médico cooperado ou não) | view requisitante (os mesmos procedimentos das outras abas) |
+| **Instituição** | quem **recebeu** o pagamento (laboratório, clínica, hospital, sociedade civil...) | view recebedor |
+
+As duas visões **não somam o mesmo total**: o recebedor não traz os honorários pagos direto ao médico
+cooperado (cobre ~1/4 do custo do requisitante) e tem quantidade (custo = valor x quantidade; estorno
+desconta).
+"""
+
+COLUMN_HELP = {
+    "visao": "Profissional (requisitante: quem pediu) ou instituição (recebedor: quem recebeu o pagamento)",
+    "recorte": "geral = tudo; em/fora da internação = o item foi feito durante uma internação do paciente "
+               "ou não; paciente internado/não internado = o paciente teve alguma internação ou não",
+    "janela_meses": "Tamanho da janela, em meses, a partir do início da 1ª internação",
+    "n_prestadores": "Nº de prestadores que fizeram o procedimento (no período, câncer e recorte)",
+    "n_pacientes": "Nº de pacientes com câncer que fizeram o procedimento",
+    "custo_total": "Soma do custo do procedimento, em R$",
+    "custo_medio_paciente": "Custo total ÷ nº de pacientes: quanto, em média, o procedimento custou por "
+                            "paciente",
+    "desvio_padrao_paciente": "Desvio padrão do custo entre os pacientes do prestador (vazio com 1 paciente)",
+    "custo_medio_item": "Custo total ÷ nº de itens: o PREÇO médio de cada item",
+    "itens_por_paciente": "Nº de itens ÷ nº de pacientes: a QUANTIDADE média de itens por paciente",
+    "n_itens": "Nº de itens (linhas) cobrados",
+    "cv_entre_prestadores": "Coeficiente de variação entre os prestadores: desvio do custo médio por paciente "
+                            "÷ a média entre eles. 0 = todos iguais; 0,5 = variam 50% em torno da média",
+    "razao_p90_p10": "Custo médio por paciente do prestador mais caro (percentil 90) ÷ o do mais barato "
+                     "(percentil 10). 3 = os mais caros custam 3x os mais baratos",
+    "media_entre_prestadores": "Média, entre os prestadores, do custo médio por paciente de cada um",
+    "mediana_entre_prestadores": "Mediana, entre os prestadores, do custo médio por paciente de cada um",
+    "desvio_entre_prestadores": "Desvio padrão, entre os prestadores, do custo médio por paciente de cada um",
+    "tipo_prestador": "Tipo do prestador (médico cooperado, hospital, laboratório...)",
+    "especialidade": "Especialidade mais frequente do prestador",
+    "internados": "Nº de pacientes com alguma internação",
+    "pct_internados": "% dos pacientes com alguma internação",
+    "internacoes": "Nº de internações (dias seguidos com item no local \"INTERNACAO EM HOSPITAL\")",
+    "mediana_dias_internado": "Mediana, entre os internados, do total de dias internado",
+    "pacientes_janela_completa": "Internados com a janela inteira dentro dos dados (os que entram na janela)",
+    "custo_medio_janela": "Custo médio por paciente na janela a partir da 1ª internação (todos os itens com "
+                          "valor do requisitante)",
+    "mediana_custo_janela": "Mediana do custo por paciente na janela a partir da 1ª internação",
+    "pacientes": "Nº de pacientes",
+    "pct": "% dos pacientes do filtro atual",
+}
+
+
+def cut_help(column, labels):
+    """Descrição das colunas da comparação com o nome de um recorte no fim (ex.: cv_em_internacao)."""
+    for cut, label in labels.items():
+        if column == f"n_prestadores_{cut}":
+            return f"Nº de prestadores {label}"
+        if column == f"n_pacientes_{cut}":
+            return f"Nº de pacientes {label}"
+        if column == f"custo_medio_paciente_{cut}":
+            return f"Custo médio por paciente {label}"
+        if column == f"cv_{cut}":
+            return f"Coeficiente de variação entre prestadores {label}"
+    if column.startswith("razao_custo_"):
+        sides = [label for cut, label in labels.items() if cut != "geral" and cut in column]
+        return (f"Custo médio por paciente {' ÷ '.join(sides)}: 2 = o primeiro custa o dobro do segundo"
+                if len(sides) == 2 else "Custo médio por paciente de um lado ÷ o do outro")
+    return None
+
+
+def variability_guide(window_months):
+    with st.expander("Como usar e como ler a variabilidade entre prestadores", expanded=False):
+        st.markdown(f"""
+**Pergunta (PP2):** *{PP2}*
+
+#### O que é comparado
+Para cada **procedimento** (código `cod_prod_med`), o **custo médio por paciente** de cada prestador
+(o custo total que o prestador teve com o procedimento ÷ os pacientes que ele atendeu). A variabilidade é
+o quanto esse custo médio **muda de um prestador para outro**, no mesmo procedimento, período e câncer.
+Só pacientes com câncer de pulmão, próstata ou colorretal.
+
+{VIEWS_TEXT}
+
+#### Duas análises (internação)
+A internação é mais cara, então a mesma variabilidade pode ter duas leituras:
+
+1. **Sem separar** (colunas sem sufixo, recorte *geral*): o impacto com tudo junto.
+2. **Separando** (colunas *na internação* e *fora da internação*, ou *paciente internado* e *não
+   internado*): a variabilidade dentro de cada lado e a **razão** entre os custos médios dos dois lados.
+
+Se o CV do geral é alto, mas o de cada lado é baixo, a variabilidade vem de **misturar** internação e
+ambulatório (prestadores que atendem mais internados parecem mais caros), não do prestador.
+
+#### As medidas
+| Medida | Como ler |
+|---|---|
+| **CV entre prestadores** | 0 = todos iguais; 0,5 = os prestadores variam 50% em torno da média |
+| **p90/p10** | o custo médio dos mais caros (percentil 90) ÷ o dos mais baratos (percentil 10) |
+| **razão** | custo médio de um lado ÷ o do outro: 2 = custa o dobro na internação |
+
+#### Períodos
+- **ano** e **mês**: pelo ano (mês) do atendimento. O último ano dos dados pode ser **parcial**.
+- **{window_months} meses após a 1ª internação**: só os pacientes internados, do início da 1ª internação
+  (a sentinela de internação) até {window_months} meses depois, e só quem tem a janela inteira nos dados.
+
+#### Cuidados
+- Prestador com **poucos pacientes** tem custo médio instável: use **Mín. de prestadores** e olhe
+  `n_pacientes`.
+- Material, medicamento, taxa e diária **não têm valor** nos dados: o custo da internação está
+  subestimado (é honorário + serviços).
+""")
+
+
+def providers_guide():
+    with st.expander("Como ler: preço x quantidade", expanded=False):
+        st.markdown(f"""
+Cada ponto é um **prestador** do procedimento escolhido. O custo médio por paciente se divide em duas
+partes:
+
+> **custo médio por paciente** = **custo médio por item** (o preço) × **itens por paciente** (a quantidade)
+
+| Se o prestador X é mais caro que o Y e... | então a diferença é de |
+|---|---|
+| o **custo médio por item** é parecido, mas X faz **mais itens por paciente** | **quantidade** (manejo: X pede/faz mais) |
+| os **itens por paciente** são parecidos, mas o **custo médio por item** de X é maior | **preço** (X cobra mais por item) |
+
+No gráfico: **eixo horizontal = quantidade**, **eixo vertical = preço**, **tamanho = pacientes**. Pontos à
+direita fazem mais itens por paciente; pontos mais altos cobram mais por item. As linhas tracejadas são as
+medianas entre os prestadores.
+
+{VIEWS_TEXT}
+""")
+
+
+def hospitalization_guide(window_months):
+    with st.expander("Como são definidas as internações", expanded=False):
+        st.markdown(f"""
+- **Internação** = os dias com itens no local de atendimento **"INTERNACAO EM HOSPITAL"**
+  (`dsc_tipo_local_atend`), na view requisitante. Dias próximos do mesmo paciente (até 1 dia sem item entre
+  eles) são a mesma internação. Nunca pela guia (`id_solic`): uma guia ambulatorial com UTI virava uma
+  internação longa.
+- As datas são de **cobrança**, não de alta: início, fim e dias são aproximados.
+- **Sentinela de internação** = a **1ª internação** do paciente. A janela começa no início dela e vai até
+  **{window_months} meses** depois; só entra quem tem a janela inteira dentro dos dados.
+- **Custo na janela** = todos os itens com valor do requisitante do paciente na janela (não só os do
+  câncer).
+""")
+
+
+def sankey_guide(windows):
+    with st.expander("Como usar e como ler o Sankey dos prestadores", expanded=False):
+        st.markdown(f"""
+Cada **coluna** é um período em volta da **1ª internação** do paciente: {", ".join(f"**{w}**" for w in windows)}.
+Os meses contam a partir do início da internação; os períodos *depois* começam no fim dela.
+
+Em cada período, o paciente aparece pelo **prestador de maior custo** para ele (ou o **tipo** de
+prestador, ou a **especialidade**: escolha em **Mostrar**). As faixas mostram como os pacientes passam de um
+prestador para outro: se continuam com o mesmo ou mudam depois da internação.
+
+- **sem item com valor**: nenhum item com valor do paciente no período.
+- **demais prestadores**: o prestador de maior custo não está entre os mais comuns do período (aumente
+  **Prestadores por período**).
+- **Mostrar só pacientes que tiveram...**: cada caixa é um período; o paciente precisa ter tido o
+  prestador no período (mesmo que não seja o de maior custo). Com mais de um escolhido, precisa ter tido
+  **todos**.
+- Só pacientes com câncer, internados, com a janela inteira nos dados.
+- **Prestador** aparece como `id · tipo`: o id é o da base; o tipo e a especialidade de cada um estão na aba
+  **Prestador × procedimento**.
+""")

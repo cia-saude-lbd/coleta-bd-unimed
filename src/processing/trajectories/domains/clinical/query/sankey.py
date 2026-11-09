@@ -65,6 +65,10 @@ def sankey_presence(repo, windows=None):
 
 
 class SankeyAnalysis:
+    # rótulos especiais (a subclasse dos prestadores troca: "sem prestador", "demais prestadores")
+    NO_EVENT = NO_EVENT
+    OTHERS = OTHERS
+
     def __init__(self, events, patients, windows=DEFAULT_WINDOWS, ignore=()):
         """Só entram pacientes com sentinela_data. `ignore`: rótulos a descartar."""
         self._start(presence_per_window(events, patients, windows), patients, windows, ignore)
@@ -141,8 +145,8 @@ class SankeyAnalysis:
                                              ascending=[True, True, False, True], kind="stable")
                    .drop_duplicates(["id_pessoa", "janela"])
                    .pivot(index="id_pessoa", columns="janela", values="rotulo"))
-            dom = dom.reindex(index=ids, columns=[w[0] for w in self.windows]).fillna(NO_EVENT)
-            dom[SENTINEL] = self.sentinel.reindex(ids).fillna(NO_EVENT).to_numpy()
+            dom = dom.reindex(index=ids, columns=[w[0] for w in self.windows]).fillna(self.NO_EVENT)
+            dom[SENTINEL] = self.sentinel.reindex(ids).fillna(self.NO_EVENT).to_numpy()
             self._dom = dom
         return self._dom
 
@@ -158,8 +162,8 @@ class SankeyAnalysis:
             return pd.DataFrame(columns=["janela", "rotulo"]), pd.DataFrame(
                 columns=["origem", "destino", "pacientes"])
         for c in dom.columns:
-            top = dom[c][dom[c] != NO_EVENT].value_counts().index[:top_k]
-            dom[c] = dom[c].where(dom[c].isin(top) | (dom[c] == NO_EVENT), OTHERS)
+            top = dom[c][dom[c] != self.NO_EVENT].value_counts().index[:top_k]
+            dom[c] = dom[c].where(dom[c].isin(top) | (dom[c] == self.NO_EVENT), self.OTHERS)
         nodes = pd.DataFrame([(c, r) for c in dom.columns for r in sorted(dom[c].unique())],
                              columns=["janela", "rotulo"])
         idx = {(w, r): i for i, (w, r) in enumerate(zip(nodes["janela"], nodes["rotulo"]))}
@@ -170,12 +174,11 @@ class SankeyAnalysis:
                 links.append((idx[(a, ra)], idx[(b, rb)], int(n)))
         return nodes, pd.DataFrame(links, columns=["origem", "destino", "pacientes"])
 
-    @staticmethod
-    def _colors(labels):
+    def _colors(self, labels):
         """O mesmo evento tem a mesma cor em todas as janelas."""
         from plotly import colors
         palette = colors.qualitative.Plotly + colors.qualitative.D3 + colors.qualitative.Set2
-        fixed = {NO_EVENT: "#c8c8c8", OTHERS: "#9e9e9e"}
+        fixed = {self.NO_EVENT: "#c8c8c8", self.OTHERS: "#9e9e9e"}
         free = sorted(r for r in set(labels) if r not in fixed)
         lookup = {r: colors.convert_colors_to_same_type(palette[i % len(palette)], "rgb")[0][0]
                   for i, r in enumerate(free)}
@@ -212,7 +215,7 @@ class SankeyAnalysis:
         nodes["y"] = 0.5
         for c in cols:
             sel = nodes[nodes["janela"] == c].copy()
-            sel["_special"] = sel["rotulo"].isin([OTHERS, NO_EVENT])
+            sel["_special"] = sel["rotulo"].isin([self.OTHERS, self.NO_EVENT])
             sel = sel.sort_values(["_special", "pacientes"], ascending=[True, False])
             total = max(1, sel["pacientes"].sum())
             middle = (sel["pacientes"].cumsum() - sel["pacientes"] / 2) / total

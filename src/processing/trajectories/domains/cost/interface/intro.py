@@ -91,6 +91,10 @@ O foco é o **câncer de pulmão, próstata e colorretal**. Os pacientes e os gr
 |---|---|
 | **Custo por câncer** | Custo de todos os pacientes de cada câncer, mês a mês ou ano a ano, em todo o período |
 | **Paciente** | Escolha um paciente: custo por mês ou por ano (oncológico e demais, com o sentinela), séries e procedimentos |
+| **Variabilidade entre prestadores** | PP2: o custo médio por paciente de cada procedimento comparado entre os prestadores (profissional ou instituição), no geral e separando internação e fora dela |
+| **Prestador × procedimento** | Os prestadores de um procedimento: preço (custo por item) × quantidade (itens por paciente) |
+| **Internações** | Quantos pacientes foram internados, quantos dias, e o custo nos 12 meses após a 1ª internação |
+| **Sankey de prestadores** | Por qual prestador os pacientes passam antes, durante e depois da 1ª internação |
 | **Limpeza dos dados** | O que foi descartado entre a view requisitante e os procedimentos finais |
 
 Como usar e como ler cada gráfico: veja o guia no topo das abas **Custo por câncer** e **Paciente**.

@@ -1,0 +1,91 @@
+"""Abas do impacto dos prestadores (PP2) no app de custo, rodado sem tela com AppTest."""
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from trajectories.config.config import Config
+from trajectories.domains.cost.pipeline import CostPipeline
+from trajectories.domains.impact.pipeline import ImpactPipeline
+
+APP = str(Path(__file__).resolve().parents[1] / "trajectories" / "domains" / "cost" / "interface" / "app.py")
+IMPACT_TABS = ["Variabilidade entre prestadores", "Prestador × procedimento", "Internações", "Sankey de prestadores"]
+
+
+@pytest.fixture
+def folders(base_cost, tmp_path):
+    CostPipeline(base_cost).run()
+    cfg = Config("impact", views_base=base_cost.views_base, output=tmp_path / "saida_impacto",
+                 hospitalization_window_months=1)
+    ImpactPipeline(cfg, cost_output=base_cost.output).run()
+    return base_cost.output, cfg.output
+
+
+def _open(monkeypatch, cost, impact=None):
+    monkeypatch.setenv("CUSTOS_PASTA", str(cost))
+    if impact is None:
+        monkeypatch.delenv("IMPACTOS_PASTA", raising=False)
+    else:
+        monkeypatch.setenv("IMPACTOS_PASTA", str(impact))
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    assert not at.exception, at.exception
+    return at
+
+
+def test_impact_tabs(folders, monkeypatch):
+    at = _open(monkeypatch, *folders)
+    labels = [t.label for t in at.tabs]           # inclui as abas internas da aba Paciente
+    assert labels[:3] == ["Introdução", "Custo por câncer", "Paciente"]
+    assert [l for l in labels if l in IMPACT_TABS] == IMPACT_TABS
+    assert labels.index("Limpeza dos dados") > labels.index("Sankey de prestadores")
+    expanders = [e.label for e in at.expander]
+    assert "Como usar e como ler a variabilidade entre prestadores" in expanders
+    assert "Como ler: preço x quantidade" in expanders and "Como usar e como ler o Sankey dos prestadores" in expanders
+    # variabilidade: 2020 é o último ano e vai até 02/2020 -> o padrão é 2019 (o último completo)
+    year = next(s for s in at.selectbox if s.key == "var::ano")
+    assert year.value == 2019
+    for key in ("var::min", "pp::min"):                  # padrão 3; a glicose tem 2 prestadores
+        next(n for n in at.number_input if n.key == key).set_value(2)
+    at.run()
+    assert not at.exception, at.exception
+    table = next(d.value for d in at.dataframe if "razao_custo_em_internacao_fora_internacao" in d.value.columns)
+    assert table["cod_prod_med"].tolist() == ["40302040"]           # glicose: 2 prestadores em 2019
+    year.set_value(2020).run()
+    assert not at.exception, at.exception
+    assert any("2020 é parcial" in w.value for w in at.warning)
+    # prestador x procedimento: os 2 prestadores da glicose, com preço e quantidade
+    providers = next(d.value for d in at.dataframe if "itens_por_paciente" in d.value.columns)
+    assert set(providers["id_prestador"]) == {77, 99}
+    # internações por câncer e o Sankey (paciente 1)
+    summary = next(d.value for d in at.dataframe if "pct_internados" in d.value.columns)
+    assert summary.set_index("cancer").loc["pulmao", "internados"] == 1
+    assert any("1 pacientes" in m.value for m in at.markdown)
+
+
+def test_impact_tabs_switch_view_and_window(folders, monkeypatch):
+    at = _open(monkeypatch, *folders)
+    period = next(s for s in at.selectbox if s.key == "var::periodo")
+    period.set_value("1 meses após a 1ª internação").run()
+    assert not at.exception, at.exception
+    view = next(r for r in at.radio if r.key == "sk::visao")
+    view.set_value("recebedor").run()
+    assert not at.exception, at.exception
+    node = next(s for s in at.selectbox if s.key == "sk::no")
+    node.set_value("tipo_prestador").run()
+    assert not at.exception, at.exception
+
+
+def test_without_impact_processing(folders, monkeypatch):
+    """Sem o processamento de impacto, as abas dizem como gerar e o resto do app funciona."""
+    cost, _ = folders
+    at = _open(monkeypatch, cost)            # sem IMPACTOS_PASTA e sem "impactos" ao lado de custos
+    assert any("impact process" in i.value for i in at.info)
+
+
+def test_impact_folder_next_to_the_cost_one(folders, monkeypatch):
+    """Sem IMPACTOS_PASTA, o app procura a pasta "impactos" ao lado da de custos."""
+    import shutil
+    cost, impact = folders
+    shutil.copytree(impact, cost.parent / "impactos")
+    at = _open(monkeypatch, cost)
+    assert not any("impact process" in i.value for i in at.info)

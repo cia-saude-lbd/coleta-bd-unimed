@@ -28,6 +28,7 @@ from trajectories.core.log import log
 from trajectories.domains.cost.build.series import ALL_CANCERS, CostSeriesBuilder
 from trajectories.domains.impact.build.hospitalizations import HospitalizationBuilder
 from trajectories.domains.impact.build.institutions import SOURCE_COLUMNS, InstitutionRowBuilder
+from trajectories.domains.impact.build.sankey import SANKEY_COLUMNS, sankey_presence, windows_up_to
 from trajectories.domains.impact.build.providers import (READ_COLUMNS, ProviderProcedureBuilder, ProviderReducer,
                                                          general_dimensions, has_value, usable)
 
@@ -193,6 +194,8 @@ class ImpactPipeline:
             windows = hosp.window_ends(summary, months, data_end)
             summaries.append(summary.merge(hosp.window_cost(items, summary, windows), on="id_pessoa", how="left"))
             hospitalized = episodes["id_pessoa"].unique()
+            first = (episodes[episodes["n_internacao"] == 1].set_index("id_pessoa")[["inicio", "fim"]]
+                     .reindex(windows.index))     # 1ª internação dos pacientes com a janela inteira
             for view in IMPACT_VIEWS:
                 institution = view == INSTITUTION_VIEW
                 view_items = self._institution_rows(b) if institution else items
@@ -201,6 +204,9 @@ class ImpactPipeline:
                 builder = ProviderProcedureBuilder(view, groups, hospitalized, report, count_usable=not institution)
                 self._write_partials(view, b, builder.partials(view_items))
                 self._write_partials(view, b, builder.window_partials(view_items, windows, months))
+                valid = usable(view_items)
+                cancer = valid[valid["id_pessoa"].isin(groups[ALL_CANCERS]).to_numpy()]
+                self._write_partials(view, b, {"sankey": sankey_presence(cancer, first, months)})
                 # recebedor: as dimensões de todos os pacientes vêm da leitura mês a mês
                 dims[view].append(builder.cancer_dimensions(view_items) if institution
                                   else builder.dimensions(view_items))
@@ -254,6 +260,16 @@ class ImpactPipeline:
         var.to_parquet(self.layout.variability(view, "window"), index=False)
         log(f"{view} window: {len(pp):,} provider x procedure rows, {len(var):,} procedure x cancer x cut rows")
 
+    def stage_sankey(self, view):
+        """Junta a base do Sankey dos buckets em sankey/<visão>.parquet."""
+        parts = [pd.read_parquet(f) for f in sorted((self.layout.staging_dir / view / "sankey").glob("bucket=*.parquet"))]
+        parts = [p for p in parts if len(p)]
+        out = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=SANKEY_COLUMNS)
+        target = self.layout.sankey(view)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        out.to_parquet(target, index=False)
+        log(f"{view} sankey: {out['id_pessoa'].nunique():,} patients")
+
     def stage_patients(self, patients, summaries):
         """Todos os pacientes do custo, com a internação (a 1ª internação é a sentinela de internação)."""
         parts = [s for s in summaries if len(s)]
@@ -302,6 +318,7 @@ class ImpactPipeline:
         years, providers, spans = set(), [], {}
         for view in IMPACT_VIEWS:
             view_providers, view_years, spans[view] = self.stage_reduce(view, dims[view])
+            self.stage_sankey(view)
             providers.append(view_providers)
             years |= set(view_years)
         pd.concat(providers, ignore_index=True).to_parquet(self.layout.providers, index=False)
@@ -327,6 +344,7 @@ class ImpactPipeline:
             "gerado_em": datetime.now().isoformat(timespec="seconds"),
             "config": {**self.cfg.impact_rules(), "visoes": list(IMPACT_VIEWS), "recortes": list(CUTS),
                        "recortes_janela": list(WINDOW_CUTS),
+                       "periodos_sankey": [w[0] for w in windows_up_to(self.cfg.hospitalization_window_months)],
                        "canceres": list(groups), "saida": str(self.cfg.output), "assinatura": signature},
             "custos": {"pasta": str(self.cost_dir), "assinatura": cost_manifest["config"]["assinatura"],
                        "gerado_em": cost_manifest.get("gerado_em")},

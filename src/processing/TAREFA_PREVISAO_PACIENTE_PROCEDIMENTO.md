@@ -28,7 +28,7 @@ para o paciente no próximo ano e em horizontes mais longos (3 a 5 anos)?*
 |---|---|---|
 | **uma série é** | 1 paciente | 1 paciente (igual) |
 | **alvo** | custo do paciente no mês | custo do paciente no mês (igual) |
-| **o modelo vê** | o custo do paciente até o corte | o custo até o corte **+ quantos itens de cada rótulo** (consulta, quimioterapia, tomografia...) o paciente teve até o corte |
+| **o modelo vê** | o custo do paciente até o corte | o custo até o corte **+ quantos itens de cada rótulo** (consulta, quimioterapia, tomografia...) o paciente teve até o corte **+ sexo, idade e tipo de câncer** (variáveis auxiliares) |
 
 **A pergunta desta etapa:** saber o que o paciente fez até o corte (quantas quimioterapias, quantas
 internações, quantas consultas...) **melhora** a previsão do custo dele, em relação à tarefa 1? Uma
@@ -130,8 +130,10 @@ Os mesmos da tarefa 1, em `/data/predicao-custo/custos/` na sumatra.
 > material e medicamento num mês costuma indicar internação ou quimioterapia. O custo (o alvo) continua
 > sendo só o dos itens com valor, como na tarefa 1. Não imputem valor nos itens sem valor.
 
-- **Nada além do custo, da data e das contagens entra no modelo.** `pacientes.parquet` serve só para
-  montar a coorte, o câncer e o início das séries.
+- **Nada além do custo, da data, das contagens e das 3 variáveis auxiliares entra no modelo.**
+  `pacientes.parquet` serve para montar a coorte, o câncer e o início das séries e para dar as
+  variáveis auxiliares: **sexo** (`sexo`), **idade** (a partir de `data_nascimento`) e **tipo de câncer**
+  (`cancer_pulmao`, `cancer_prostata`, `cancer_colorretal`). Veja "Variáveis auxiliares" em Desenho.
 
 ---
 
@@ -166,6 +168,31 @@ séries temporais (AutoETS, AutoARIMA, Prophet) e o TimesFM precisariam das cont
 futuros, para separar tendência, sazonalidade e ruído: **eles não rodam nesta tarefa**. Os
 resultados deles na tarefa 1 entram só como comparação.
 
+### Variáveis auxiliares: sexo, idade e tipo de câncer
+
+Além do custo e das contagens, entram **3 variáveis auxiliares** do paciente:
+
+| variável | coluna(s) no modelo | de onde vem | muda no tempo? |
+|---|---|---|---|
+| **sexo** | `sexo` (M = 1, F = 0; `I`, indeterminado, ~1% da base, fica vazio) | `pacientes.parquet`, coluna `sexo` | não |
+| **idade** | `idade`: a idade, em anos, **no mês previsto** | `pacientes.parquet`, coluna `data_nascimento` | sim, mas é **conhecida** em qualquer mês |
+| **tipo de câncer** | `cancer_pulmao`, `cancer_prostata`, `cancer_colorretal` (0/1; o paciente pode ter mais de um) | `pacientes.parquet`, colunas de mesmo nome | não |
+
+**Elas não são vazamento.** Diferente das contagens, o valor delas no futuro **é conhecido** na data de
+corte: o sexo e o câncer não mudam, e a idade em mar/2024 se calcula em 31/12/2023 pela data de
+nascimento. Por isso a idade entra **no mês previsto** (muda com `h`), não só na data de corte.
+
+**Em que modelos ajudam:** nos que aprendem com **todos os pacientes juntos**: as árvores, o TabPFN e o
+Timestral. Elas deixam o modelo diferenciar, por exemplo, um homem de 70 anos com câncer de próstata de
+uma mulher de 50 anos com câncer de pulmão, com o mesmo histórico de custo. Nos modelos de séries
+temporais com **uma série por paciente** (AutoETS, AutoARIMA, Prophet), elas não causam problema, mas
+também quase não acrescentam: sexo e câncer são constantes dentro da série do próprio paciente, e a idade
+só cresce 1 ano por ano (se confunde com a tendência). Esses modelos continuam fora desta tarefa por causa
+das contagens (acima).
+
+**Pacientes sem sexo (vazio ou `I`) ou sem data de nascimento**: deixem vazio (`NaN`). As árvores
+lidam com vazio; no TabPFN, também. Anotem quantos são em cada corte e cenário.
+
 ### Exemplo: as linhas de um paciente
 
 Para as árvores e o TabPFN a previsão é **direta** (tutorial da tarefa 2, seção 2): os atributos do paciente são
@@ -182,6 +209,9 @@ calculados **uma vez, na data de corte**, e cada linha é um mês à frente (`h`
 
 - As colunas de custo e de contagem são **as mesmas nas 12 linhas**: são o que se sabe no corte. Só
   mudam `h` e o mês do ano previsto.
+- Cada linha também tem as variáveis auxiliares (não mostradas na tabela): `sexo` e
+  `cancer_pulmao`/`cancer_prostata`/`cancer_colorretal`, **iguais nas 12 linhas**, e `idade`, **no mês
+  previsto** (ex.: 67,1 em jan/2024 e 68,0 em dez/2024 para quem faz 68 anos em dezembro).
 - Cada rótulo tem 3 colunas de contagem: os itens nos **últimos 3 meses**, nos **últimos 12 meses** e
   no **histórico inteiro** do cenário até o corte (`n_3m_...`, `n_12m_...`, `n_total_...`).
 - **O treino** usa a mesma montagem com os **31/dez dos anos anteriores** como datas de corte (2016,
@@ -192,7 +222,8 @@ calculados **uma vez, na data de corte**, e cada linha é um mês à frente (`h`
 
 No **Timestral**, a série de custo do paciente até o corte entra junto com **a série de contagens de
 cada rótulo nos mesmos meses** (covariáveis do passado, tutorial da tarefa 2, seção 4). Ele usa as contagens para
-prever o custo, mas não as prevê.
+prever o custo, mas não as prevê. As variáveis auxiliares entram como mais covariáveis: o sexo e o câncer
+como séries constantes, e a idade mês a mês.
 
 ---
 
@@ -211,8 +242,9 @@ compara com os próprios resultados da tarefa 1:
 - **Árvores e TabPFN:** previsão **direta**, um único modelo para todos os pacientes e todos os meses
   à frente (tutorial da tarefa 2, seções 2 e 3). Perda Tweedie nas árvores, como na tarefa 1.
 - **Timestral:** o mesmo da tarefa 1 (tutorial da tarefa 1, seção 5.4), agora com as contagens como
-  covariáveis do passado (tutorial da tarefa 2, seção 4). Como o Leandro roda o Timestral **nas duas tarefas**, a diferença entre elas,
-  nesse modelo, vem **só das contagens**.
+  covariáveis do passado (tutorial da tarefa 2, seção 4), e com as variáveis auxiliares. Como o Leandro
+  roda o Timestral **nas duas tarefas**, a diferença entre elas, nesse modelo, vem **só das contagens e
+  das variáveis auxiliares**.
 - **Hiperparâmetros:** a **mesma grade** da tarefa 1 (seção "Hiperparâmetros: Grid Search, com a
   mesma grade para todos"), só Grid Search, `SEED = 42`. Nas árvores, o `window_length` vira o nº de
   meses de custo anteriores (`lags`: 3, 6, 12); no TabPFN, `lags` (3, 6, 12); no Timestral, o tamanho
@@ -277,15 +309,20 @@ data de corte** (as de teste e as de validação) e **cada cenário**:
 1. a coorte, `STARTS`, o painel mensal e o real do paciente (`test`), exatamente como na tarefa 1;
 2. `count_items(...)` e `scenario_counts(...)`: os itens de cada rótulo por paciente e mês, só a
    partir do início da série no cenário;
-3. `origin_features(...)`: os atributos de cada paciente na data de corte.
+3. `origin_features(...)`: os atributos de cada paciente na data de corte;
+4. as **variáveis auxiliares** (seção "Variáveis auxiliares" em Desenho): `sexo` e
+   `cancer_pulmao`/`cancer_prostata`/`cancer_colorretal` juntados por `id_pessoa`, e `idade` calculada
+   **para cada linha** com o mês previsto (`(mês previsto − data_nascimento)` em anos).
 
-Anotem, para cada corte e cenário: nº de pacientes, nº de rótulos e nº de colunas de atributos (vão
-para o documento de resultados).
+Anotem, para cada corte e cenário: nº de pacientes, nº de rótulos, nº de colunas de atributos e nº de
+pacientes sem sexo ou sem data de nascimento (vão para o documento de resultados).
 
 **Pronto quando:**
 
 - os pacientes com atributos em cada corte e cenário são **os mesmos** do treino da tarefa 1;
 - **nenhuma contagem depois do corte** entra nos atributos (confiram o maior mês usado);
+- a `idade` muda com `h` (é a do mês previsto) e o `sexo` e o câncer são iguais em todas as linhas do
+  paciente;
 - `direct_table(...)` não tem nenhum alvo depois do corte.
 
 ### Passo 4 — Baselines
@@ -358,8 +395,10 @@ Os mesmos 5 gráficos do passo 8 da tarefa 1, e mais 2:
 Os mesmos itens do passo 9 da tarefa 1, e mais:
 
 1. **Árvores:** SHAP (`shap.TreeExplainer`) com os nomes das colunas (`feature_names`): quais
-   contagens aumentam e quais diminuem o custo previsto?
-2. **Timestral:** a diferença entre as duas tarefas, no mesmo modelo, é o efeito das contagens.
+   contagens aumentam e quais diminuem o custo previsto? E quanto pesam o sexo, a idade e o tipo de
+   câncer perto das contagens?
+2. **Timestral:** a diferença entre as duas tarefas, no mesmo modelo, é o efeito das contagens e das
+   variáveis auxiliares.
 3. respondam por escrito: **saber os procedimentos até o corte melhorou a previsão do custo do
    paciente em relação à tarefa 1? Em qual cenário, horizonte e para quem?**
 
@@ -378,8 +417,8 @@ Escrevam o documento com os resultados, como na seção "O que entregar".
 - As **duas comparações entre os cenários** continuam: cada um com a sua coorte inteira, e só os
   pacientes que estão nas duas coortes.
 - **Tarefa 1 × esta tarefa** usa sempre a mesma coorte, o mesmo cenário, horizonte e modelo: a
-  diferença no erro vem das contagens (no Timestral, só delas; nas árvores e no TabPFN, também da
-  previsão direta no lugar da recursiva).
+  diferença no erro vem das contagens e das variáveis auxiliares (no Timestral, só delas; nas árvores e
+  no TabPFN, também da previsão direta no lugar da recursiva).
 
 ## O que entregar
 
@@ -388,8 +427,9 @@ Basta um documento com os resultados:
 - **Introdução e objetivo:** a PP1, os resultados da tarefa 1 (que motivaram esta tarefa) e a
   pergunta desta etapa: saber os procedimentos até o corte melhora a previsão?
 - **Dados:** os rótulos, a contagem com e sem valor, e a análise descritiva das contagens.
-- **Metodologia:** os atributos na data de corte, a previsão direta (árvores e TabPFN), as
-  covariáveis do passado (Timestral), a validação e os hiperparâmetros escolhidos na grade.
+- **Metodologia:** os atributos na data de corte, as variáveis auxiliares (sexo, idade no mês previsto
+  e tipo de câncer) e por que não são vazamento, a previsão direta (árvores e TabPFN), as covariáveis do
+  passado (Timestral), a validação e os hiperparâmetros escolhidos na grade.
 - **Resultados:** as métricas (com as duas comparações entre os cenários e a comparação com a
   tarefa 1) e os gráficos do passo 8, sempre comparados com as baselines.
 - **Discussão:** as contagens melhoraram a resposta à PP1? Quais procedimentos mais pesam? As

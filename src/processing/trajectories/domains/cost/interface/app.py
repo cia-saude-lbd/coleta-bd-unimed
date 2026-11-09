@@ -2,6 +2,8 @@
 Aba Introdução: como o custo é calculado, grupos, cuidados.
 Aba Custo por câncer: custo de todos os pacientes de cada câncer, mês a mês ou ano a ano.
 Aba Paciente: escolher um paciente; custo por mês ou ano, séries e procedimentos.
+Abas do impacto dos prestadores (PP2; leem o processamento de impacto, IMPACTOS_PASTA): Variabilidade entre
+prestadores, Prestador x procedimento, Internações e Sankey de prestadores.
 Aba Limpeza dos dados: o que foi descartado no processamento.
 
 Tudo vem pronto de series/ (gravado no processamento); o app só lê. Cada aba é um fragment e
@@ -43,6 +45,7 @@ from trajectories.core.formatting import br_number  # noqa: E402
 from trajectories.domains.cost.query.cleaning import ProcedureCleaning  # noqa: E402
 from trajectories.domains.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
 from trajectories.config.storage import BY_CANCER_PERIODS, PERIOD_COLUMN  # noqa: E402
+from trajectories.domains.impact.interface import tabs as impact_tabs  # noqa: E402
 
 st.set_page_config(page_title="Custo", layout="wide")
 LIST_LIMIT = 1000          # a lista de seleção mostra só os N pacientes de maior custo
@@ -127,8 +130,8 @@ if not repo.has_series:
                "`python main.py cost process --patients-only` (não relê a view requisitante).")
     st.stop()
 
-tab_intro, tab_cancer, tab_patient, tab_cleaning = st.tabs(
-    ["Introdução", "Custo por câncer", "Paciente", "Limpeza dos dados"])
+tab_intro, tab_cancer, tab_patient, *tab_impact, tab_cleaning = st.tabs(
+    ["Introdução", "Custo por câncer", "Paciente", *impact_tabs.TABS, "Limpeza dos dados"])
 
 with tab_intro:
     intro(man)
@@ -312,6 +315,10 @@ def patient():
 
 with tab_patient:
     patient()
+
+for _tab, _name in zip(tab_impact, impact_tabs.TABS):
+    with _tab:
+        impact_tabs.render(_name, FOLDER, CODE_VERSION)
 
 with tab_cleaning:
     no_value = int(repo.quality().get("contagens", {}).get("procedimentos_sem_valor", 0))

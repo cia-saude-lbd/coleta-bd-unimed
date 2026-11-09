@@ -11,6 +11,8 @@ from trajectories.domains.cost.build.series import ALL_CANCERS
 from trajectories.domains.cost.pipeline import CostPipeline
 from trajectories.domains.impact.build.providers import ProviderReducer
 from trajectories.domains.impact.pipeline import ImpactPipeline
+from trajectories.domains.impact.query.analysis import (ProviderSankey, cut_comparison, hospitalization_summary,
+                                                        procedure_options, procedure_providers, provider_presence)
 from trajectories.domains.impact.query.repository import ImpactRepository
 
 GLUCOSE, BIOPSY = "40302040", "40601110"
@@ -95,13 +97,18 @@ def test_mean_and_deviation_add_up_across_buckets():
     assert row["custo_medio_item"] == 12 and np.isclose(row["itens_por_paciente"], 5 / 3)
 
 
-def test_window_after_first_hospitalization(base_cost, tmp_path):
+@pytest.fixture
+def impact_window(base_cost, tmp_path):
     """Janela de 1 mês a partir da 1ª internação (os dados vão até 2020-02-29: o fim da última competência)."""
     CostPipeline(base_cost).run()
     cfg = Config("impact", views_base=base_cost.views_base, output=tmp_path / "saida_impacto",
                  hospitalization_window_months=1)
     ImpactPipeline(cfg, cost_output=base_cost.output).run()
-    r = ImpactRepository(cfg.output)
+    return ImpactRepository(cfg.output)
+
+
+def test_window_after_first_hospitalization(impact_window):
+    r = impact_window
     p = r.patients().set_index("id_pessoa")
     # paciente 3: janela 2019-10-05 a 2019-11-04: a 1ª internação (4 itens) e a 2ª, em 01/11 (2 itens); a
     # consulta e o hemograma de 01/10 ficam antes
@@ -117,6 +124,38 @@ def test_window_after_first_hospitalization(base_cost, tmp_path):
     assert r.variability("window").set_index("cod_prod_med").loc[BIOPSY, "n_prestadores"] == 1
     assert r.manifest["janela_internacao"] == {"meses": 1, "fim_dos_dados": "2020-02-29",
                                                "ultima_internacao_com_janela_completa": "2020-02-01"}
+
+
+def test_provider_sankey_around_the_first_hospitalization(impact_window):
+    """Paciente 1 (pulmão, 1ª internação em 10/01/2020): RX em set/2019 (-6 a -3m), tomografia em dez/2019
+    (-3 a 0m) e a biópsia na internação, todos do prestador 99. Com janela de 1 mês, não há períodos depois."""
+    r = impact_window
+    base = r.sankey()
+    assert set(base["id_pessoa"]) == {1}
+    assert r.manifest["config"]["periodos_sankey"] == ["-6 a -3m", "-3 a 0m", "1ª internação"]
+    assert set(base["janela"]) == {"-6 a -3m", "-3 a 0m", "1ª internação"}
+    pres = provider_presence(base, r.providers(), "prestador")
+    s = ProviderSankey(pres, [1], r.manifest["config"]["periodos_sankey"])
+    assert s.dominants().loc[1].tolist() == ["99 · tipo não informado"] * 3
+    assert len(s.figure().data) == 1
+    inst = provider_presence(r.sankey(INSTITUTION), r.providers(INSTITUTION), "tipo_prestador")
+    s = ProviderSankey(inst, [1], r.manifest["config"]["periodos_sankey"])
+    assert s.dominants().loc[1].tolist() == ["sem item com valor", "sem item com valor", "HOSPITAL"]
+
+
+def test_comparison_between_cuts_and_price_x_quantity(impact):
+    c = cut_comparison(impact, "year", "requisitante", year=2019, min_providers=2).set_index("cod_prod_med")
+    glucose = c.loc[GLUCOSE]                       # pacientes 2 (prestador 99) e 4 (77), fora da internação
+    assert glucose["n_prestadores"] == 2 and glucose["custo_medio_paciente_fora_internacao"] == 10
+    assert pd.isna(glucose["custo_medio_paciente_em_internacao"]) and glucose["procedimento"] == "GLICOSE"
+    assert BIOPSY not in c.index                   # 1 prestador só
+    assert list(procedure_options(impact, "year", "requisitante", year=2019)) == [GLUCOSE]
+    prov = procedure_providers(impact, "year", "requisitante", GLUCOSE, year=2019)
+    assert set(prov["id_prestador"]) == {77, 99}
+    assert (prov["custo_medio_item"] == 10).all() and (prov["itens_por_paciente"] == 1).all()
+    h = hospitalization_summary(impact).set_index("cancer")
+    assert h.loc["pulmao", "pacientes"] == 3 and h.loc["pulmao", "internados"] == 1
+    assert h.loc["todos os pacientes", "internados"] == 2 and h.loc["todos os pacientes", "internacoes"] == 3
 
 
 def test_window_needs_the_whole_window_in_the_data(impact):

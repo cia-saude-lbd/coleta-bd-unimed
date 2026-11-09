@@ -224,6 +224,10 @@ class ImpactLayout:
     def variability(self, view, period):
         return self.root / "variabilidade" / view / f"{IMPACT_PERIOD_FOLDER[period]}.parquet"
 
+    def sankey(self, view):
+        """Base do Sankey dos prestadores: paciente x período em volta da 1ª internação x prestador."""
+        return self.root / "sankey" / f"{view}.parquet"
+
     @property
     def providers(self):
         return self.root / "prestadores.parquet"
