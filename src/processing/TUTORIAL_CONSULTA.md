@@ -4,11 +4,37 @@ Este tutorial mostra como **ler** os dois processamentos (clínico e custo) e co
 de treino e teste** para a previsão do custo mensal de cada paciente (mês → ano → câncer). Todo o código usa só
 pandas; no fim há o atalho com o pacote `trajectories`, que faz as mesmas leituras.
 
-O passo a passo de consulta, pronto para rodar, também está no notebook
-[`src/analysis/04_consulta_trajetorias.ipynb`](../analysis/04_consulta_trajetorias.ipynb).
-
 > **São dados de pacientes.** Rode na **sumatra**, não copie os dados para fora dela e não salve no
 > git notebooks com saídas.
+
+### O repositório do processamento (opcional)
+
+**Para seguir este tutorial e as tarefas, vocês não precisam de nenhum repositório além do de
+vocês:** o código daqui usa só pandas e lê os dados já processados em `/data/...` na sumatra. Copiem
+os trechos para os notebooks do projeto de vocês.
+
+Os dados foram gerados pelo repositório **`coleta-bd-unimed`**
+(https://github.com/cia-saude-lbd/coleta-bd-unimed). Ele só é necessário para quatro coisas
+opcionais, citadas mais abaixo:
+
+- o notebook de consulta pronto (`src/analysis/04_consulta_trajetorias.ipynb`);
+- o atalho com o pacote `trajectories` (seção 6);
+- os dicionários com o significado de cada coluna (`src/processing/trajectories/domains/.../dictionary.py`);
+- os apps de consulta, para ver um paciente (seção 7).
+
+Se forem usar, clonem **na sumatra**, numa pasta de vocês (se não tiverem acesso ao repositório,
+peçam a quem coordena a tarefa):
+
+```bash
+git clone https://github.com/cia-saude-lbd/coleta-bd-unimed.git
+cd coleta-bd-unimed
+poetry install --with analysis          # Python 3.11 a 3.13; cria o .venv do projeto
+```
+
+- **Não rodem o processamento** (`python src/processing/main.py ... process`): ele reescreve os dados
+  de `/data/...`, que todos usam. Usem só a leitura, os dicionários e o app.
+- O repositório **não tem dados nem senhas**. Não criem nem copiem um arquivo `.env` com credenciais:
+  para o app, passem a pasta dos dados direto no comando (seção 7).
 
 ---
 
@@ -64,8 +90,9 @@ estão ordenados por paciente: ler 1 paciente com `filters` é instantâneo.
 SERVICO COMPLEMENTAR, MATERIAL, MEDICAMENTO, TAXA, DIARIA, GABARITO), `custo`, `oncologico`,
 `rotulo` (grupo do procedimento), `cid`, `especialidade`, `tipo_atendimento`,
 `local_atendimento`, `id_prestador`... O `custo` dos itens sem valor é vazio (`NaN`). A previsão
-da tarefa 1 não usa os procedimentos, só o custo mensal; a continuação (seção 6) usa o `rotulo` e o
-`custo` para montar uma série por paciente e grupo de procedimento.
+da tarefa 1 não usa os procedimentos, só o custo mensal; a tarefa 2 usa o `rotulo` para contar os
+procedimentos de cada paciente em cada mês (tutorial próprio:
+[TUTORIAL_PREVISAO_PACIENTE_PROCEDIMENTO.md](TUTORIAL_PREVISAO_PACIENTE_PROCEDIMENTO.md)).
 
 > **Limitação importante:** material, medicamento, taxa, diária e gabarito vêm **sem valor** na view
 > (só ~41% das cobranças têm valor). O `custo` é, portanto, o custo **conhecido** (sobretudo
@@ -84,8 +111,8 @@ da tarefa 1 não usa os procedimentos, só o custo mensal; a continuação (seç
 | `n_comorbidades`, `comorbidades`, `cid_outro_cancer`, `n_internacoes_drg`... | outras características |
 | `custo_total`, `n_procedimentos`, `primeiro_procedimento`, `ultimo_procedimento` | **resumo do período inteiro**: não entram como variável (seção 4.5) |
 
-O significado de todas as colunas está na dica do cabeçalho das tabelas dos apps e em
-`trajectories/domains/cost/interface/dictionary.py`.
+O significado de todas as colunas está na dica do cabeçalho das tabelas dos apps e, no repositório
+do processamento (opcional, ver o início), em `src/processing/trajectories/domains/cost/interface/dictionary.py`.
 
 ---
 
@@ -537,7 +564,7 @@ LAGS = 12          # meses anteriores, um a um (hiperparâmetro: 3, 6, 12)
 
 def _matrix(train):
     """Séries como matriz pacientes x meses (NaN antes do início), com LAGS meses vazios à esquerda."""
-    m = train["custo"].unstack("mes")
+    m = train["custo"].unstack("mes").sort_index(axis=1)    # o unstack nem sempre devolve os meses em ordem
     return m.index, m.columns, np.hstack([np.full((len(m), LAGS), np.nan), m.to_numpy()])
 
 
@@ -632,47 +659,103 @@ pred = pred.assign(modelo="prophet", cenario=SCENARIO, corte=CUTOFF, horizonte=f
 - A sazonalidade anual só é estimável com 2 anos ou mais de série (`yearly_seasonality="auto"`
   decide sozinho).
 
-### 5.4 Modelos fundacionais (Chronos, TimesFM, TabPFN)
+### 5.4 Modelos fundacionais (TimesFM, Timestral, TabPFN)
 
 Modelos pré-treinados em milhões de séries, que preveem sem treino na nossa base (*zero-shot*).
 São abertos: os pesos são baixados uma vez do Hugging Face e rodam numa máquina nossa, **sem
 mandar dados para APIs externas**. Com GPU ficam bem mais rápidos: **se precisarem de GPU, avisem,
 que criamos uma máquina no RunPod**. Sem GPU, prototipem com poucos pacientes.
 
-**Chronos-Bolt** (`pip install chronos-forecasting`): recebe a série de cada paciente (de qualquer
-tamanho) e devolve os meses seguintes, até 64 meses.
+**TimesFM 2.5** (Google, modelo `google/timesfm-2.5-200m-pytorch`, licença Apache-2.0): recebe a
+série de cada paciente (de qualquer tamanho) e devolve os meses seguintes. Instalação pelo
+código-fonte (`git clone https://github.com/google-research/timesfm.git`, e dentro da pasta
+`pip install -e ".[torch]"`); se a versão do PyPI já tiver a classe `TimesFM_2p5_200M_torch`,
+`pip install "timesfm[torch]"` também serve.
+
+> **Usem a 2.5, e não a 3.0.** Os pesos da 3.0 baixados e rodados numa máquina nossa só podem ser
+> usados para fins não comerciais e fora de produção (o uso comercial só é liberado dentro do Google
+> Cloud, para onde os dados não podem ir). Os pesos da 2.5 são Apache-2.0, sem essa restrição.
 
 ```python
-import torch
-from chronos import BaseChronosPipeline
+import timesfm
 
-pipe = BaseChronosPipeline.from_pretrained("amazon/chronos-bolt-small", device_map="cpu",
-                                           torch_dtype=torch.float32)       # "cuda" se houver GPU
+tfm = timesfm.TimesFM_2p5_200M_torch.from_pretrained("google/timesfm-2.5-200m-pytorch")
+tfm.compile(timesfm.ForecastConfig(
+    max_context=1024, max_horizon=256, normalize_inputs=True, use_continuous_quantile_head=True,
+    force_flip_invariance=True, infer_is_positive=True, fix_quantile_crossing=True))
 
 
-def chronos_all(train, end, batch=256):
-    """Previsão de cada paciente, em lotes. Usa a MÉDIA prevista: a mediana de meses com muitos
-    zeros é 0, e a soma (o custo total) sairia errada."""
+def timesfm_all(train, end, model=tfm, batch=256):
+    """Previsão de cada paciente, em lotes; cada série entra com o seu tamanho. Usa a MÉDIA prevista
+    (posição 0 de `quantile_forecast`), e não a previsão pontual: a mediana de meses com muitos zeros
+    é 0, e a soma (o custo total) sairia errada."""
     last = train.index.get_level_values("mes").max()                    # último mês visto (o corte)
     months = pd.date_range(last + pd.offsets.MonthBegin(1), end, freq="MS")
-    ids, contexts = zip(*[(pid, torch.tensor(s.to_numpy(), dtype=torch.float32))
-                          for pid, s in train["custo"].groupby(level="id_pessoa")])
+    ids, series = zip(*[(pid, s.to_numpy(dtype=np.float32))
+                        for pid, s in train["custo"].groupby(level="id_pessoa")])
     means = []
-    for i in range(0, len(contexts), batch):
-        _, mean = pipe.predict_quantiles(list(contexts[i:i + batch]), prediction_length=len(months),
-                                         quantile_levels=[0.5])
-        means.append(mean.numpy())
+    for i in range(0, len(series), batch):
+        _, quantiles = model.forecast(horizon=len(months), inputs=list(series[i:i + batch]))
+        means.append(np.asarray(quantiles)[:, :, 0])                    # (pacientes, meses): a média
     pred = pd.DataFrame(np.vstack(means).clip(min=0), index=pd.Index(ids, name="id_pessoa"), columns=months)
     return pred.rename_axis(columns="mes").stack().rename("previsto").reset_index()
 
 
-pred = chronos_all(y_train, END).assign(modelo="chronos_bolt_small", cenario=SCENARIO, corte=CUTOFF,
-                                       horizonte=f"{MONTHS}m")
+pred = timesfm_all(y_train, END).assign(modelo="timesfm_2.5", cenario=SCENARIO, corte=CUTOFF,
+                                        horizonte=f"{MONTHS}m")
 ```
 
-**TimesFM** (`pip install timesfm`, modelo `google/timesfm-2.0-500m-pytorch`): a mesma ideia, uma
-lista de séries entra e o horizonte sai. A interface muda entre versões; sigam a documentação da
-versão instalada e devolvam o resultado no formato padrão, como em `chronos_all`.
+- `quantile_forecast` traz, em cada mês, a média e depois os quantis de 10% a 90%. Este código segue
+  a página do modelo no Hugging Face; se a versão instalada mudar a interface, ajustem só a chamada
+  de `forecast`.
+- `max_horizon=256` cobre os 60 meses do horizonte mais longo, e `max_context=1024` cobre a série
+  inteira (até ~126 meses).
+
+**Timestral** (Mistral, `pip install git+https://github.com/mistralai/timestral.git`; Python 3.10+
+e torch 2.4+): a mesma ideia, as séries entram e o horizonte sai. Tamanhos: `mistralai/Timestral-5M`,
+`-28M`, `-123M` e `-209M` (licença MIT modificada); roda em CPU, e mais rápido com GPU. Ele recebe
+as séries numa matriz (pacientes × 1 × meses), com `NaN` nos meses que faltam: as séries mais curtas
+começam com `NaN`. Ele devolve 21 quantis, e não a média; a média é aproximada pelos quantis (como no
+TimesFM, a mediana de meses com muitos zeros é 0, e a soma sairia errada). Na tarefa 2 ele também
+recebe as contagens de procedimentos (tutorial da tarefa 2, seção 4).
+
+```python
+from timestral import TimestralForecaster
+
+timestral = TimestralForecaster.from_pretrained("mistralai/Timestral-28M")   # device="cuda" se houver GPU
+
+
+def quantile_mean(forecast):
+    """Média aproximada pelos 21 quantis: cada quantil vale pelo intervalo de probabilidade em volta
+    dele. Devolve (pacientes, meses)."""
+    levels = np.asarray(forecast.quantile_levels, dtype=float)
+    q = np.asarray(forecast.quantiles, dtype=float)                   # (pacientes, 1, meses, quantis)
+    weights = np.diff(np.concatenate([[0], (levels[1:] + levels[:-1]) / 2, [1]]))
+    return (q * weights).sum(axis=-1)[:, 0, :]
+
+
+def timestral_all(train, end, model=timestral, past=None, batch=256):
+    """Previsão de cada paciente, em lotes. `past` (só na tarefa 2): as contagens de cada paciente,
+    (pacientes, rótulos, meses), nos mesmos pacientes e meses de `train` (tutorial da tarefa 2)."""
+    m = train["custo"].unstack("mes").sort_index(axis=1)               # pacientes x meses, NaN antes do início
+    months = pd.date_range(m.columns[-1] + pd.offsets.MonthBegin(1), end, freq="MS")
+    x = m.to_numpy(dtype=np.float32)[:, None, :]
+    means = []
+    for i in range(0, len(x), batch):
+        extra = {} if past is None else {"past_covariates": past[i:i + batch]}
+        means.append(quantile_mean(model.forecast(x[i:i + batch], prediction_length=len(months), **extra)))
+    pred = pd.DataFrame(np.vstack(means).clip(min=0), index=m.index, columns=months)
+    return pred.rename_axis(columns="mes").stack().rename("previsto").reset_index()
+
+
+pred = timestral_all(y_train, END).assign(modelo="timestral_28m", cenario=SCENARIO, corte=CUTOFF,
+                                         horizonte=f"{MONTHS}m")
+```
+
+- A grade é o tamanho do modelo: `Timestral-28M` e `Timestral-209M`
+  (`TimestralForecaster.from_pretrained(...)`, passado em `model=`).
+- Este código segue o README do Timestral (github.com/mistralai/timestral). Se a versão instalada
+  mudar a interface, ajustem só `quantile_mean` e a chamada de `forecast`.
 
 **TabPFN** (`pip install tabpfn`): um modelo fundacional para **tabelas**. Ele entra como o
 regressor do previsor global da seção 5.2, no lugar da árvore. Ele aprende "em contexto" com um
@@ -760,251 +843,20 @@ grid.to_csv("hiperparametros_lightgbm.csv", index=False)               # a 1ª l
 ```
 
 - Para outro modelo, troquem só o que vai dentro do `lambda` (o forecaster) e a grade. Os modelos
-  que não são do sktime (Prophet, Chronos) seguem o mesmo laço, trocando as linhas que treinam e
-  preveem (`prophet_all(panel[mes <= cut], end)`, `chronos_all(panel[mes <= cut], end)`).
+  que não são do sktime (Prophet, TimesFM, Timestral) seguem o mesmo laço, trocando as linhas que
+  treinam e preveem (`prophet_all(hist, end)`, `timesfm_all(hist, end)`,
+  `timestral_all(hist, end, model=...)`).
 - No horizonte de 3 anos: `VALIDATION_CUTS = pd.to_datetime(["2018-12-31"])` e `months=36`.
 - Paciente sem as datas cheias para a validação do seu horizonte: usa os mesmos hiperparâmetros da
   validação de 1 ano.
 
 ---
 
-## 6. Continuação: séries paciente × grupo de procedimento
+## 6. Atalho: o pacote `trajectories`
 
-Código da continuação ([TAREFA_PREVISAO_PACIENTE_PROCEDIMENTO.md](TAREFA_PREVISAO_PACIENTE_PROCEDIMENTO.md)):
-cada série é **um paciente com um grupo de procedimento** (o `rotulo`), com o custo daquele grupo
-em cada mês. Usa tudo da seção 4 (`STARTS`, `panels`, `train`, `test`, `cohort_at`, `history`,
-`cohorts`, `common`, `cancer_of`, `metrics`, `month`) e os modelos da seção 5. **Os dois cenários
-continuam:** todas as séries de um paciente começam no início do cenário (`STARTS[cenário]`).
-
-### 6.1 Ler os procedimentos e juntar nos grupos
-
-Os 16 grupos da tarefa saem do `rotulo` (tabela na seção "Dados" da tarefa): as consultas viram
-`consulta`, o que sobra em `outros: <tipo>` vira `outros exames`, e os grupos pequenos são juntados.
-`cirurgia e procedimentos`, `medicina nuclear` e os demais já vêm prontos no `rotulo`. Só os itens
-com valor (`custo > 0`) entram; a base é grande, então lemos um bucket por vez.
-
-```python
-LAB = ["hemograma", "glicemia", "perfil lipidico", "funcao renal", "funcao hepatica", "tireoide", "eletrolitos",
-       "inflamacao", "coagulacao", "urina", "cultura", "vitaminas e ferro", "hemoterapia"]
-ENDOSCOPY = ["colonoscopia", "endoscopia", "broncoscopia"]
-OTHERS = ["exame cardiaco", "raio-x", "fisioterapia", "mamografia", "funcao pulmonar", "psicologia", "urgencia"]
-
-
-def task_group(rotulo):
-    """rotulo -> um dos 16 grupos da tarefa."""
-    g = (rotulo.str.replace(r"^consulta:.*$", "consulta", regex=True)
-         .str.replace(r"^outros(:.*)?$", "outros exames", regex=True))
-    g = g.mask(g.isin(LAB), "laboratorio").mask(g.isin(ENDOSCOPY), "endoscopia").mask(g.isin(OTHERS), "demais")
-    return g.mask(g.isin(["psa", "marcador tumoral"]), "marcador tumoral e psa")
-
-
-def group_items(ids, end):
-    """Custo de cada paciente x grupo x mês, só dos itens com valor, até `end`. Um bucket por vez."""
-    parts = []
-    for f in sorted((COST / "procedimentos").glob("bucket=*.parquet")):
-        items = pd.read_parquet(f, columns=["id_pessoa", "data", "rotulo", "custo"],
-                                filters=[("id_pessoa", "in", ids), ("data", "<=", end), ("custo", ">", 0)])
-        items = items.assign(grupo=task_group(items["rotulo"]), mes=month(items["data"]))
-        parts.append(items.groupby(["id_pessoa", "grupo", "mes"])["custo"].sum())
-    return pd.concat(parts)
-
-
-one = group_items([196573], END)            # os grupos de 1 paciente, mês a mês
-print(one.groupby("grupo").sum().sort_values(ascending=False))
-```
-
-### 6.2 Painel paciente × grupo (os meses sem o grupo valem 0)
-
-```python
-def group_panel(starts, end):
-    """(id_pessoa, grupo, mes): do início do cenário até `end`, todos os meses de cada grupo que o
-    paciente teve com valor; mês sem o grupo = 0. Itens antes do início do cenário ficam de fora."""
-    s = group_items(list(starts.index), end)
-    pairs = s.index.droplevel("mes").unique().to_frame(index=False)
-    first = pairs["id_pessoa"].map(starts)                             # início do cenário
-    m0 = first.dt.year * 12 + first.dt.month - 1                       # mês como número inteiro
-    n = (end.year * 12 + end.month - m0).clip(lower=0)                 # meses do início até `end`
-    rep = pairs.loc[pairs.index.repeat(n)]
-    m = m0.loc[rep.index].to_numpy() + rep.groupby(level=0).cumcount().to_numpy()
-    rep = rep.assign(mes=pd.to_datetime(pd.DataFrame({"year": m // 12, "month": m % 12 + 1, "day": 1})).to_numpy())
-    return s.reindex(pd.MultiIndex.from_frame(rep), fill_value=0).to_frame()
-
-
-def group_history(panel, cut):
-    """Os meses até o corte, só dos pacientes com pelo menos MIN_HISTORY meses de série e só dos
-    grupos que o paciente teve com valor até o corte (os outros não têm série: o previsto é 0)."""
-    h = panel[panel.index.get_level_values("mes") <= cut]
-    keys = ["id_pessoa", "grupo"]
-    n_months = h.groupby(level=keys)["custo"].transform("size")
-    seen = h.groupby(level=keys)["custo"].transform("sum") > 0
-    return h[(n_months >= MIN_HISTORY) & seen]
-
-
-group_panels = {name: group_panel(starts, END) for name, starts in STARTS.items()}
-group_train = {name: group_history(p, CUTOFF) for name, p in group_panels.items()}
-
-for name, t in group_train.items():
-    pairs = t.index.droplevel("mes").unique()
-    per_patient = pairs.to_frame(index=False).groupby("id_pessoa").size()
-    print(f"{name}: {len(pairs):,} séries; {per_patient.mean():.1f} grupos por paciente; séries por grupo:")
-    print(pairs.to_frame(index=False)["grupo"].value_counts().head(15))
-```
-
-Duas conferências (passo 3 da tarefa):
-
-```python
-# 1) a soma dos grupos de cada paciente x mês é o `custo` de series/mensal (o painel da tarefa 1)
-total = group_panels["plano"]["custo"].groupby(level=["id_pessoa", "mes"]).sum()
-monthly = panels["plano"]["custo"]
-print(f"maior diferença: R$ {(monthly - total.reindex(monthly.index, fill_value=0)).abs().max():.2f}")  # ~0
-
-# 2) os pacientes do treino são os da tarefa 1 (menos os sem nenhum custo até o corte)
-for name in group_train:
-    g = set(group_train[name].index.get_level_values("id_pessoa"))
-    t = set(train[name].index.get_level_values("id_pessoa"))
-    print(f"{name}: {len(g - t)} fora da tarefa 1 (deve ser 0); {len(t - g)} sem nenhuma série")
-```
-
-O real do paciente no teste continua sendo o `test` da seção 4.4 (todos os grupos, inclusive os que
-ele não tinha até o corte).
-
-### 6.3 Rodar os modelos: um por série ou um por grupo
-
-O painel de **um grupo** tem o mesmo formato da tarefa 1, `(id_pessoa, mes)`. Por isso todo o
-código da seção 5 serve sem mudança, um grupo por vez:
-
-- **séries temporais e fundacionais** (baselines, AutoETS, AutoARIMA, Prophet, Chronos, TimesFM):
-  um modelo por série, como antes;
-- **árvores e TabPFN**: um modelo global **por grupo**, com todos os pacientes daquele grupo.
-
-```python
-from sklearn.base import clone
-
-SCENARIO = "sentinela"          # rode tudo para "plano" e para "sentinela"
-y_train = group_train[SCENARIO]
-
-
-def by_group(run, y_train):
-    """Roda `run(painel de 1 grupo)` em cada grupo e junta, com a coluna `grupo`. `run` recebe o
-    painel (id_pessoa, mes) do grupo e devolve um DataFrame com id_pessoa e mes."""
-    parts = [run(y.droplevel("grupo")).assign(grupo=grupo) for grupo, y in y_train.groupby(level="grupo")]
-    return pd.concat(parts, ignore_index=True)
-
-
-def to_patient(pred):
-    """Soma os grupos: a previsão por paciente x mês, no formato padrão da tarefa 1 (seção 4.6)."""
-    keys = ["id_pessoa", "mes", "modelo", "cenario", "corte", "horizonte"]
-    return pred.groupby(keys, as_index=False)["previsto"].sum()
-
-
-# baselines (seção 5.1), por série
-preds = [by_group(lambda y: to_standard(clone(f).fit(y).predict(fh), name, f"{MONTHS}m"), y_train)
-         for name, f in baselines.items()]
-
-# árvore via sktime (seção 5.2): um modelo global por grupo
-regressor = LGBMRegressor(objective="tweedie", tweedie_variance_power=1.5, random_state=SEED, verbose=-1)
-preds.append(by_group(lambda y: to_standard(
-    make_reduction(clone(regressor), window_length=12, strategy="recursive", pooling="global").fit(y).predict(fh),
-    "lightgbm", f"{MONTHS}m"), y_train))
-
-# Prophet, Chronos e o previsor global vetorizado (seções 5.2 a 5.4), do mesmo jeito:
-#   by_group(lambda y: prophet_all(y, END).assign(modelo="prophet", ...), y_train)
-#   by_group(lambda y: chronos_all(y, END).assign(modelo="chronos_bolt_small", ...), y_train)
-#   by_group(lambda y: predict_global(fit_global(SampledTabPFN(), y), y, END).assign(...), y_train)
-```
-
-Salvem a previsão **por grupo** (com a coluna `grupo`), e usem a soma por paciente nas métricas:
-
-```python
-pred = preds[-1]                                  # a de um modelo
-pred.to_parquet(f"previsoes_lightgbm_{SCENARIO}_{MONTHS}m_grupo.parquet", index=False)
-pred_patient = to_patient(pred)                   # é o `pred` das seções 4.7 e 4.8
-```
-
-**Conferência das baselines:** `to_patient` das baselines dá **a mesma previsão** das baselines da
-tarefa 1 (a média dos últimos 12 meses de cada grupo, somada, é a média do total; o mesmo para o
-último ano repetido). Se não der, há erro na montagem das séries.
-
-### 6.4 Validação com Grid Search
-
-Igual à seção 5.5 (mesmos `VALIDATION_CUTS`, `panel`, `mes` e grade), com um modelo por grupo. O
-erro continua sendo o do **custo total do paciente** no horizonte (a soma dos grupos):
-
-```python
-gpanel = group_panels[SCENARIO]
-
-
-def validate_groups(make_forecaster, months=12):
-    """Como `validate` (seção 5.5): treina por grupo, soma os grupos por paciente e mede o erro do
-    custo total do paciente, só na coorte de cada corte."""
-    results = []
-    for cut in VALIDATION_CUTS:
-        end = cut + pd.offsets.MonthEnd(months)
-        fh_cut = ForecastingHorizon(pd.date_range(cut + pd.Timedelta(days=1), end, freq="MS"), is_relative=False)
-        hist = group_history(gpanel, cut)
-        pred = by_group(lambda y: make_forecaster().fit(y).predict(fh_cut).clip(lower=0).reset_index(), hist)
-        ids = set(cohort_at(cut)["id_pessoa"]) & set(history(panel, cut).index.get_level_values("id_pessoa"))
-        in_cohort = panel.index.get_level_values("id_pessoa").isin(ids)
-        real = panel.loc[(mes > cut) & (mes <= end) & in_cohort, "custo"].groupby("id_pessoa").sum()
-        previsto = pred.groupby("id_pessoa")["custo"].sum().reindex(real.index, fill_value=0)
-        results.append(metrics(real, previsto))
-    return pd.DataFrame(results).mean()
-
-
-rows = []
-for params in ParameterGrid(GRID):
-    window = params["window_length"]
-    regressor = LGBMRegressor(objective="tweedie", tweedie_variance_power=1.5, random_state=SEED, verbose=-1,
-                              **{k: v for k, v in params.items() if k != "window_length"})
-    err = validate_groups(lambda: make_reduction(clone(regressor), window_length=window, strategy="recursive",
-                                                 pooling="global"))
-    rows.append({**params, "cenario": SCENARIO, "horizonte": "12m", **err})
-
-grid = pd.DataFrame(rows)
-grid = (grid.assign(montante_abs=grid["erro_montante_%"].abs())
-        .sort_values(["MAE", "montante_abs"]).drop(columns="montante_abs"))
-grid.to_csv("hiperparametros_lightgbm_grupo.csv", index=False)           # a 1ª linha é a escolhida
-```
-
-- Os modelos que não são do sktime trocam a linha do `pred` (ex.:
-  `by_group(lambda y: prophet_all(y, end), hist)`, que já devolve a coluna `previsto` no lugar de
-  `custo`).
-- As regras de 3 anos, 5 anos, teste extra e datas cheias são as da seção 5.5.
-
-### 6.5 Métricas: bottom-up do grupo ao paciente
-
-**As métricas são as da tarefa 1, no custo do paciente.** `pred_patient` (seção 6.3, a soma da
-previsão dos grupos de cada paciente) entra como `pred` nas seções 4.7 e 4.8, e o resto é igual à
-tarefa 1 (inclusive as duas comparações entre os cenários).
-
-**Grupos novos** (figura 5 do passo 2 e passo 9 da tarefa): quanto do custo real do horizonte vem de
-grupos que o paciente não tinha até o corte, e que por isso têm previsto 0:
-
-```python
-g = group_panels["plano"]                         # o real por grupo, com todos os grupos do horizonte
-after = g.index.get_level_values("mes") > CUTOFF
-in_cohort = g.index.get_level_values("id_pessoa").isin(cohorts[SCENARIO])          # ou `common`
-real_group = g.loc[after & in_cohort, "custo"]                                   # paciente x grupo x mês
-seen = real_group.index.droplevel("mes").isin(group_train[SCENARIO].index.droplevel("mes").unique())
-print(f"{real_group[~seen].sum() / real_group.sum():.1%} do custo real do horizonte vem de grupos novos")
-```
-
-**Tarefa 1 × esta tarefa**, no mesmo modelo, cenário, horizonte e recorte (usem o mesmo nome de
-`modelo` nas duas):
-
-```python
-t1 = pd.read_csv("metricas_lightgbm.csv")
-t2 = pd.read_csv("metricas_lightgbm_grupo.csv")
-comp = t1.merge(t2, on=["modelo", "cenario", "horizonte", "recorte"], suffixes=("_tarefa1", "_grupo"))
-comp[["modelo", "cenario", "horizonte", "recorte", "MAE_tarefa1", "MAE_grupo", "WAPE_tarefa1", "WAPE_grupo"]]
-```
-
----
-
-## 7. Atalho: o pacote `trajectories`
-
-As mesmas leituras existem prontas no pacote que os apps usam (kernel do `.venv` do projeto,
-`poetry install --with analysis`):
+**Só para quem clonou o repositório do processamento** (ver "O repositório do processamento", no
+início). As mesmas leituras existem prontas no pacote que os apps usam; rodem no kernel do `.venv`
+criado pelo `poetry install --with analysis` (ele já instala o pacote `trajectories`):
 
 ```python
 from trajectories.core.query.repository import TrajectoryRepository
@@ -1024,9 +876,15 @@ cost.cost_by_cancer("month")          # custo de todos os pacientes de cada cân
 cost.cancer_summary()                 # pacientes e custo de cada câncer no período inteiro
 ```
 
-## 8. Mais
+## 7. Mais
+
+Os itens abaixo precisam do repositório do processamento clonado (ver o início do tutorial):
 
 - **O que significa cada coluna:** dica no cabeçalho das tabelas dos apps, ou
-  `trajectories/domains/clinical/interface/dictionary.py` e `trajectories/domains/cost/interface/dictionary.py`.
+  `src/processing/trajectories/domains/clinical/interface/dictionary.py` e
+  `src/processing/trajectories/domains/cost/interface/dictionary.py`.
 - **Como os grupos e o tipo de câncer são definidos:** aba **Introdução** dos apps.
-- **Ver um paciente:** `python src/processing/main.py cost app` (aba Paciente: custo por dia, mês e ano).
+- **Ver um paciente:** na pasta do repositório,
+  `python src/processing/main.py cost app --output /data/predicao-custo/custos` (aba Paciente: custo
+  por dia, mês e ano). O app só abre na própria sumatra (`localhost`): do computador de vocês, usem
+  um túnel SSH (`ssh -L 8501:localhost:8501 <usuario>@sumatra`) e abram `http://localhost:8501`.

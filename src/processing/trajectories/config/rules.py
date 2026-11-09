@@ -128,6 +128,15 @@ CLINICAL_ITEM_TYPES = ("CONSULTA", "SERVICO COMPLEMENTAR", "HONORARIO")
 # fica vazio (nunca -1, que daria custo negativo).
 COST_ITEM_TYPES = ()
 
+# ---------------------------------------------------------------- impacto dos prestadores (PP2)
+# Impact (procedimentos do custo -> prestador x procedimento x mês/ano). Internação = os itens com
+# um destes locais de atendimento (dsc_tipo_local_atend); datas próximas do mesmo paciente são a
+# mesma internação. Fora: hospital-dia (só o dia) e internação domiciliar (custo ~0).
+HOSPITALIZATION_LOCATIONS = ("INTERNACAO EM HOSPITAL",)
+# Até N dias sem nenhum item entre duas datas continua a mesma internação (as datas são de cobrança:
+# um dia sem item não quer dizer alta). No bucket real, 1 a 3 dias dão quase as mesmas internações.
+HOSPITALIZATION_GAP_DAYS = 1
+
 # ---------------------------------------------------------------- placeholders
 # Valores de preenchimento tratados como nulo.
 NULL_TEXTS = ("NAO INFORMADO", "NAO SE APLICA", "NAO IDENTIFICADO", "NI", "NA")

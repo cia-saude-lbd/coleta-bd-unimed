@@ -377,15 +377,17 @@ de **árvore**. Cada modelo roda **nos dois cenários**, nos **três horizontes*
 
 | Aluno(a) | Séries temporais | Fundacional | Árvore |
 |---|---|---|---|
-| Gabi | **Prophet** (um por paciente) | **Chronos-Bolt** (Amazon) | **LightGBM** |
+| Gabi | **Prophet** (um por paciente) | **TimesFM** (Google) | **LightGBM** |
 | Gabriel | **AutoARIMA** (sktime) | **TabPFN** | **XGBoost** |
-| Leandro | **AutoETS** (sktime) | **TimesFM** (Google) | **CatBoost** |
+| Leandro | **AutoETS** (sktime) | **Timestral** (Mistral) | **CatBoost** |
 | **Todos** | **Baselines:** média dos últimos 12 meses e último ano repetido | | |
 
 - **Séries temporais:** um modelo por paciente, ajustado só na série dele.
 - **Fundacionais:** modelos pré-treinados em milhões de séries, que preveem sem treino na nossa base.
-  Chronos e TimesFM recebem a série de cada paciente e devolvem os meses seguintes; o TabPFN entra no
-  lugar da árvore, como abaixo. Nada de APIs externas (como o TimeGPT).
+  Timestral e TimesFM recebem a série de cada paciente e devolvem os meses seguintes; o TabPFN entra no
+  lugar da árvore, como abaixo. Nada de APIs externas (como o TimeGPT). O Timestral também aceita
+  variáveis do passado (as contagens de procedimentos): por isso ele é usado de novo na continuação,
+  a tarefa 2.
 - **GPU:** se algum modelo precisar de GPU (os fundacionais e o TabPFN ficam muito mais rápidos com
   ela), **avisem antes de rodar**: criamos uma máquina no RunPod.
 - **Árvores:** pelo próprio sktime (`make_reduction`): **um único modelo para todos os pacientes**,
@@ -404,8 +406,8 @@ combinações da grade) com **esta grade**, sem mudar os valores:
 | **LightGBM**, **XGBoost**, **CatBoost** | `window_length`: 3, 6, 12 · nº de árvores: 200, 500 · taxa de aprendizado: 0,05, 0,1 · profundidade máxima: 3, 6 (perda Tweedie com potência 1,5, fixa) | 24 |
 | **Prophet** | `growth`: `"flat"`, `"linear"` · `changepoint_prior_scale`: 0,01, 0,1, 0,5 · `yearly_seasonality`: sim, não | 12 |
 | **AutoARIMA**, **AutoETS** | sem grade: o próprio modelo escolhe a melhor configuração para cada paciente | 1 |
-| **Chronos-Bolt** | tamanho do modelo: `chronos-bolt-small`, `chronos-bolt-base` | 2 |
-| **TimesFM** | sem grade: um único modelo (`google/timesfm-2.0-500m-pytorch`) | 1 |
+| **TimesFM** | sem grade: um único modelo (`google/timesfm-2.5-200m-pytorch`, a versão 2.5) | 1 |
+| **Timestral** | tamanho do modelo: `Timestral-28M`, `Timestral-209M` | 2 |
 | **TabPFN** | meses anteriores (`LAGS`): 3, 6, 12 | 3 |
 | **Baselines** | sem grade | 1 |
 
@@ -428,7 +430,10 @@ LightGBM, CatBoost, Optuna, SHAP). Para as séries temporais e os fundacionais, 
 acrescentar no projeto de vocês:
 
 ```bash
-poetry add sktime statsforecast prophet chronos-forecasting timesfm tabpfn pyarrow plotly
+poetry add sktime statsforecast prophet tabpfn pyarrow plotly
+# TimesFM 2.5 (não a 3.0: os pesos da 3.0 não podem ter uso comercial fora do Google Cloud);
+# do código-fonte, como no tutorial (seção 5.4)
+poetry add git+https://github.com/mistralai/timestral.git      # Timestral: Python >= 3.10, torch >= 2.4
 ```
 
 **GPU:** se algum modelo precisar de GPU, **avisem antes de rodar**: criamos uma máquina no RunPod.

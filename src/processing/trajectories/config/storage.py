@@ -127,3 +127,92 @@ class OutputLayout:
     @staticmethod
     def bucket_of(id_pessoa, n_buckets):
         return int(id_pessoa) % int(n_buckets)
+
+
+# ---------------------------------------------------------------- impact (PP2)
+# Impacto dos prestadores: <output> = IMPACTOS_PASTA. Lê os procedimentos do custo já processado (todos
+# os pacientes, como o custo e o clínico) e grava só agregados (nenhuma linha de item). A variabilidade
+# entre prestadores é só dos pacientes com um dos 3 cânceres:
+#
+#   <output>/
+#     pacientes.parquet                      TODOS os pacientes: câncer, internado, 1ª internação (sentinela)
+#     internacoes/bucket=BB.parquet          TODAS as internações: início, fim, dias, diárias, custo
+#     prestador_procedimento/<visao>/<mensal|anual>/ano=AAAA.parquet
+#                                            prestador x procedimento x período x câncer x recorte: custo
+#                                            total, pacientes, custo médio por paciente e desvio
+#     variabilidade/<visao>/<mensal|anual>.parquet
+#                                            procedimento x período x câncer x recorte: o custo médio por
+#                                            paciente comparado entre os prestadores
+#     prestadores.parquet, procedimentos.parquet   dimensões (tipo/especialidade; descrição/rótulo)
+#     qualidade.json, manifesto.json, _regras.json
+#     _staging/                              parciais por bucket (intermediário)
+# Coluna cancer: pulmao, prostata, colorretal e "3 cânceres" (os três juntos, cada paciente uma vez);
+# quem tem 2 cânceres entra nos dois.
+IMPACT_VIEWS = ("requisitante",)          # visões de prestador: requisitante = o profissional que pediu
+# coluna recorte: geral = tudo; internação do item (no período de uma internação do paciente) ou do
+# paciente (teve alguma internação)
+CUTS = ("geral", "em_internacao", "fora_internacao", "paciente_internado", "paciente_nao_internado")
+
+HOSPITALIZATION_COLUMNS = ["id_pessoa", "n_internacao", "inicio", "fim", "dias", "dias_com_item", "n_diarias",
+                           "n_itens", "custo"]
+IMPACT_PATIENT_COLUMNS = ["id_pessoa", "grupo", "tipo_cancer", "cancer_pulmao", "cancer_prostata",
+                          "cancer_colorretal", "sentinela_data", "paciente_internado", "primeira_internacao",
+                          "n_internacoes", "dias_internado"]
+PROVIDER_KEYS = ["visao", "cancer", "recorte", "id_prestador", "cod_prod_med"]
+PROVIDER_PROCEDURE_COLUMNS = {p: [*PROVIDER_KEYS, PERIOD_COLUMN[p], "custo_total", "n_itens", "n_pacientes",
+                                  "custo_medio_paciente", "desvio_padrao_paciente"] for p in ("month", "year")}
+VARIABILITY_COLUMNS = {p: ["visao", "cancer", "recorte", "cod_prod_med", PERIOD_COLUMN[p], "n_prestadores",
+                           "n_pacientes", "custo_total", "custo_medio_paciente", "media_entre_prestadores",
+                           "mediana_entre_prestadores", "desvio_entre_prestadores", "cv_entre_prestadores",
+                           "p10", "p90", "razao_p90_p10"] for p in ("month", "year")}
+PROVIDER_COLUMNS = ["visao", "id_prestador", "tipo_prestador", "especialidade", "n_pacientes", "n_procedimentos",
+                    "n_itens", "custo_total"]
+PROCEDURE_COLUMNS_DIM = ["cod_prod_med", "procedimento", "rotulo", "tipo", "n_descricoes"]
+
+
+@dataclass(frozen=True)
+class ImpactLayout:
+    root: Path
+
+    @property
+    def patients(self):
+        return self.root / "pacientes.parquet"
+
+    def hospitalizations_bucket(self, b):
+        return self.root / "internacoes" / f"bucket={int(b):02d}.parquet"
+
+    def provider_procedure_dir(self, view, period):
+        return self.root / "prestador_procedimento" / view / PERIOD_FOLDER[period]
+
+    def provider_procedure(self, view, period, year):
+        return self.provider_procedure_dir(view, period) / f"ano={int(year)}.parquet"
+
+    def variability(self, view, period):
+        return self.root / "variabilidade" / view / f"{PERIOD_FOLDER[period]}.parquet"
+
+    @property
+    def providers(self):
+        return self.root / "prestadores.parquet"
+
+    @property
+    def procedures(self):
+        return self.root / "procedimentos.parquet"
+
+    @property
+    def staging_dir(self):
+        return self.root / "_staging"
+
+    def staging(self, name, b):
+        return self.staging_dir / name / f"bucket={int(b):02d}.parquet"
+
+    @property
+    def quality(self):
+        return self.root / "qualidade.json"
+
+    @property
+    def manifest(self):
+        return self.root / "manifesto.json"
+
+    @property
+    def rules(self):
+        return self.root / "_regras.json"

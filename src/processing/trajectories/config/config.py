@@ -1,8 +1,9 @@
-"""Configuração dos dois processamentos numa classe só: caminhos, período e regras. O que difere entre
-clinical e cost (view, pasta de saída, quais itens) vem de PROCESSINGS.
+"""Configuração dos processamentos numa classe só: caminhos, período e regras. O que difere entre
+eles (view, pasta de saída, quais itens) vem de PROCESSINGS.
 
     Config()                    clinical: requisitante -> eventos, em TRAJETORIAS_PASTA
     Config("cost")              cost: requisitante -> procedimentos e custo, em CUSTOS_PASTA
+    Config("impact")            impact: procedimentos do custo -> impacto dos prestadores, em IMPACTOS_PASTA
 
 As regras são gravadas em manifesto.json/_regras.json com as chaves da primeira versão (em
 português, ver SAVED_KEYS): as mesmas regras dão a mesma assinatura, então os processamentos
@@ -39,6 +40,9 @@ PROCESSINGS = {
                            rules.CLINICAL_ITEM_TYPES, "tipos_evento"),
     "cost": Processing("cost", "procedimentos", "custos", "CUSTOS_PASTA", "requisitante",
                        rules.COST_ITEM_TYPES, "tipos_item"),
+    # Não lê as views: lê os procedimentos do custo já processado (a view é a de origem deles).
+    "impact": Processing("impact", "itens", "impactos", "IMPACTOS_PASTA", "requisitante",
+                         rules.COST_ITEM_TYPES, "tipos_item"),
 }
 
 
@@ -89,7 +93,11 @@ class Config:
     cid_cancers: dict = field(default_factory=lambda: dict(rules.CID_CANCERS))
     cid_any_cancer: str = rules.CID_ANY_CANCER
     cid_views: tuple = rules.CID_VIEWS
+    hospitalization_locations: tuple = rules.HOSPITALIZATION_LOCATIONS     # só o impact
+    hospitalization_gap_days: int = rules.HOSPITALIZATION_GAP_DAYS
 
+    # Regras do impact (fora da assinatura do clinical e do cost: mudar estas não reprocessa os dois).
+    IMPACT_FIELDS: ClassVar[tuple] = ("hospitalization_locations", "hospitalization_gap_days")
     # Se algum destes mudou, as linhas gravadas (eventos/procedimentos) deixam de valer: --force.
     ITEM_FIELDS: ClassVar[tuple] = ("view_items", "start_date", "end_date", "n_buckets", "procedure_groups",
                                     "unmatched_by_type", "oncology_pattern", "oncology_exclude", "oncology_specialties", "item_types")
@@ -103,6 +111,7 @@ class Config:
         "oncology_exclude": "excluir_oncologico", "oncology_specialties": "especialidades_oncologicas",
         "drg_cancers": "canceres_drg", "drg_exclude": "excluir_drg", "cid_cancers": "canceres_cid",
         "cid_any_cancer": "cancer_cid_qualquer", "cid_views": "views_cid",
+        "hospitalization_locations": "locais_internacao", "hospitalization_gap_days": "folga_dias_internacao",
     }
 
     def __post_init__(self):
@@ -136,6 +145,10 @@ class Config:
     def signature(self):
         txt = json.dumps(self.rules_dict(), sort_keys=True, default=str)
         return hashlib.sha1(txt.encode("utf-8")).hexdigest()[:12]
+
+    def impact_rules(self):
+        """Regras do impact, com as chaves gravadas (em português)."""
+        return self._saved(self.IMPACT_FIELDS)
 
     def to_json(self):
         d = self.rules_dict()

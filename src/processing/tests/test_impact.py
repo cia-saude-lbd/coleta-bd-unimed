@@ -1,0 +1,108 @@
+"""Impacto dos prestadores (PP2): procedimentos do custo -> internações (todos os pacientes) e prestador x
+procedimento x período, só dos pacientes com câncer, em recortes (geral, internação)."""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from trajectories.config.config import Config
+from trajectories.domains.cost.build.series import ALL_CANCERS
+from trajectories.domains.cost.pipeline import CostPipeline
+from trajectories.domains.impact.build.providers import ProviderReducer
+from trajectories.domains.impact.pipeline import ImpactPipeline
+from trajectories.domains.impact.query.repository import ImpactRepository
+
+GLUCOSE, BIOPSY = "40302040", "40601110"
+
+
+@pytest.fixture
+def impact(base_cost, tmp_path):
+    CostPipeline(base_cost).run()
+    cfg = Config("impact", views_base=base_cost.views_base, output=tmp_path / "saida_impacto")
+    ImpactPipeline(cfg, cost_output=base_cost.output).run()
+    return ImpactRepository(cfg.output)
+
+
+def test_hospitalizations_of_every_patient(impact):
+    h = impact.hospitalizations().set_index(["id_pessoa", "n_internacao"])
+    # paciente 3 (sem câncer): 05/10 a 08/10 (1 dia sem item no meio continua a mesma) e 01/11
+    first = h.loc[(3, 1)]
+    assert (first["inicio"], first["fim"]) == (pd.Timestamp("2019-10-05"), pd.Timestamp("2019-10-08"))
+    assert first["dias"] == 4 and first["dias_com_item"] == 3 and first["n_itens"] == 4 and first["custo"] == 40
+    assert h.loc[(3, 2), "inicio"] == pd.Timestamp("2019-11-01") and h.loc[(3, 2), "dias"] == 1
+    # paciente 1 (pulmão): a biópsia, cobrada duas vezes
+    assert h.loc[(1, 1), "n_itens"] == 2 and h.loc[(1, 1), "custo"] == 20
+    assert len(h) == 3
+
+
+def test_patients_have_the_first_hospitalization_as_sentinel(impact):
+    p = impact.patients().set_index("id_pessoa")
+    assert bool(p.loc[3, "paciente_internado"]) and p.loc[3, "n_internacoes"] == 2
+    assert p.loc[3, "primeira_internacao"] == pd.Timestamp("2019-10-05") and p.loc[3, "dias_internado"] == 5
+    assert not p.loc[4, "paciente_internado"] and pd.isna(p.loc[4, "primeira_internacao"])
+    assert set(p.index) >= {1, 2, 3, 4, 5}                      # todos os pacientes, com ou sem câncer
+    q = impact.quality()["contagens"]
+    assert q["internacoes"] == 3 and q["pacientes_internados"] == 2
+
+
+def test_provider_procedure_only_cancer_patients(impact):
+    pp = impact.provider_procedure("year", cod=GLUCOSE).set_index("id_prestador")
+    # glicose em 2019: paciente 2 (pulmão, prestador 99) e 4 (colorretal, prestador 77); o 3 não tem câncer
+    assert set(pp.index) == {77, 99}
+    assert (pp["n_pacientes"] == 1).all() and (pp["custo_medio_paciente"] == 10).all()
+    assert pp["desvio_padrao_paciente"].isna().all()            # 1 paciente: sem desvio
+    assert impact.provider_procedure("year", cancer="colorretal", cod=GLUCOSE)["id_prestador"].tolist() == [77]
+    assert set(impact.manifest["config"]["canceres"]) == {"pulmao", "prostata", "colorretal", ALL_CANCERS}
+
+
+def test_variability_between_providers(impact):
+    v = impact.variability("year").set_index("cod_prod_med").loc[GLUCOSE]
+    assert v["n_prestadores"] == 2 and v["n_pacientes"] == 2 and v["custo_total"] == 20
+    assert v["media_entre_prestadores"] == 10 and v["cv_entre_prestadores"] == 0 and v["razao_p90_p10"] == 1
+
+
+def test_hospitalization_cuts(impact):
+    month = pd.Timestamp("2020-01-01")
+    inside = impact.provider_procedure("month", cut="em_internacao", cod=BIOPSY)
+    assert inside["mes"].tolist() == [month] and inside["n_itens"].tolist() == [2]
+    assert inside["custo_total"].tolist() == [20]
+    assert impact.provider_procedure("month", cut="fora_internacao", cod=BIOPSY).empty
+    assert len(impact.provider_procedure("month", cut="paciente_internado", cod=BIOPSY)) == 1
+    assert impact.provider_procedure("month", cut="paciente_nao_internado", cod=BIOPSY).empty
+
+
+def test_items_without_provider_are_counted(impact):
+    q = impact.quality()["contagens"]
+    assert q["requisitante_itens_sem_prestador"] == 1 and q["requisitante_custo_sem_prestador_reais"] == 10
+    prov = impact.providers().set_index("id_prestador")
+    assert prov.loc[77, "n_pacientes"] == 1 and prov.loc[77, "n_procedimentos"] == 1
+    assert prov.loc[77, "especialidade"] == "GENERICA"           # a mais frequente do prestador
+    codes = impact.procedures().set_index("cod_prod_med")
+    assert codes.loc[BIOPSY, "n_descricoes"] == 2                 # biópsia pulmonar e de pele: mesmo código
+    assert q["codigos_com_mais_de_uma_descricao"] >= 1
+
+
+def test_mean_and_deviation_add_up_across_buckets():
+    """Os buckets somam n, soma e soma dos quadrados: a média e o desvio são os exatos."""
+    keys = dict(cancer=ALL_CANCERS, recorte="geral", id_prestador=1, cod_prod_med="X", ano=2020)
+    a = pd.DataFrame([{**keys, "n_pacientes": 2, "soma": 30.0, "soma2": 500.0, "n_itens": 2}])    # 10 e 20
+    b = pd.DataFrame([{**keys, "n_pacientes": 1, "soma": 30.0, "soma2": 900.0, "n_itens": 3}])    # 30
+    row = ProviderReducer("requisitante").provider_procedure([a, b], "year").iloc[0]
+    assert row["n_pacientes"] == 3 and row["custo_medio_paciente"] == 20
+    assert np.isclose(row["desvio_padrao_paciente"], np.std([10, 20, 30], ddof=1))
+
+
+def test_never_deletes_another_folder(base_cost, tmp_path):
+    CostPipeline(base_cost).run()
+    other = tmp_path / "outra"
+    other.mkdir()
+    (other / "arquivo.txt").write_text("não apagar", encoding="utf-8")
+    cfg = Config("impact", views_base=base_cost.views_base, output=other)
+    with pytest.raises(RuntimeError, match="refusing"):
+        ImpactPipeline(cfg, cost_output=base_cost.output).run()
+    assert (other / "arquivo.txt").exists()
+    with pytest.raises(RuntimeError, match="cost folder"):
+        ImpactPipeline(Config("impact", views_base=base_cost.views_base, output=base_cost.output),
+                       cost_output=base_cost.output).run()
+    assert json.loads((base_cost.output / "manifesto.json").read_text(encoding="utf-8"))["n_pacientes"] > 0

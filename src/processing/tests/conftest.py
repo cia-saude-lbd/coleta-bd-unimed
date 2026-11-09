@@ -28,15 +28,18 @@ from trajectories.config.config import Config  # noqa: E402
 from trajectories.core.query.repository import TrajectoryRepository  # noqa: E402
 
 
+HOSP = "INTERNACAO EM HOSPITAL"
+
+
 def _req(pid, date, cod, dsc, kind, spec="GENERICA", request=None,
-         care="DEMAIS ATENDIMENTOS AMBULATORIAIS", cid="NI", value=10.0):
+         care="DEMAIS ATENDIMENTOS AMBULATORIAIS", cid="NI", value=10.0, local="CONSULTORIO", provider=99):
     return {"id_pessoa_cliente": pid, "id_solic": request or hash((pid, date, cod)) % 10**6,
             "dat_atendimento": f"{date} 00:00:00", "cod_prod_med": cod, "dsc_prod_med": dsc,
             "dsc_tipo_prod_med": kind, "nom_especialidade_prestador_req": spec,
             "dsc_tipo_atendimento": care, "vlr_unid_proced": value,
-            "id_pessoa_prestador_req": 99, "cod_tipo_registro": "P",
+            "id_pessoa_prestador_req": provider, "cod_tipo_registro": "P",
             "cod_cid": None, "dsc_cid": None, "id_diag_cid": cid,
-            "dsc_tipo_local_atend": "CONSULTORIO", "qtd_tempo_cooperacao_mes_prest_req": -1}
+            "dsc_tipo_local_atend": local, "qtd_tempo_cooperacao_mes_prest_req": -1}
 
 
 def _exec(pid, date, cod, dsc, kind, qty=1.0, value=10.0, cid="NI", chemo="N", adjuvant="N",
@@ -64,30 +67,32 @@ def base(tmp_path):
         _req(1, "2019-06-05", "10101012", "CONSULTA EM CONSULTORIO", "CONSULTA", "PNEUMOLOGIA"),
         _req(1, "2019-09-02", "40805026", "RX TORAX 2 INCIDENCIAS", "SERVICO COMPLEMENTAR"),
         _req(1, "2019-12-15", "41001060", "TOMOGRAFIA DE TORAX", "SERVICO COMPLEMENTAR"),
-        _req(1, "2020-01-10", *biopsy, request=777, **cid_lung),
-        _req(1, "2020-01-10", *biopsy, request=777, **cid_lung),         # linha idêntica
+        _req(1, "2020-01-10", *biopsy, request=777, local=HOSP, **cid_lung),
+        _req(1, "2020-01-10", *biopsy, request=777, local=HOSP, **cid_lung),   # linha idêntica
         _req(1, "2020-01-10", "70000001", "SERINGA DESCARTAVEL 10 ML", "MATERIAL", value=-1),   # sem valor
         _req(2, "2019-03-01", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR"),
-        _req(2, "2019-09-01", "41001060", "TOMOGRAFIA DE TORAX", "SERVICO COMPLEMENTAR"),
+        _req(2, "2019-09-01", "41001060", "TOMOGRAFIA DE TORAX", "SERVICO COMPLEMENTAR", provider=-1),
         _req(2, "2020-01-20", "90000001", "CARBOPLATINA (QUIMIOTERAPIA)", "MEDICAMENTO", value=-1),
         _req(3, "2019-10-01", "10101012", "CONSULTA EM CONSULTORIO", "CONSULTA", "CARDIOLOGIA", request=333),
         _req(3, "2019-10-01", "40304361", "HEMOGRAMA COM CONTAGEM DE PLAQUETAS", "SERVICO COMPLEMENTAR",
              request=333),
-        *[_req(3, d, cod, dsc, tipo, request=555, care="ATENDIMENTO HOSPITALAR") for d, cod, dsc, tipo in [
+        *[_req(3, d, cod, dsc, tipo, request=555, care="ATENDIMENTO HOSPITALAR", local=HOSP)
+          for d, cod, dsc, tipo in [
             ("2019-10-05", "10102019", "VISITA HOSPITALAR (PACIENTE INTERNADO)", "HONORARIO"),
             ("2019-10-05", "40304361", "HEMOGRAMA COM CONTAGEM DE PLAQUETAS", "SERVICO COMPLEMENTAR"),
             ("2019-10-07", "10102019", "VISITA HOSPITALAR (PACIENTE INTERNADO)", "HONORARIO"),
             ("2019-10-08", "41001060", "TOMOGRAFIA DE TORAX", "SERVICO COMPLEMENTAR")]],
-        _req(3, "2019-11-01", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR", request=-1),
+        _req(3, "2019-11-01", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR", request=-1, local=HOSP),
         _req(3, "2019-11-01", "40304361", "HEMOGRAMA COM CONTAGEM DE PLAQUETAS", "SERVICO COMPLEMENTAR",
-             request=-1),
-        _req(4, "2019-11-11", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR", care="ATENDIMENTO EM PA"),
+             request=-1, local=HOSP),
+        _req(4, "2019-11-11", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR", care="ATENDIMENTO EM PA",
+             provider=77),
         _req(5, "2019-07-07", "40601110", "BIOPSIA DE PELE", "SERVICO COMPLEMENTAR", cid="C780"),
         _req(-1, "2019-07-07", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR"),
         _req(3, "1900-01-01", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR"),
         _req(3, "9999-12-31", "40302040", "GLICOSE", "SERVICO COMPLEMENTAR"),
     ]
-    fev = [_req(1, "2020-01-10", *biopsy, request=777, **cid_lung)]      # refaturada em fev
+    fev = [_req(1, "2020-01-10", *biopsy, request=777, local=HOSP, **cid_lung)]      # refaturada em fev
     _write(pd.DataFrame(jan), v / "requisitante" / "competencia_mes=2020-01")
     _write(pd.DataFrame(fev), v / "requisitante" / "competencia_mes=2020-02")
 
