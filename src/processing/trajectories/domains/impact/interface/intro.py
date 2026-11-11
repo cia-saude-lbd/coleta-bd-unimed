@@ -104,6 +104,14 @@ A internação é mais cara, então a mesma variabilidade pode ter duas leituras
 As **razões** comparam o custo médio por paciente: **internado ÷ não internado** e, no internado, **na
 internação ÷ fora**.
 
+São duas comparações diferentes, por isso há **dois gráficos**:
+1. **O paciente** (todos × não internado × internado): cada paciente com todos os itens. Responde se o
+   paciente que teve internação custa mais.
+2. **Só o internado** (todos os itens × na internação × fora): os itens do **mesmo** paciente divididos em
+   dois pedaços. Cada pedaço é só uma parte do custo dele, então pode ficar bem abaixo de "todos os itens"
+   (a consulta em consultório quase nunca cai num dia de internação). Na × fora só faz sentido nos
+   procedimentos feitos nos dois lugares (TC, PET, radioterapia).
+
 Se o CV do geral é alto, mas o de cada recorte é baixo, a variabilidade vem de **misturar** pacientes e
 itens diferentes (prestadores que atendem mais internados parecem mais caros), não do prestador.
 
@@ -142,7 +150,12 @@ partes:
 
 No gráfico: **eixo horizontal = quantidade**, **eixo vertical = preço**, **tamanho = pacientes**. Pontos à
 direita fazem mais itens por paciente; pontos mais altos cobram mais por item. As linhas tracejadas são as
-medianas entre os prestadores.
+medianas de todos os prestadores com o mínimo de pacientes.
+
+Um procedimento comum (ex.: consulta) tem milhares de prestadores, e o gráfico vira uma nuvem. Por isso ele
+mostra uma **faixa do ranking** do custo médio por paciente: por padrão os **50 mais caros**. Mova a faixa
+para ver os seguintes (51 a 100...) ou os mais baratos (o fim do ranking). Compare a faixa com o tracejado:
+os mais caros estão à direita (fazem mais itens) ou acima (cobram mais por item)?
 
 {VIEWS_TEXT}
 """)

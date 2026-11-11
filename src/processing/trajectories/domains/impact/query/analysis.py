@@ -89,44 +89,59 @@ def procedure_providers(repo, period, view, cod, cancer=ALL_CANCERS, cut="geral"
     return pp[cols].sort_values(["n_pacientes", "custo_total"], ascending=False, kind="stable").reset_index(drop=True)
 
 
-MAX_POINTS = 500           # pontos no gráfico preço x quantidade (os prestadores com mais pacientes)
+DEFAULT_RANK = 50          # gráfico preço x quantidade: por padrão, os 50 prestadores mais caros
 
 
-def price_quantity_figure(providers, title, min_patients=5, max_points=MAX_POINTS):
-    """Preço (custo médio por item) x quantidade (itens por paciente), 1 ponto por prestador com pelo menos
-    `min_patients` pacientes (no máximo `max_points`, os de mais pacientes). Os eixos vão até o percentil 99:
-    os poucos prestadores extremos não espremem os outros. Devolve (figura ou None, nº de pontos, nº fora
-    da área)."""
-    import plotly.express as px
-
-    from trajectories.core.formatting import PLOTLY_SEPARATORS
+def eligible_providers(providers, min_patients=5):
+    """Os prestadores que podem entrar no gráfico preço x quantidade: com pelo menos `min_patients`
+    pacientes e com preço e quantidade, do MAIS CARO (custo médio por paciente) para o mais barato."""
     x, y = "itens_por_paciente", "custo_medio_item"
     p = providers.copy()
     for c in (x, y, "n_pacientes", "custo_medio_paciente"):
         p[c] = pd.to_numeric(p[c], errors="coerce").astype(float)
     p = p[(p["n_pacientes"] >= min_patients) & p[x].notna() & p[y].notna()]
+    return p.sort_values(["custo_medio_paciente", "id_prestador"], ascending=[False, True], kind="stable")
+
+
+def price_quantity_figure(providers, title, min_patients=5, rank=(1, DEFAULT_RANK)):
+    """Preço (custo médio por item) x quantidade (itens por paciente), 1 ponto por prestador com pelo menos
+    `min_patients` pacientes. Só a faixa `rank` (1 = o mais caro em custo médio por paciente; (1, 50) = os
+    50 mais caros): com milhares de prestadores o gráfico vira uma nuvem. As medianas (tracejado) são de
+    todos os prestadores com o mínimo de pacientes, para comparar a faixa com o resto. Os eixos vão até o
+    percentil 99: os poucos extremos não espremem os outros. Devolve (figura ou None, nº de pontos, nº fora
+    da área)."""
+    import plotly.express as px
+
+    from trajectories.core.formatting import PLOTLY_SEPARATORS
+    x, y = "itens_por_paciente", "custo_medio_item"
+    every = eligible_providers(providers, min_patients)
+    first, last = max(int(rank[0]), 1), max(int(rank[1]), int(rank[0]))
+    p = every.iloc[first - 1:last].copy()
     if p.empty:
         return None, 0, 0
-    p = p.nlargest(max_points, "n_pacientes")
+    medians = {x: every[x].median(), y: every[y].median()}
     p["prestador"] = p["id_prestador"].astype(str) + " · " + p["tipo_prestador"].fillna("tipo não informado").astype(str)
     p["tipo"] = p["tipo_prestador"].fillna("tipo não informado").astype(str)
     p["especialidade"] = p["especialidade"].fillna("").astype(str)
+    p["posicao"] = range(first, first + len(p))
     lim = {}
-    for c in (x, y):                       # do percentil 1 ao 99, com 10% de folga de cada lado
-        lo, hi = float(p[c].quantile(0.01)), float(p[c].quantile(0.99))
+    for c in (x, y):       # do percentil 1 ao 99 (e a mediana de todos), com 10% de folga de cada lado
+        lo = min(float(p[c].quantile(0.01)), medians[c])
+        hi = max(float(p[c].quantile(0.99)), medians[c])
         pad = 0.1 * (hi - lo) or 0.1 * abs(hi) or 1.0
         lim[c] = (lo - pad, hi + pad)
     outside = int(((p[x] > lim[x][1]) | (p[y] > lim[y][1]) | (p[x] < lim[x][0]) | (p[y] < lim[y][0])).sum())
     fig = px.scatter(p, x=x, y=y, size="n_pacientes", size_max=28, color="tipo", hover_name="prestador",
-                     hover_data={"custo_medio_paciente": ":.2f", "n_pacientes": True, "especialidade": True,
-                                 "tipo": False},
+                     hover_data={"posicao": True, "custo_medio_paciente": ":.2f", "n_pacientes": True,
+                                 "especialidade": True, "tipo": False},
                      labels={x: "itens por paciente (quantidade)", y: "custo médio por item, R$ (preço)",
-                             "custo_medio_paciente": "custo médio por paciente", "n_pacientes": "pacientes"},
+                             "custo_medio_paciente": "custo médio por paciente", "n_pacientes": "pacientes",
+                             "posicao": "posição (1 = o mais caro)"},
                      range_x=list(lim[x]), range_y=list(lim[y]), title=title)
     # sem o mínimo, o prestador com poucos pacientes fica menor que 1 pixel perto dos com milhares
     fig.update_traces(marker=dict(sizemin=5, opacity=0.65, line=dict(width=0.5, color="rgba(0,0,0,0.4)")))
-    fig.add_vline(x=p[x].median(), line_dash="dash", line_color="gray")
-    fig.add_hline(y=p[y].median(), line_dash="dash", line_color="gray")
+    fig.add_vline(x=medians[x], line_dash="dash", line_color="gray")
+    fig.add_hline(y=medians[y], line_dash="dash", line_color="gray")
     fig.update_layout(separators=PLOTLY_SEPARATORS, height=550, legend_title_text="tipo",
                       yaxis=dict(showticklabels=True, tickprefix="R$ "), xaxis=dict(showticklabels=True))
     return fig, len(p), outside

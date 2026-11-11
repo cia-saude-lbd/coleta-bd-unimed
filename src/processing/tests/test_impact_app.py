@@ -50,6 +50,9 @@ def test_impact_tabs(folders, monkeypatch):
     assert not at.exception, at.exception
     table = next(d.value for d in at.dataframe if "razao_na_fora_internacao" in d.value.columns)
     assert table["cod_prod_med"].tolist() == ["40302040"]           # glicose: 2 prestadores em 2019
+    captions = [c.value for c in at.caption]                         # 2 gráficos: o paciente e os itens
+    assert any("Compare **não internado**" in c for c in captions)
+    assert any("mesmo** paciente internado" in c for c in captions)
     year.set_value(2020).run()
     assert not at.exception, at.exception
     assert any("2020 é parcial" in w.value for w in at.warning)
@@ -67,6 +70,8 @@ def test_impact_tabs_switch_view_and_window(folders, monkeypatch):
     period = next(s for s in at.selectbox if s.key == "var::periodo")
     period.set_value("1 meses após a 1ª internação").run()
     assert not at.exception, at.exception
+    captions = [c.value for c in at.caption]                         # na janela todos são internados
+    assert not any("Compare **não internado**" in c for c in captions)
     view = next(r for r in at.radio if r.key == "sk::visao")
     view.set_value("recebedor").run()
     assert not at.exception, at.exception

@@ -12,7 +12,8 @@ from trajectories.domains.cost.pipeline import CostPipeline
 from trajectories.domains.impact.build.providers import ProviderReducer
 from trajectories.domains.impact.pipeline import ImpactPipeline
 from trajectories.domains.impact.query.analysis import (ProviderSankey, cut_comparison, hospitalization_summary,
-                                                        price_quantity_figure, procedure_options,
+                                                        eligible_providers, price_quantity_figure,
+                                                        procedure_options,
                                                         procedure_providers, provider_presence)
 from trajectories.domains.impact.query.repository import ImpactRepository
 
@@ -181,11 +182,24 @@ def test_price_quantity_figure_ignores_extremes():
                         "itens_por_paciente": np.r_[np.full(10, 45.0), 1 + rng.exponential(0.5, n - 10)],
                         "custo_medio_item": rng.normal(100, 10, n)})
     tab["custo_medio_paciente"] = tab["itens_por_paciente"] * tab["custo_medio_item"]
-    fig, shown, _ = price_quantity_figure(tab, "teste", min_patients=5, max_points=300)
-    assert shown == 300 and fig.data[0].marker.sizemin == 5
+    fig, shown, _ = price_quantity_figure(tab, "teste", min_patients=5, rank=(1, 990))
+    assert shown == 990 and fig.data[0].marker.sizemin == 5
     assert fig.layout.xaxis.range[1] < 10                    # os 45 itens por paciente (1 paciente) não esticam
     assert 50 < fig.layout.yaxis.range[0] < 100 < fig.layout.yaxis.range[1] < 150
     assert price_quantity_figure(tab, "teste", min_patients=10_000) == (None, 0, 0)
+
+
+def test_price_quantity_figure_shows_a_range_of_the_most_expensive():
+    """Só a faixa do ranking do custo médio por paciente (1 = o mais caro); o padrão são os 50 mais caros."""
+    tab = pd.DataFrame({"id_prestador": np.arange(200), "tipo_prestador": "MEDICO COOPERADO", "especialidade": None,
+                        "n_pacientes": 10, "itens_por_paciente": 2.0, "custo_medio_item": np.arange(200) + 1.0})
+    tab["custo_medio_paciente"] = tab["itens_por_paciente"] * tab["custo_medio_item"]
+    assert eligible_providers(tab)["id_prestador"].iloc[0] == 199
+    fig, shown, _ = price_quantity_figure(tab, "teste")
+    assert shown == 50 and min(fig.data[0].y) == 151.0 and max(fig.data[0].y) == 200.0
+    fig, shown, _ = price_quantity_figure(tab, "teste", rank=(51, 60))
+    assert shown == 10 and sorted(fig.data[0].y) == [float(v) for v in range(141, 151)]
+    assert price_quantity_figure(tab, "teste", rank=(300, 310)) == (None, 0, 0)
 
 
 def test_window_needs_the_whole_window_in_the_data(impact):
