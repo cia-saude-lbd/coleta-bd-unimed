@@ -3,7 +3,7 @@ português) e o que é cada coluna dessas abas."""
 import streamlit as st
 
 PP2 = ("Qual é o impacto da variabilidade entre prestadores (profissionais e instituições) no custo de "
-       "procedimentos e no manejo anual desses pacientes?")
+       "internação e no manejo anual desses pacientes?")
 
 VIEWS_TEXT = """
 | Visão | Quem é o prestador | De onde vem |
@@ -25,6 +25,7 @@ COLUMN_HELP = {
     "razao_na_fora_internacao": "No paciente internado: custo médio por paciente dos itens feitos na internação "
                                 "÷ o dos itens feitos fora dela. 2 = na internação custa o dobro",
     "janela_meses": "Tamanho da janela, em meses, a partir do início da 1ª internação",
+    "posicao": "Posição do prestador no ranking do custo médio por paciente no procedimento: 1 = o mais caro",
     "n_prestadores": "Nº de prestadores que fizeram o procedimento (no período, câncer e recorte)",
     "n_pacientes": "Nº de pacientes com câncer que fizeram o procedimento",
     "custo_total": "Soma do custo do procedimento, em R$",
@@ -123,7 +124,9 @@ itens diferentes (prestadores que atendem mais internados parecem mais caros), n
 | **razão** | custo médio de um lado ÷ o do outro: 2 = custa o dobro na internação |
 
 #### Períodos
-- **ano** e **mês**: pelo ano (mês) do atendimento. O último ano dos dados pode ser **parcial**.
+- **ano** e **mês**: pelo ano (mês) do atendimento. O último ano dos dados pode ser **parcial**. A
+  comparação é sempre **entre os prestadores dentro de um período**: no mensal, escolha o **mês** (um por
+  vez), e não se compara um mês com outro.
 - **{window_months} meses após a 1ª internação**: só os pacientes internados, do início da 1ª internação
   (a sentinela de internação) até {window_months} meses depois, e só quem tem a janela inteira nos dados.
 
@@ -164,8 +167,8 @@ pacientes (o valor está escrito em cada uma). Elas dividem o gráfico em 4 part
 
 Em procedimento de **valor de tabela** (ex.: a consulta do profissional, R$ 113,04 em 2024), o preço é o
 mesmo para todos e a diferença entre os prestadores é só de **quantidade**. Aí, no lugar do preço x
-quantidade, aparece um **histograma dos itens por paciente**: cada barra = quantos prestadores fazem aquela
-quantidade. Na **instituição** (recebedor) o preço costuma variar, porque cada uma tem o seu contrato.
+quantidade, aparece **uma barra por prestador** (na mesma faixa dos mais caros), com o comprimento = itens
+por paciente. Na **instituição** (recebedor) o preço costuma variar, porque cada uma tem o seu contrato.
 
 Um procedimento comum (ex.: consulta) tem milhares de prestadores, e o gráfico vira uma nuvem. Por isso ele
 mostra uma **faixa do ranking** do custo médio por paciente: por padrão os **50 mais caros**. Mova a faixa

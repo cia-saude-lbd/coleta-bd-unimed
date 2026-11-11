@@ -154,27 +154,39 @@ def price_quantity_figure(providers, title, min_patients=5, rank=(1, DEFAULT_RAN
     return fig, len(p), outside
 
 
-def quantity_histogram(providers, title, min_patients=5):
-    """Preço de tabela (o mesmo para todos): o eixo do preço não diz nada, então mostra só a quantidade.
-    Histograma dos itens por paciente dos prestadores com pelo menos `min_patients` pacientes (altura = nº de
-    prestadores), com a mediana. Devolve (figura ou None, nº de prestadores, preço por item)."""
+def quantity_bars(providers, title, min_patients=5, rank=(1, DEFAULT_RANK)):
+    """Preço de tabela (o mesmo para todos): o eixo do preço não diz nada, então mostra só a quantidade, sem
+    perder quem é quem. Uma barra por prestador da faixa `rank` do ranking do custo médio por paciente (1 = o
+    mais caro, no topo), com o comprimento = itens por paciente, e a mediana de todos os prestadores com
+    `min_patients` pacientes ou mais. Devolve (figura ou None, nº de barras, preço por item)."""
     import plotly.express as px
 
     from trajectories.core.formatting import PLOTLY_SEPARATORS
     x = "itens_por_paciente"
     every = eligible_providers(providers, min_patients)
-    if every.empty:
+    first, last = max(int(rank[0]), 1), max(int(rank[1]), int(rank[0]))
+    p = every.iloc[first - 1:last].copy()
+    if p.empty:
         return None, 0, None
     price = float(every["custo_medio_item"].median())
-    fig = px.histogram(every, x=x, nbins=min(60, max(10, len(every) // 5)), title=title,
-                       labels={x: "itens por paciente (quantidade)"})
-    fig.update_traces(marker=dict(line=dict(width=0.5, color="rgba(0,0,0,0.4)")))
-    fig.add_vline(x=every[x].median(), line_dash="dash", line_color="gray", annotation_position="top right",
-                  annotation_text=f"mediana: {br_number(every[x].median(), 1)} itens por paciente")
-    fig.update_layout(separators=PLOTLY_SEPARATORS, height=450, bargap=0.05,
-                      yaxis=dict(title_text="nº de prestadores", showticklabels=True),
+    p["posicao"] = range(first, first + len(p))
+    p["tipo"] = p["tipo_prestador"].fillna("tipo não informado").astype(str)
+    p["especialidade"] = p["especialidade"].fillna("").astype(str)
+    p["prestador"] = p["posicao"].astype(str) + "º · " + p["id_prestador"].astype(str) + " · " + p["tipo"]
+    fig = px.bar(p, x=x, y="prestador", color="tipo", orientation="h", title=title,
+                 hover_data={"posicao": True, "n_pacientes": True, "custo_medio_paciente": ":.2f",
+                             "especialidade": True, "tipo": False, "prestador": False},
+                 labels={x: "itens por paciente (quantidade)", "prestador": "", "n_pacientes": "pacientes",
+                         "custo_medio_paciente": "custo médio por paciente",
+                         "posicao": "posição (1 = o mais caro)"})
+    median = every[x].median()
+    fig.add_vline(x=median, line_dash="dash", line_color="gray", annotation_position="top right",
+                  annotation_text=f"mediana de todos: {br_number(median, 1)} itens por paciente")
+    fig.update_layout(separators=PLOTLY_SEPARATORS, height=max(400, 120 + 18 * len(p)), legend_title_text="tipo",
+                      yaxis=dict(categoryorder="array", categoryarray=p["prestador"].tolist()[::-1],
+                                 showticklabels=True),
                       xaxis=dict(showticklabels=True))
-    return fig, len(every), price
+    return fig, len(p), price
 
 
 def fixed_price(providers, min_patients=5, tolerance=0.05):

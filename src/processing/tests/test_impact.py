@@ -13,7 +13,7 @@ from trajectories.domains.impact.build.providers import ProviderReducer
 from trajectories.domains.impact.pipeline import ImpactPipeline
 from trajectories.domains.impact.query.analysis import (ProviderSankey, cut_comparison, hospitalization_summary,
                                                         eligible_providers, fixed_price, price_quantity_figure,
-                                                        quantity_histogram,
+                                                        quantity_bars,
                                                         procedure_options,
                                                         procedure_providers, provider_presence)
 from trajectories.domains.impact.query.repository import ImpactRepository
@@ -221,9 +221,11 @@ def test_price_quantity_figure_same_price_is_one_line():
     low, high = fig.layout.yaxis.range
     assert low < 110 and high > 116                    # folga de 5%: a linha fica no meio do gráfico
     assert fixed_price(tab)
-    hist, n, price = quantity_histogram(tab, "consulta")   # no app, o preço de tabela vira o histograma
-    assert n == 10 and price == 113.04 and hist.data[0].type == "histogram"
-    assert quantity_histogram(tab, "consulta", min_patients=1_000) == (None, 0, None)
+    bars, n, price = quantity_bars(tab, "consulta", rank=(1, 3))   # no app: 1 barra por prestador
+    assert n == 3 and price == 113.04 and bars.data[0].type == "bar"
+    assert list(bars.data[0].y) == ["1º · 0 · MEDICO COOPERADO", "2º · 2 · MEDICO COOPERADO",
+                                    "3º · 7 · MEDICO COOPERADO"]          # do mais caro (mais itens) para baixo
+    assert quantity_bars(tab, "consulta", min_patients=1_000) == (None, 0, None)
 
 
 def test_window_needs_the_whole_window_in_the_data(impact):

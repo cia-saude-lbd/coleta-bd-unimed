@@ -8,6 +8,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from trajectories.config.storage import IMPACT_PERIOD_COLUMN
 from trajectories.core.formatting import PLOTLY_SEPARATORS, br_number, thousands
 from trajectories.core.interface.tables import paged_table, styled
 from trajectories.domains.clinical.interface import dictionary as clinical_dictionary
@@ -18,7 +19,7 @@ from trajectories.domains.impact.query.analysis import (CANCERS, DEFAULT_RANK, I
                                                         PATIENT_FILTER, RATIOS, VIEW_LABEL,
                                                         ProviderSankey, cancer_masks, cut_comparison,
                                                         eligible_providers, fixed_price, hospitalization_summary,
-                                                        quantity_histogram,
+                                                        quantity_bars,
                                                         price_quantity_figure,
                                                         procedure_options, procedure_providers, provider_presence)
 from trajectories.domains.impact.query.repository import ImpactRepository
@@ -176,9 +177,17 @@ def variability_tab(folder, version):
     window_months = repo.manifest.get("janela_internacao", {}).get("meses", 12)
     variability_guide(window_months)
     f = filters(repo, "var")
-    min_providers = st.number_input("Mín. de prestadores", 2, 100, 3, key="var::min",
+    c1, c2 = st.columns([3, 1]) if f["period"] == "month" else (st.container(), None)
+    min_providers = c1.number_input("Mín. de prestadores", 2, 100, 3, key="var::min",
                                     help="Só os procedimentos com pelo menos este nº de prestadores no geral.")
     tab = comparison(folder, version, f["period"], f["view"], f["cancer"], f["year"], int(min_providers))
+    if f["period"] == "month" and not tab.empty:
+        # a variabilidade é ENTRE prestadores dentro de um mês: um mês por vez (o padrão é o último)
+        col = IMPACT_PERIOD_COLUMN["month"]
+        months = sorted(pd.to_datetime(tab[col]).unique())
+        month = c2.selectbox("Mês", months, index=len(months) - 1, format_func=lambda m: f"{pd.Timestamp(m):%m/%Y}",
+                             key=f"var::mes::{f['year']}")
+        tab = tab[pd.to_datetime(tab[col]) == month].reset_index(drop=True)
     if tab.empty:
         st.info("Nenhum procedimento com esses filtros.")
         return
@@ -191,30 +200,30 @@ def variability_tab(folder, version):
     for col, r in zip(m[2:], ratios):
         col.metric(ratio_label[r], br_number(tab[r].median(), 2) or "-")
 
-    if f["period"] != "month":
-        top = tab.head(15)
-        if f["period"] != "window":
-            # 1) o paciente inteiro (todos os itens do período): a internação torna o paciente mais caro?
-            _cut_bars(top, [("custo_medio_paciente", "todos os pacientes"),
-                            ("custo_medio_paciente_nao_internado", "não internado"),
-                            ("custo_medio_paciente_internado", "internado")],
-                      "1. O paciente: todos x não internado x internado",
-                      "Cada paciente com todos os itens do procedimento no período. Compare **não internado** "
-                      "com **internado**: o paciente que teve internação custa mais no procedimento? **Todos** "
-                      "é a média dos dois, ponderada pelos pacientes.")
-        # 2) só o internado: os itens dele divididos em feitos na internação e fora (pedaços do mesmo paciente)
-        whole = "custo_medio_paciente" if f["period"] == "window" else "custo_medio_paciente_internado"
-        _cut_bars(top, [(whole, "todos os itens"),
-                        ("custo_medio_paciente_na_internacao", "feitos na internação"),
-                        ("custo_medio_paciente_fora_internacao", "feitos fora da internação")],
-                  ("2. " if f["period"] != "window" else "") + "Só o paciente internado: os itens na x fora da "
-                  "internação",
-                  "Os itens do **mesmo** paciente internado divididos em dois pedaços: cada pedaço é só uma parte "
-                  "do custo dele, por isso pode ficar bem abaixo de **todos os itens**. Ex.: o internado faz 10 "
-                  "consultas no ano e 1 cai num dia de internação, então **na internação** conta só essa 1. "
-                  "Procedimento só de internação (visita hospitalar, UTI, cirurgia) não tem **fora**. A "
-                  "comparação **na x fora** faz sentido nos procedimentos feitos nos dois (TC, PET, radioterapia).")
-    st.caption("Uma linha por procedimento" + (" e mês" if f["period"] == "month" else "") + ", do maior custo "
+    # os 2 gráficos: no ano, no mês escolhido e na janela
+    top = tab.head(15)
+    if f["period"] != "window":
+        # 1) o paciente inteiro (todos os itens do período): a internação torna o paciente mais caro?
+        _cut_bars(top, [("custo_medio_paciente", "todos os pacientes"),
+                        ("custo_medio_paciente_nao_internado", "não internado"),
+                        ("custo_medio_paciente_internado", "internado")],
+                  "1. O paciente: todos x não internado x internado",
+                  "Cada paciente com todos os itens do procedimento no período. Compare **não internado** "
+                  "com **internado**: o paciente que teve internação custa mais no procedimento? **Todos** "
+                  "é a média dos dois, ponderada pelos pacientes.")
+    # 2) só o internado: os itens dele divididos em feitos na internação e fora (pedaços do mesmo paciente)
+    whole = "custo_medio_paciente" if f["period"] == "window" else "custo_medio_paciente_internado"
+    _cut_bars(top, [(whole, "todos os itens"),
+                    ("custo_medio_paciente_na_internacao", "feitos na internação"),
+                    ("custo_medio_paciente_fora_internacao", "feitos fora da internação")],
+              ("2. " if f["period"] != "window" else "") + "Só o paciente internado: os itens na x fora da "
+              "internação",
+              "Os itens do **mesmo** paciente internado divididos em dois pedaços: cada pedaço é só uma parte "
+              "do custo dele, por isso pode ficar bem abaixo de **todos os itens**. Ex.: o internado faz 10 "
+              "consultas no ano e 1 cai num dia de internação, então **na internação** conta só essa 1. "
+              "Procedimento só de internação (visita hospitalar, UTI, cirurgia) não tem **fora**. A "
+              "comparação **na x fora** faz sentido nos procedimentos feitos nos dois (TC, PET, radioterapia).")
+    st.caption("Uma linha por procedimento" + (" no mês escolhido" if f["period"] == "month" else "") + ", do maior custo "
                "total para o menor. Colunas sem sufixo = todos os pacientes; `_nao_internado` e `_internado` = o "
                "paciente; `_na_internacao` e `_fora_internacao` = do paciente internado, os itens feitos na "
                "internação ou fora. Passe o mouse no cabeçalho para ver o que é cada coluna.")
@@ -227,7 +236,7 @@ def variability_tab(folder, version):
 def providers_tab(folder, version):
     repo = load_impact(folder, version)
     providers_guide()
-    f = filters(repo, "pp", periods=("year", "window"))
+    f = filters(repo, "pp")
     c1, c2, c3, c4 = st.columns([1, 1, 1, 3])
     cut = cut_filters(f["period"], c1, c2, "pp")
     min_providers = c3.number_input("Mín. de prestadores", 2, 100, 3, key="pp::min")
@@ -238,6 +247,14 @@ def providers_tab(folder, version):
     cod = c4.selectbox("Procedimento (do maior custo total para o menor)", list(opts), format_func=opts.get,
                        key="pp::cod")
     tab = providers_of(folder, version, f["period"], f["view"], cod, f["cancer"], cut, f["year"])
+    if f["period"] == "month" and not tab.empty:
+        # os prestadores do procedimento comparados dentro de um mês (o padrão é o último com o procedimento)
+        col = IMPACT_PERIOD_COLUMN["month"]
+        months = sorted(pd.to_datetime(tab[col]).unique())
+        month = st.columns([1, 3])[0].selectbox(
+            "Mês", months, index=len(months) - 1, format_func=lambda m: f"{pd.Timestamp(m):%m/%Y}",
+            key=f"pp::mes::{f['year']}::{cod}")
+        tab = tab[pd.to_datetime(tab[col]) == month].reset_index(drop=True)
     if tab.empty:
         st.info("Nenhum prestador deste procedimento neste recorte.")
         return
@@ -251,33 +268,35 @@ def providers_tab(folder, version):
 
     g1, g2 = st.columns([1, 3])
     min_patients = int(g1.number_input(
-        "Mín. de pacientes por prestador (só no gráfico)", 1, 10_000, 5, key="pp::min_pac",
-        help="Prestador com 1 ou 2 pacientes tem valores extremos e espreme o gráfico. A tabela abaixo "
-             "mostra todos."))
+        "Mín. de pacientes por prestador", 1, 10_000, 5, key="pp::min_pac",
+        help="Prestador com 1 ou 2 pacientes tem custo médio instável (um paciente caro muda tudo). Vale para "
+             "o gráfico e a tabela; os números do topo usam todos os prestadores."))
     n_eligible = len(eligible_providers(tab, min_patients))
+    rank = (1, n_eligible)
+    if n_eligible > 1:
+        # a chave muda com o procedimento e o filtro: a faixa volta para os mais caros
+        rank = g2.slider(
+            "Prestadores mostrados (posição no ranking: 1 = o mais caro)", 1, n_eligible,
+            (1, min(DEFAULT_RANK, n_eligible)), key=f"pp::faixa::{f}::{cut}::{cod}::{min_patients}",
+            help="Ordem pelo custo médio por paciente, do mais caro para o mais barato. Com milhares de "
+                 "prestadores o gráfico vira uma nuvem: escolha uma faixa (ex.: 1 a 50 = os 50 mais caros; "
+                 "51 a 100 = os seguintes). Vale para o gráfico e a tabela.")
     if fixed_price(tab, min_patients):
         # preço de tabela (ex.: consulta do profissional): o eixo do preço não diz nada, só a quantidade
-        fig, n, price = quantity_histogram(tab, f"{opts[cod]} — quantos itens por paciente cada prestador faz",
-                                           min_patients)
+        fig, shown, price = quantity_bars(tab, f"{opts[cod]} — itens por paciente de cada prestador",
+                                          min_patients, rank)
         st.info(f"Neste procedimento o **preço por item é o mesmo** para todos os prestadores "
                 f"({br_number(price, 2, 'R$ ')}, valor de tabela). A diferença de custo entre eles é só de "
                 "**quantidade**, então em vez do preço x quantidade o gráfico mostra quantos itens por "
                 "paciente cada prestador faz.")
         st.plotly_chart(fig, width="stretch")
-        st.caption(f"{thousands(n)} prestadores com {thousands(min_patients)} pacientes ou mais. Cada barra = "
-                   "quantos prestadores fazem aquela quantidade de itens por paciente. Os da direita fazem mais "
-                   "itens por paciente (custam mais por paciente). Tracejado: a mediana.")
-        paged_table(tab, f"pp::{f}::{cut}::{cod}", columns, FORMATS, noun="prestadores")
+        st.caption(f"Uma barra por prestador: do {thousands(rank[0])}º ao {thousands(rank[0] + shown - 1)}º mais "
+                   f"caro (custo médio por paciente) dos {thousands(n_eligible)} com {thousands(min_patients)} "
+                   "pacientes ou mais. Barra maior = mais itens por paciente (com o mesmo preço, é o que faz o "
+                   "prestador custar mais por paciente). Tracejado: a mediana de todos. Mova a faixa para ver os "
+                   "seguintes.")
+        _providers_table(tab, min_patients, rank, f"pp::{f}::{cut}::{cod}")
         return
-    rank = (1, n_eligible)
-    if n_eligible > 1:
-        # a chave muda com o procedimento e o filtro: a faixa volta para os mais caros
-        rank = g2.slider(
-            "Prestadores no gráfico (posição no ranking: 1 = o mais caro)", 1, n_eligible,
-            (1, min(DEFAULT_RANK, n_eligible)), key=f"pp::faixa::{f}::{cut}::{cod}::{min_patients}",
-            help="Ordem pelo custo médio por paciente, do mais caro para o mais barato. Com milhares de "
-                 "prestadores o gráfico vira uma nuvem: escolha uma faixa (ex.: 1 a 50 = os 50 mais caros; "
-                 "51 a 100 = os seguintes). A tabela abaixo mostra todos.")
     fig, shown, outside = price_quantity_figure(tab, f"{opts[cod]} — cada ponto é um prestador",
                                                 min_patients, rank)
     if fig is None:
@@ -293,7 +312,30 @@ def providers_tab(folder, version):
                    + ". À direita: mais itens por paciente (quantidade). Mais alto: mais caro por item (preço). "
                    "Tracejado: as medianas de TODOS os prestadores com o mínimo de pacientes (não só da faixa). "
                    "Tamanho: nº de pacientes.")
-    paged_table(tab, f"pp::{f}::{cut}::{cod}", columns, FORMATS, noun="prestadores")
+    _providers_table(tab, min_patients, rank, f"pp::{f}::{cut}::{cod}")
+
+
+def _providers_table(tab, min_patients, rank, key):
+    """A tabela dos prestadores do procedimento: os mais caros primeiro (custo médio por paciente), só a
+    faixa do ranking do gráfico; com a opção, todos os prestadores."""
+    st.subheader("Os prestadores mais caros")
+    ranked = eligible_providers(tab, min_patients)
+    if st.toggle("Mostrar todos os prestadores (sem o mínimo de pacientes e sem a faixa)", value=False,
+                 key=f"{key}::todos"):
+        out = tab.sort_values(["custo_medio_paciente", "id_prestador"], ascending=[False, True], kind="stable")
+        st.caption(f"Todos os {thousands(len(out))} prestadores do procedimento, do mais caro (custo médio por "
+                   "paciente) para o mais barato.")
+    else:
+        out = ranked.iloc[rank[0] - 1:rank[1]].copy()
+        out.insert(0, "posicao", range(rank[0], rank[0] + len(out)))
+        st.caption(f"Do {thousands(rank[0])}º ao {thousands(rank[0] + len(out) - 1)}º mais caro (custo médio por "
+                   f"paciente) dos {thousands(len(ranked))} prestadores com {thousands(min_patients)} pacientes ou "
+                   f"mais ({thousands(len(tab))} no total). A mesma faixa do gráfico: mude em **Prestadores "
+                   "mostrados**.")
+    if out.empty:
+        st.info(f"Nenhum prestador com {thousands(min_patients)} pacientes ou mais: diminua o mínimo.")
+        return
+    paged_table(out.reset_index(drop=True), key, columns, {**FORMATS, "posicao": "inteiro"}, noun="prestadores")
 
 
 def hospitalizations_tab(folder, version):

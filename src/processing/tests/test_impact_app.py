@@ -49,18 +49,21 @@ def test_impact_tabs(folders, monkeypatch):
     for key in ("var::min", "pp::min"):                  # padrão 3; a glicose tem 2 prestadores
         next(n for n in at.number_input if n.key == key).set_value(2)
     at.run()
+    next(n for n in at.number_input if n.key == "pp::min_pac").set_value(1).run()   # poucos pacientes no teste
     assert not at.exception, at.exception
     table = next(d.value for d in at.dataframe if "razao_na_fora_internacao" in d.value.columns)
     assert table["cod_prod_med"].tolist() == ["40302040"]           # glicose: 2 prestadores em 2019
     captions = [c.value for c in at.caption]                         # 2 gráficos: o paciente e os itens
     assert any("Compare **não internado**" in c for c in captions)
     assert any("mesmo** paciente internado" in c for c in captions)
-    year.set_value(2020).run()
+    next(s for s in at.selectbox if s.key == "var::ano").set_value(2020).run()
     assert not at.exception, at.exception
     assert any("2020 é parcial" in w.value for w in at.warning)
     # prestador x procedimento: os 2 prestadores da glicose, com preço e quantidade
     providers = next(d.value for d in at.dataframe if "itens_por_paciente" in d.value.columns)
     assert set(providers["id_prestador"]) == {77, 99}
+    assert providers["posicao"].tolist() == [1, 2]                      # os mais caros primeiro
+    assert providers["custo_medio_paciente"].is_monotonic_decreasing
     # internações por câncer e o Sankey (paciente 1)
     summary = next(d.value for d in at.dataframe if "pct_internados" in d.value.columns)
     assert summary.set_index("cancer").loc["pulmao", "internados"] == 1
@@ -80,6 +83,62 @@ def test_impact_tabs_switch_view_and_window(folders, monkeypatch):
     node = next(s for s in at.selectbox if s.key == "sk::no")
     node.set_value("tipo_prestador").run()
     assert not at.exception, at.exception
+
+
+def test_variability_one_month_at_a_time(folders, monkeypatch):
+    """Mensal: a variabilidade é entre prestadores dentro de UM mês (escolhido), não entre meses."""
+    def month_box():
+        return next(s for s in at.selectbox if (s.key or "").startswith("var::mes::"))
+
+    at = _open(monkeypatch, *folders)
+    next(s for s in at.selectbox if s.key == "var::periodo").set_value("mês").run()
+    next(n for n in at.number_input if n.key == "var::min").set_value(2).run()
+    assert not at.exception, at.exception
+    found = []
+    for view in ("requisitante", "recebedor"):
+        next(r for r in at.radio if r.key == "var::visao").set_value(view).run()
+        for year in next(s for s in at.selectbox if s.key == "var::ano").options:
+            next(s for s in at.selectbox if s.key == "var::ano").set_value(int(year)).run()
+            assert not at.exception, at.exception
+            if any((s.key or "").startswith("var::mes::") for s in at.selectbox):
+                found.append((view, year))
+                break
+        if found:
+            break
+    assert found, "nenhum mês com 2 prestadores no mesmo procedimento"
+    for i in range(len(month_box().options)):              # cada mês: a tabela só tem aquele mês
+        month_box().select_index(i).run()
+        assert not at.exception, at.exception
+        tables = [d.value for d in at.dataframe if "razao_na_fora_internacao" in d.value.columns]
+        assert all(t["mes"].nunique() == 1 for t in tables)
+
+
+def test_providers_one_month_at_a_time(folders, monkeypatch):
+    """Prestador x procedimento no mensal: os prestadores do procedimento comparados dentro de UM mês."""
+    at = _open(monkeypatch, *folders)
+    next(s for s in at.selectbox if s.key == "pp::periodo").set_value("mês").run()
+    next(n for n in at.number_input if n.key == "pp::min").set_value(2).run()
+    assert not at.exception, at.exception
+
+    def month_box():
+        return next((s for s in at.selectbox if (s.key or "").startswith("pp::mes::")), None)
+
+    for view in ("requisitante", "recebedor"):           # o 1º ano e visão com 2 prestadores no mesmo mês
+        next(r for r in at.radio if r.key == "pp::visao").set_value(view).run()
+        for year in next(s for s in at.selectbox if s.key == "pp::ano").options:
+            next(s for s in at.selectbox if s.key == "pp::ano").set_value(int(year)).run()
+            assert not at.exception, at.exception
+            if month_box() is not None:
+                break
+        if month_box() is not None:
+            break
+    assert month_box() is not None
+    next(n for n in at.number_input if n.key == "pp::min_pac").set_value(1).run()   # poucos pacientes no teste
+    for i in range(len(month_box().options)):
+        month_box().select_index(i).run()
+        assert not at.exception, at.exception
+        tables = [d.value for d in at.dataframe if "itens_por_paciente" in d.value.columns]
+        assert tables and all(t["mes"].nunique() == 1 for t in tables)
 
 
 def test_cascading_cut_filters(folders, monkeypatch):
