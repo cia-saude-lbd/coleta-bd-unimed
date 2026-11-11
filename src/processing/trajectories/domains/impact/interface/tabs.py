@@ -14,10 +14,11 @@ from trajectories.domains.clinical.interface import dictionary as clinical_dicti
 from trajectories.domains.cost.build.series import ALL_CANCERS
 from trajectories.domains.impact.interface.intro import (COLUMN_HELP, cut_help, hospitalization_guide,
                                                          providers_guide, sankey_guide, variability_guide)
-from trajectories.domains.impact.query.analysis import (CANCERS, CUT_LABEL, NODES, SPLITS, VIEW_LABEL,
+from trajectories.domains.impact.query.analysis import (CANCERS, CUT_LABEL, ITEM_FILTER, MAX_POINTS, NODES,
+                                                        PATIENT_FILTER, RATIOS, SIDES, VIEW_LABEL,
                                                         ProviderSankey, cancer_masks, cut_comparison,
-                                                        hospitalization_summary, procedure_options,
-                                                        procedure_providers, provider_presence)
+                                                        hospitalization_summary, price_quantity_figure,
+                                                        procedure_options, procedure_providers, provider_presence)
 from trajectories.domains.impact.query.repository import ImpactRepository
 
 CANCER_OPTIONS = [ALL_CANCERS, *CANCERS]
@@ -47,8 +48,8 @@ def load_impact(folder, version):
 
 
 @st.cache_data(max_entries=32)
-def comparison(folder, version, period, view, cancer, year, split, min_providers):
-    return cut_comparison(load_impact(folder, version), period, view, cancer, year, split, min_providers)
+def comparison(folder, version, period, view, cancer, year, min_providers):
+    return cut_comparison(load_impact(folder, version), period, view, cancer, year, min_providers)
 
 
 @st.cache_data(max_entries=32)
@@ -88,7 +89,7 @@ def load_sankey(folder, version, view, node, cancer):
 def columns(df, formats=None):
     """column_config com a descrição de cada coluna (as do impacto, depois as do app de custo)."""
     from trajectories.domains.cost.interface.dictionary import description
-    specific = {c: COLUMN_HELP.get(c) or cut_help(c, CUT_LABEL) or description(c) for c in df.columns}
+    specific = {c: COLUMN_HELP.get(c) or cut_help(c) or description(c) for c in df.columns}
     return clinical_dictionary.columns(df, formats, **{c: t for c, t in specific.items() if t})
 
 
@@ -121,6 +122,29 @@ def filters(repo, key, periods=("year", "month", "window")):
     return {"view": view, "period": period, "year": year, "cancer": cancer}
 
 
+def cut_filters(period, where_patient, where_item, key):
+    """Os dois filtros em cascata: o paciente (todos, não internado, internado) e, só do internado, os itens
+    (todos, feitos na internação, feitos fora). Na janela da internação todos são internados: só os itens.
+    Devolve o recorte (coluna recorte)."""
+    if period == "window":
+        where_patient.selectbox("Paciente", ["internado"], disabled=True, key=f"{key}::paciente_janela",
+                                help="Na janela a partir da 1ª internação, todos os pacientes foram internados.")
+        patient = "paciente_internado"
+    else:
+        patient = where_patient.selectbox(
+            "Paciente", list(PATIENT_FILTER), format_func=PATIENT_FILTER.get, key=f"{key}::paciente",
+            help="internado = teve alguma internação; não internado = nunca foi internado.")
+    if patient != "paciente_internado":
+        where_item.selectbox("Itens", ["todos os itens"], disabled=True, key=f"{key}::itens_todos",
+                             help="Separar os itens feitos na internação ou fora só existe para o paciente "
+                                  "internado.")
+        return patient
+    item = where_item.selectbox("Itens", list(ITEM_FILTER), format_func=ITEM_FILTER.get, key=f"{key}::itens",
+                                help="Do paciente internado: todos os itens, só os feitos durante uma internação "
+                                     "dele ou só os feitos fora (o ambulatório de quem já foi internado).")
+    return "geral" if period == "window" and item == "paciente_internado" else item
+
+
 def _no_window(repo):
     if not repo.has_window():
         st.info("Este processamento de impacto é anterior à janela da 1ª internação e ao Sankey. Refaça com "
@@ -135,61 +159,57 @@ def variability_tab(folder, version):
     window_months = repo.manifest.get("janela_internacao", {}).get("meses", 12)
     variability_guide(window_months)
     f = filters(repo, "var")
-    c1, c2 = st.columns([2, 1])
-    splits = ["item"] if f["period"] == "window" else list(SPLITS)
-    split = c1.radio("Separar internado e não internado por", splits, horizontal=True, key="var::separar",
-                     format_func={"item": "o item (feito na internação ou fora)",
-                                  "paciente": "o paciente (teve internação ou não)"}.get)
-    min_providers = c2.number_input("Mín. de prestadores", 2, 100, 3, key="var::min",
+    min_providers = st.number_input("Mín. de prestadores", 2, 100, 3, key="var::min",
                                     help="Só os procedimentos com pelo menos este nº de prestadores no geral.")
-    tab = comparison(folder, version, f["period"], f["view"], f["cancer"], f["year"], split, int(min_providers))
+    tab = comparison(folder, version, f["period"], f["view"], f["cancer"], f["year"], int(min_providers))
     if tab.empty:
         st.info("Nenhum procedimento com esses filtros.")
         return
-    a, b = SPLITS[split]
-    ratio = f"razao_custo_{a}_{b}"
-    m = st.columns(4)
+    ratios = [r for r in RATIOS if r in tab]
+    ratio_label = {"razao_internado_nao_internado": "Razão mediana internado ÷ não internado",
+                   "razao_na_fora_internacao": "Razão mediana (internado) na internação ÷ fora"}
+    m = st.columns(2 + len(ratios))
     m[0].metric("Procedimentos comparados", thousands(tab["cod_prod_med"].nunique()))
-    m[1].metric("CV mediano (geral)", br_number(tab["cv_entre_prestadores"].median(), 2) or "-")
-    m[2].metric(f"CV mediano {CUT_LABEL[a]}", br_number(tab[f"cv_{a}"].median(), 2) or "-")
-    m[3].metric(f"Razão mediana {CUT_LABEL[a]} ÷ {CUT_LABEL[b]}", br_number(tab[ratio].median(), 2) or "-")
+    m[1].metric("CV mediano (todos os pacientes)", br_number(tab["cv_entre_prestadores"].median(), 2) or "-")
+    for col, r in zip(m[2:], ratios):
+        col.metric(ratio_label[r], br_number(tab[r].median(), 2) or "-")
 
     if f["period"] != "month":
+        sides = [("custo_medio_paciente", "todos os pacientes")] + [
+            (f"custo_medio_paciente_{s}", CUT_LABEL[c]) for c, s in SIDES.items()
+            if f"custo_medio_paciente_{s}" in tab]
         top = tab.head(15)
         long = pd.concat([top[["procedimento", col]].rename(columns={col: "custo"}).assign(recorte=label)
-                          for col, label in (("custo_medio_paciente", "geral"),
-                                             (f"custo_medio_paciente_{a}", CUT_LABEL[a]),
-                                             (f"custo_medio_paciente_{b}", CUT_LABEL[b]))], ignore_index=True)
+                          for col, label in sides], ignore_index=True)
         long["procedimento"] = long["procedimento"].fillna("").str.slice(0, 45)
         fig = px.bar(long, x="custo", y="procedimento", color="recorte", barmode="group", orientation="h",
                      labels={"custo": "custo médio por paciente (R$)", "procedimento": ""},
-                     title="Custo médio por paciente: geral x separado (os 15 procedimentos de maior custo total)")
-        fig.update_layout(separators=PLOTLY_SEPARATORS, height=650, yaxis=dict(autorange="reversed"),
+                     title="Custo médio por paciente: sem separar x separado (os 15 procedimentos de maior custo total)")
+        fig.update_layout(separators=PLOTLY_SEPARATORS, height=750, yaxis=dict(autorange="reversed"),
                           legend_title_text="")
         st.plotly_chart(fig, width="stretch")
     st.caption("Uma linha por procedimento" + (" e mês" if f["period"] == "month" else "") + ", do maior custo "
-               "total para o menor. Colunas sem sufixo = o geral; com sufixo = cada lado da separação. Passe o "
-               "mouse no cabeçalho para ver o que é cada coluna.")
+               "total para o menor. Colunas sem sufixo = todos os pacientes; `_nao_internado` e `_internado` = o "
+               "paciente; `_na_internacao` e `_fora_internacao` = do paciente internado, os itens feitos na "
+               "internação ou fora. Passe o mouse no cabeçalho para ver o que é cada coluna.")
     fmt = {**FORMATS, **{c: "reais" for c in tab if c.startswith("custo_medio_paciente_")},
            **{c: "inteiro" for c in tab if c.startswith(("n_pacientes_", "n_prestadores_"))},
            **{c: "decimal" for c in tab if c.startswith(("cv_", "razao_"))}}
-    paged_table(tab, f"var::{f}::{split}::{min_providers}", columns, fmt, noun="procedimentos")
+    paged_table(tab, f"var::{f}::{min_providers}", columns, fmt, noun="procedimentos")
 
 
 def providers_tab(folder, version):
     repo = load_impact(folder, version)
     providers_guide()
     f = filters(repo, "pp", periods=("year", "window"))
-    c1, c2, c3 = st.columns([1, 1, 3])
-    cuts = ["geral", "em_internacao", "fora_internacao"] + (
-        [] if f["period"] == "window" else ["paciente_internado", "paciente_nao_internado"])
-    cut = c1.selectbox("Recorte", cuts, format_func=CUT_LABEL.get, key="pp::recorte")
-    min_providers = c2.number_input("Mín. de prestadores", 2, 100, 3, key="pp::min")
+    c1, c2, c3, c4 = st.columns([1, 1, 1, 3])
+    cut = cut_filters(f["period"], c1, c2, "pp")
+    min_providers = c3.number_input("Mín. de prestadores", 2, 100, 3, key="pp::min")
     opts = options(folder, version, f["period"], f["view"], f["cancer"], f["year"], int(min_providers))
     if not opts:
         st.info("Nenhum procedimento com esses filtros.")
         return
-    cod = c3.selectbox("Procedimento (do maior custo total para o menor)", list(opts), format_func=opts.get,
+    cod = c4.selectbox("Procedimento (do maior custo total para o menor)", list(opts), format_func=opts.get,
                        key="pp::cod")
     tab = providers_of(folder, version, f["period"], f["view"], cod, f["cancer"], cut, f["year"])
     if tab.empty:
@@ -203,21 +223,23 @@ def providers_tab(folder, version):
     cv = mean.std() / mean.mean() if len(tab) > 1 and mean.mean() else None
     m[3].metric("CV entre prestadores", br_number(cv, 2) or "-")
 
-    plot = tab.assign(prestador=tab["id_prestador"].astype(str) + " · " + tab["tipo_prestador"].fillna("?"))
-    fig = px.scatter(plot, x="itens_por_paciente", y="custo_medio_item", size="n_pacientes", color="tipo_prestador",
-                     hover_name="prestador",
-                     hover_data={"custo_medio_paciente": ":.2f", "n_pacientes": True, "especialidade": True,
-                                 "tipo_prestador": False},
-                     labels={"itens_por_paciente": "itens por paciente (quantidade)",
-                             "custo_medio_item": "custo médio por item, R$ (preço)", "tipo_prestador": "tipo",
-                             "custo_medio_paciente": "custo médio por paciente", "n_pacientes": "pacientes"},
-                     title=f"{opts[cod]} — cada ponto é um prestador")
-    fig.add_vline(x=plot["itens_por_paciente"].median(), line_dash="dash", line_color="gray")
-    fig.add_hline(y=plot["custo_medio_item"].median(), line_dash="dash", line_color="gray")
-    fig.update_layout(separators=PLOTLY_SEPARATORS, height=550)
-    st.plotly_chart(fig, width="stretch")
-    st.caption("À direita: mais itens por paciente (quantidade). Mais alto: mais caro por item (preço). "
-               "Tracejado: as medianas entre os prestadores. Tamanho: nº de pacientes.")
+    min_patients = st.number_input(
+        "Mín. de pacientes por prestador (só no gráfico)", 1, 10_000, 5, key="pp::min_pac",
+        help="Prestador com 1 ou 2 pacientes tem valores extremos e espreme o gráfico. A tabela abaixo "
+             "mostra todos.")
+    fig, shown, outside = price_quantity_figure(tab, f"{opts[cod]} — cada ponto é um prestador",
+                                                int(min_patients))
+    if fig is None:
+        st.info(f"Nenhum prestador com {thousands(min_patients)} pacientes ou mais: diminua o mínimo.")
+    else:
+        st.plotly_chart(fig, width="stretch")
+        st.caption(f"{thousands(shown)} prestadores no gráfico (com {thousands(min_patients)} pacientes ou mais; "
+                   f"no máximo os {thousands(MAX_POINTS)} com mais pacientes)"
+                   + (f"; {thousands(outside)} com valores extremos ficam fora da área (abaixo do percentil 1 "
+                      "ou acima do 99): estão na tabela" if outside else "")
+                   + ". Os eixos não começam no zero: olhem os valores nos eixos"
+                   + ". À direita: mais itens por paciente (quantidade). Mais alto: mais caro por item (preço). "
+                   "Tracejado: as medianas. Tamanho: nº de pacientes.")
     paged_table(tab, f"pp::{f}::{cut}::{cod}", columns, FORMATS, noun="prestadores")
 
 
@@ -299,4 +321,9 @@ def render(name, cost_folder, code_version):
         st.info(f"Ainda não há processamento de impacto dos prestadores em `{folder}`. Gere com "
                 "`python main.py impact process` (depois do cost) ou defina IMPACTOS_PASTA no .env.")
         return
-    st.fragment(TABS[name])(str(folder), impact_version(folder, code_version))
+    version = impact_version(folder, code_version)
+    if not load_impact(str(folder), version).has_current_cuts():
+        st.info("Este processamento de impacto usa os recortes antigos de internação. Refaça com "
+                "`python main.py impact process` (a leitura do recebedor já feita é aproveitada).")
+        return
+    st.fragment(TABS[name])(str(folder), version)

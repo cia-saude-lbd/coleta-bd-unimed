@@ -13,11 +13,19 @@ from trajectories.domains.clinical.query.sankey import SankeyAnalysis
 from trajectories.domains.cost.build.series import ALL_CANCERS
 
 VIEW_LABEL = {"requisitante": "Profissional (requisitante)", "recebedor": "Instituição (recebedor)"}
-# como separar internado e não internado: pelo item (feito numa internação?) ou pelo paciente (já foi
-# internado?). Na janela da internação, todos foram internados: só pelo item.
-SPLITS = {"item": ("em_internacao", "fora_internacao"), "paciente": ("paciente_internado", "paciente_nao_internado")}
-CUT_LABEL = {"geral": "geral", "em_internacao": "na internação", "fora_internacao": "fora da internação",
-             "paciente_internado": "paciente internado", "paciente_nao_internado": "paciente não internado"}
+# Recortes: dois filtros em cascata. 1º o paciente (todos, não internado, internado); 2º, só do internado, o
+# item (feito numa internação dele ou fora). Na janela da internação todos são internados: só o item.
+CUT_LABEL = {"geral": "todos os pacientes", "paciente_nao_internado": "paciente não internado",
+             "paciente_internado": "paciente internado", "internado_na_internacao": "internado: itens na internação",
+             "internado_fora_internacao": "internado: itens fora da internação"}
+PATIENT_FILTER = {"geral": "todos", "paciente_nao_internado": "não internado", "paciente_internado": "internado"}
+ITEM_FILTER = {"paciente_internado": "todos os itens", "internado_na_internacao": "feitos na internação",
+               "internado_fora_internacao": "feitos fora da internação"}
+# sufixo das colunas de cada recorte na comparação (custo_medio_paciente_internado...)
+SIDES = {"paciente_nao_internado": "nao_internado", "paciente_internado": "internado",
+         "internado_na_internacao": "na_internacao", "internado_fora_internacao": "fora_internacao"}
+RATIOS = {"razao_internado_nao_internado": ("internado", "nao_internado"),
+          "razao_na_fora_internacao": ("na_internacao", "fora_internacao")}
 COMPARED = ["n_pacientes", "custo_medio_paciente", "cv_entre_prestadores"]
 CANCERS = ("pulmao", "prostata", "colorretal")
 
@@ -26,23 +34,27 @@ def _names(repo):
     return repo.procedures().set_index("cod_prod_med")[["procedimento", "rotulo"]]
 
 
-def cut_comparison(repo, period, view, cancer=ALL_CANCERS, year=None, split="item", min_providers=2):
-    """Uma linha por procedimento (e mês, no mensal): o geral e os dois lados da separação lado a lado.
-    Só os procedimentos com pelo menos `min_providers` prestadores no geral. razao_custo_<a>_<b> = o custo
-    médio por paciente de um lado dividido pelo do outro (ex.: 2,3 = na internação custa 2,3x)."""
+def cut_comparison(repo, period, view, cancer=ALL_CANCERS, year=None, min_providers=2):
+    """Uma linha por procedimento (e mês, no mensal): o geral (sem sufixo) e cada recorte lado a lado
+    (sufixos de SIDES: não internado, internado e, do internado, na internação e fora). Só os procedimentos
+    com pelo menos `min_providers` prestadores no geral. As razões dividem o custo médio por paciente:
+    razao_internado_nao_internado = internado ÷ não internado; razao_na_fora_internacao = do internado, na
+    internação ÷ fora (2 = custa o dobro). Na janela da internação (todos internados), só na e fora."""
     col = IMPACT_PERIOD_COLUMN[period]
-    a, b = SPLITS[split]
     keys = ["cod_prod_med", col]
     general = repo.variability(period, view, cancer, "geral", min_providers, year)
     if general.empty:
         return pd.DataFrame()
     out = general.set_index(keys)[["n_prestadores", "n_pacientes", "custo_total", "custo_medio_paciente",
                                    "cv_entre_prestadores", "razao_p90_p10"]]
-    for cut in (a, b):
+    sides = {c: s for c, s in SIDES.items() if period != "window" or c.startswith("internado_")}
+    for cut, suffix in sides.items():
         side = repo.variability(period, view, cancer, cut, 1, year).set_index(keys)[["n_prestadores", *COMPARED]]
         side = side.rename(columns={"cv_entre_prestadores": "cv"})
-        out = out.join(side.add_suffix(f"_{cut}"))
-    out[f"razao_custo_{a}_{b}"] = out[f"custo_medio_paciente_{a}"] / out[f"custo_medio_paciente_{b}"]
+        out = out.join(side.add_suffix(f"_{suffix}"))
+    for name, (a, b) in RATIOS.items():
+        if f"custo_medio_paciente_{a}" in out and f"custo_medio_paciente_{b}" in out:
+            out[name] = out[f"custo_medio_paciente_{a}"] / out[f"custo_medio_paciente_{b}"]
     out = out.reset_index().join(_names(repo), on="cod_prod_med")
     first = ["cod_prod_med", "procedimento", "rotulo"] + ([] if period == "year" or period == "window" else [col])
     out = out[first + [c for c in out.columns if c not in first and c != col]]
@@ -75,6 +87,49 @@ def procedure_providers(repo, period, view, cod, cancer=ALL_CANCERS, cut="geral"
             "n_itens", "custo_total", "custo_medio_paciente", "desvio_padrao_paciente", "custo_medio_item",
             "itens_por_paciente"]
     return pp[cols].sort_values(["n_pacientes", "custo_total"], ascending=False, kind="stable").reset_index(drop=True)
+
+
+MAX_POINTS = 500           # pontos no gráfico preço x quantidade (os prestadores com mais pacientes)
+
+
+def price_quantity_figure(providers, title, min_patients=5, max_points=MAX_POINTS):
+    """Preço (custo médio por item) x quantidade (itens por paciente), 1 ponto por prestador com pelo menos
+    `min_patients` pacientes (no máximo `max_points`, os de mais pacientes). Os eixos vão até o percentil 99:
+    os poucos prestadores extremos não espremem os outros. Devolve (figura ou None, nº de pontos, nº fora
+    da área)."""
+    import plotly.express as px
+
+    from trajectories.core.formatting import PLOTLY_SEPARATORS
+    x, y = "itens_por_paciente", "custo_medio_item"
+    p = providers.copy()
+    for c in (x, y, "n_pacientes", "custo_medio_paciente"):
+        p[c] = pd.to_numeric(p[c], errors="coerce").astype(float)
+    p = p[(p["n_pacientes"] >= min_patients) & p[x].notna() & p[y].notna()]
+    if p.empty:
+        return None, 0, 0
+    p = p.nlargest(max_points, "n_pacientes")
+    p["prestador"] = p["id_prestador"].astype(str) + " · " + p["tipo_prestador"].fillna("tipo não informado").astype(str)
+    p["tipo"] = p["tipo_prestador"].fillna("tipo não informado").astype(str)
+    p["especialidade"] = p["especialidade"].fillna("").astype(str)
+    lim = {}
+    for c in (x, y):                       # do percentil 1 ao 99, com 10% de folga de cada lado
+        lo, hi = float(p[c].quantile(0.01)), float(p[c].quantile(0.99))
+        pad = 0.1 * (hi - lo) or 0.1 * abs(hi) or 1.0
+        lim[c] = (lo - pad, hi + pad)
+    outside = int(((p[x] > lim[x][1]) | (p[y] > lim[y][1]) | (p[x] < lim[x][0]) | (p[y] < lim[y][0])).sum())
+    fig = px.scatter(p, x=x, y=y, size="n_pacientes", size_max=28, color="tipo", hover_name="prestador",
+                     hover_data={"custo_medio_paciente": ":.2f", "n_pacientes": True, "especialidade": True,
+                                 "tipo": False},
+                     labels={x: "itens por paciente (quantidade)", y: "custo médio por item, R$ (preço)",
+                             "custo_medio_paciente": "custo médio por paciente", "n_pacientes": "pacientes"},
+                     range_x=list(lim[x]), range_y=list(lim[y]), title=title)
+    # sem o mínimo, o prestador com poucos pacientes fica menor que 1 pixel perto dos com milhares
+    fig.update_traces(marker=dict(sizemin=5, opacity=0.65, line=dict(width=0.5, color="rgba(0,0,0,0.4)")))
+    fig.add_vline(x=p[x].median(), line_dash="dash", line_color="gray")
+    fig.add_hline(y=p[y].median(), line_dash="dash", line_color="gray")
+    fig.update_layout(separators=PLOTLY_SEPARATORS, height=550, legend_title_text="tipo",
+                      yaxis=dict(showticklabels=True, tickprefix="R$ "), xaxis=dict(showticklabels=True))
+    return fig, len(p), outside
 
 
 def cancer_masks(patients):

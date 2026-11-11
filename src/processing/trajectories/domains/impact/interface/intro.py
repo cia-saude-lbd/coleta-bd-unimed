@@ -18,8 +18,12 @@ desconta).
 
 COLUMN_HELP = {
     "visao": "Profissional (requisitante: quem pediu) ou instituição (recebedor: quem recebeu o pagamento)",
-    "recorte": "geral = tudo; em/fora da internação = o item foi feito durante uma internação do paciente "
-               "ou não; paciente internado/não internado = o paciente teve alguma internação ou não",
+    "recorte": "Dois filtros em cascata. O paciente: todos (geral), não internado ou internado (teve alguma "
+               "internação). Do internado, o item: feito durante uma internação dele ou fora dela",
+    "razao_internado_nao_internado": "Custo médio por paciente do internado ÷ o do não internado: 2 = o "
+                                     "paciente internado custa o dobro no procedimento",
+    "razao_na_fora_internacao": "No paciente internado: custo médio por paciente dos itens feitos na internação "
+                                "÷ o dos itens feitos fora dela. 2 = na internação custa o dobro",
     "janela_meses": "Tamanho da janela, em meses, a partir do início da 1ª internação",
     "n_prestadores": "Nº de prestadores que fizeram o procedimento (no período, câncer e recorte)",
     "n_pacientes": "Nº de pacientes com câncer que fizeram o procedimento",
@@ -52,8 +56,13 @@ COLUMN_HELP = {
 }
 
 
-def cut_help(column, labels):
-    """Descrição das colunas da comparação com o nome de um recorte no fim (ex.: cv_em_internacao)."""
+SIDE_LABEL = {"nao_internado": "do paciente não internado", "internado": "do paciente internado",
+              "na_internacao": "do internado, nos itens feitos na internação",
+              "fora_internacao": "do internado, nos itens feitos fora da internação"}
+
+
+def cut_help(column, labels=SIDE_LABEL):
+    """Descrição das colunas da comparação com o sufixo de um recorte no fim (ex.: cv_na_internacao)."""
     for cut, label in labels.items():
         if column == f"n_prestadores_{cut}":
             return f"Nº de prestadores {label}"
@@ -63,10 +72,6 @@ def cut_help(column, labels):
             return f"Custo médio por paciente {label}"
         if column == f"cv_{cut}":
             return f"Coeficiente de variação entre prestadores {label}"
-    if column.startswith("razao_custo_"):
-        sides = [label for cut, label in labels.items() if cut != "geral" and cut in column]
-        return (f"Custo médio por paciente {' ÷ '.join(sides)}: 2 = o primeiro custa o dobro do segundo"
-                if len(sides) == 2 else "Custo médio por paciente de um lado ÷ o do outro")
     return None
 
 
@@ -86,12 +91,21 @@ Só pacientes com câncer de pulmão, próstata ou colorretal.
 #### Duas análises (internação)
 A internação é mais cara, então a mesma variabilidade pode ter duas leituras:
 
-1. **Sem separar** (colunas sem sufixo, recorte *geral*): o impacto com tudo junto.
-2. **Separando** (colunas *na internação* e *fora da internação*, ou *paciente internado* e *não
-   internado*): a variabilidade dentro de cada lado e a **razão** entre os custos médios dos dois lados.
+1. **Sem separar** (colunas sem sufixo): o impacto com todos os pacientes e todos os itens juntos.
+2. **Separando**, em dois filtros em cascata:
 
-Se o CV do geral é alto, mas o de cada lado é baixo, a variabilidade vem de **misturar** internação e
-ambulatório (prestadores que atendem mais internados parecem mais caros), não do prestador.
+| Paciente | Item | Colunas |
+|---|---|---|
+| não internado | (todos) | `..._nao_internado` |
+| internado | todos os itens | `..._internado` |
+| internado | feitos **na** internação | `..._na_internacao` |
+| internado | feitos **fora** da internação (o ambulatório de quem já foi internado) | `..._fora_internacao` |
+
+As **razões** comparam o custo médio por paciente: **internado ÷ não internado** e, no internado, **na
+internação ÷ fora**.
+
+Se o CV do geral é alto, mas o de cada recorte é baixo, a variabilidade vem de **misturar** pacientes e
+itens diferentes (prestadores que atendem mais internados parecem mais caros), não do prestador.
 
 #### As medidas
 | Medida | Como ler |

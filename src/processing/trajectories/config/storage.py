@@ -172,14 +172,15 @@ class OutputLayout:
 # 73% médicos (repetiria o profissional); o recebedor é 100% instituição e sempre tem prestador.
 IMPACT_VIEWS = ("requisitante", "recebedor")
 INSTITUTION_VIEW = "recebedor"
-# coluna recorte: geral = tudo; internação do item (no período de uma internação do paciente) ou do
-# paciente (teve alguma internação)
-CUTS = ("geral", "em_internacao", "fora_internacao", "paciente_internado", "paciente_nao_internado")
+# coluna recorte: dois filtros em cascata. 1º o paciente: todos (geral), não internado ou internado (teve
+# alguma internação). 2º, só para o internado, o item: feito durante uma internação dele ou fora dela.
+CUTS = ("geral", "paciente_nao_internado", "paciente_internado", "internado_na_internacao",
+        "internado_fora_internacao")
 # Períodos do impacto: mês, ano e a janela de N meses a partir da 1ª internação (sentinela de internação;
-# só pacientes internados com a janela inteira nos dados). Na janela, só os recortes do item.
+# só pacientes internados com a janela inteira nos dados). Na janela todos são internados: o geral e o item.
 IMPACT_PERIOD_COLUMN = {"month": "mes", "year": "ano", "window": "janela_meses"}
 IMPACT_PERIOD_FOLDER = {"month": "mensal", "year": "anual", "window": "janela_internacao"}
-WINDOW_CUTS = ("geral", "em_internacao", "fora_internacao")
+WINDOW_CUTS = ("geral", "internado_na_internacao", "internado_fora_internacao")
 
 HOSPITALIZATION_COLUMNS = ["id_pessoa", "n_internacao", "inicio", "fim", "dias", "dias_com_item", "n_diarias",
                            "n_itens", "custo"]

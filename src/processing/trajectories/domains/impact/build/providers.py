@@ -5,8 +5,8 @@ prestadores do mesmo procedimento.
 
 Só os pacientes com um dos 3 cânceres (coluna cancer: cada câncer e "3 cânceres") e só os itens com valor
 e com prestador. Estorno (custo negativo, só nas views com quantidade) entra somado com o sinal. Cada linha
-sai em vários recortes (coluna recorte): geral, o item dentro ou fora de uma internação, e o paciente que
-teve ou não internação (na janela, todos tiveram: só os recortes do item).
+sai em vários recortes (coluna recorte), dois filtros em cascata: o paciente (todos, não internado,
+internado) e, só do internado, o item (feito numa internação dele ou fora). Na janela, todos são internados.
 
 Roda por bucket (cada paciente está em um bucket só): cada bucket grava parciais com n, soma e soma dos
 quadrados do custo por paciente, e a soma dos buckets dá a média e o desvio exatos (ProviderReducer)."""
@@ -95,9 +95,11 @@ class ProviderProcedureBuilder:
         self.report.add(f"{self.view}_paciente_mes_custo_negativo", int(general["custo"].lt(0).sum()))
         inside = pm["em_internacao"].to_numpy(dtype=bool)
         hosp = general["id_pessoa"].isin(self.hospitalized).to_numpy()
-        cuts = {"geral": general, "em_internacao": pm[inside].drop(columns="em_internacao"),
-                "fora_internacao": pm[~inside].drop(columns="em_internacao"),
-                "paciente_internado": general[hosp], "paciente_nao_internado": general[~hosp]}
+        hosp_pm = pm["id_pessoa"].isin(self.hospitalized).to_numpy()
+        # 1º o paciente; 2º, só do internado, o item (feito numa internação dele ou fora)
+        cuts = {"geral": general, "paciente_nao_internado": general[~hosp], "paciente_internado": general[hosp],
+                "internado_na_internacao": pm[inside & hosp_pm].drop(columns="em_internacao"),
+                "internado_fora_internacao": pm[~inside & hosp_pm].drop(columns="em_internacao")}
         by_cut = pd.concat([d.assign(recorte=c) for c, d in cuts.items() if len(d)], ignore_index=True)
         parts = [by_cut[by_cut["id_pessoa"].isin(ids).to_numpy()].assign(cancer=cancer)
                  for cancer, ids in self.cancer_groups.items()]
@@ -140,7 +142,7 @@ class ProviderProcedureBuilder:
     def window_partials(self, items, windows, months):
         """Parciais da janela (pp_window, proc_window): os itens de cada paciente com câncer de
         [1ª internação, + `months` meses), só dos pacientes de `windows` (janela inteira nos dados; ver
-        HospitalizationBuilder.window_ends). Recortes do item: geral, em_internacao, fora_internacao."""
+        HospitalizationBuilder.window_ends). Todos são internados: geral e o item (na internação ou fora)."""
         v = usable(items)
         v = v[v["id_pessoa"].isin(self.all_cancer).to_numpy()]
         v = v[HospitalizationBuilder.in_window(v, windows)]
@@ -151,8 +153,8 @@ class ProviderProcedureBuilder:
         pm = v.groupby([*keys, "em_internacao"]).agg(custo=("custo", "sum"), n_itens=("custo", "size")).reset_index()
         general = pm.groupby(keys)[["custo", "n_itens"]].sum().reset_index()
         inside = pm["em_internacao"].to_numpy(dtype=bool)
-        cuts = {"geral": general, "em_internacao": pm[inside].drop(columns="em_internacao"),
-                "fora_internacao": pm[~inside].drop(columns="em_internacao")}
+        cuts = {"geral": general, "internado_na_internacao": pm[inside].drop(columns="em_internacao"),
+                "internado_fora_internacao": pm[~inside].drop(columns="em_internacao")}
         by_cut = pd.concat([d.assign(recorte=c) for c, d in cuts.items() if len(d)], ignore_index=True)
         level = pd.concat([by_cut[by_cut["id_pessoa"].isin(ids).to_numpy()].assign(cancer=cancer)
                            for cancer, ids in self.cancer_groups.items()], ignore_index=True)

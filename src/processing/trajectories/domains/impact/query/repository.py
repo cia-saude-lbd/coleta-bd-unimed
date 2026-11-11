@@ -38,7 +38,7 @@ class ImpactRepository:
                            cod=None, years=None):
         """Prestador x procedimento x período: custo total, pacientes, custo médio por paciente e desvio,
         custo médio por item e itens por paciente. period="window": a janela de N meses a partir da 1ª
-        internação (sem anos; recortes geral, em_internacao e fora_internacao)."""
+        internação (sem anos; recortes geral, internado_na_internacao e internado_fora_internacao)."""
         if period == "window":
             files = [f for f in [self.layout.provider_procedure(view, "window")] if f.exists()]
         else:
@@ -72,6 +72,11 @@ class ImpactRepository:
         """Base do Sankey dos prestadores: paciente x período em volta da 1ª internação x prestador (custo)."""
         f = self.layout.sankey(view)
         return pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=SANKEY_COLUMNS)
+
+    def has_current_cuts(self):
+        """Os recortes são os de agora (paciente e, do internado, o item)? Processamentos de antes de
+        2026-11-11 tinham em_internacao/fora_internacao com todos os pacientes."""
+        return "internado_na_internacao" in self.manifest["config"].get("recortes", [])
 
     def has_window(self):
         """O processamento tem a janela da internação e o Sankey (feito depois de 2026-11-09)?"""

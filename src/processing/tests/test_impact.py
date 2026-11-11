@@ -12,7 +12,8 @@ from trajectories.domains.cost.pipeline import CostPipeline
 from trajectories.domains.impact.build.providers import ProviderReducer
 from trajectories.domains.impact.pipeline import ImpactPipeline
 from trajectories.domains.impact.query.analysis import (ProviderSankey, cut_comparison, hospitalization_summary,
-                                                        procedure_options, procedure_providers, provider_presence)
+                                                        price_quantity_figure, procedure_options,
+                                                        procedure_providers, provider_presence)
 from trajectories.domains.impact.query.repository import ImpactRepository
 
 GLUCOSE, BIOPSY = "40302040", "40601110"
@@ -65,13 +66,23 @@ def test_variability_between_providers(impact):
 
 
 def test_hospitalization_cuts(impact):
+    """Dois filtros em cascata: o paciente (não internado, internado) e, só do internado, o item."""
+    assert impact.manifest["config"]["recortes"] == ["geral", "paciente_nao_internado", "paciente_internado",
+                                                     "internado_na_internacao", "internado_fora_internacao"]
     month = pd.Timestamp("2020-01-01")
-    inside = impact.provider_procedure("month", cut="em_internacao", cod=BIOPSY)
+    inside = impact.provider_procedure("month", cut="internado_na_internacao", cod=BIOPSY)
     assert inside["mes"].tolist() == [month] and inside["n_itens"].tolist() == [2]
     assert inside["custo_total"].tolist() == [20]
-    assert impact.provider_procedure("month", cut="fora_internacao", cod=BIOPSY).empty
+    assert impact.provider_procedure("month", cut="internado_fora_internacao", cod=BIOPSY).empty
     assert len(impact.provider_procedure("month", cut="paciente_internado", cod=BIOPSY)) == 1
     assert impact.provider_procedure("month", cut="paciente_nao_internado", cod=BIOPSY).empty
+    # fora da internação = o ambulatório de quem JÁ FOI internado: a tomografia de dez/2019 do paciente 1 entra;
+    # a glicose dos pacientes 2 e 4 (nunca internados) não entra, só em "não internado"
+    TOMOGRAPHY = "41001060"
+    out = impact.provider_procedure("year", cut="internado_fora_internacao", cod=TOMOGRAPHY)
+    assert out["id_prestador"].tolist() == [99] and out["custo_total"].tolist() == [10]
+    assert impact.provider_procedure("year", cut="internado_fora_internacao", cod=GLUCOSE).empty
+    assert set(impact.provider_procedure("year", cut="paciente_nao_internado", cod=GLUCOSE)["id_prestador"]) == {77, 99}
 
 
 def test_items_without_provider_are_counted(impact):
@@ -118,8 +129,8 @@ def test_window_after_first_hospitalization(impact_window):
     w = r.provider_procedure("window")
     assert w[["id_prestador", "cod_prod_med", "custo_total", "n_itens"]].values.tolist() == [[99, BIOPSY, 20, 2]]
     assert w["janela_meses"].tolist() == [1]
-    assert r.provider_procedure("window", cut="em_internacao")["custo_total"].tolist() == [20]
-    assert r.provider_procedure("window", cut="fora_internacao").empty
+    assert r.provider_procedure("window", cut="internado_na_internacao")["custo_total"].tolist() == [20]
+    assert r.provider_procedure("window", cut="internado_fora_internacao").empty
     assert r.provider_procedure("window", view=INSTITUTION)["id_prestador"].tolist() == [500]
     assert r.variability("window").set_index("cod_prod_med").loc[BIOPSY, "n_prestadores"] == 1
     assert r.manifest["janela_internacao"] == {"meses": 1, "fim_dos_dados": "2020-02-29",
@@ -145,9 +156,11 @@ def test_provider_sankey_around_the_first_hospitalization(impact_window):
 
 def test_comparison_between_cuts_and_price_x_quantity(impact):
     c = cut_comparison(impact, "year", "requisitante", year=2019, min_providers=2).set_index("cod_prod_med")
-    glucose = c.loc[GLUCOSE]                       # pacientes 2 (prestador 99) e 4 (77), fora da internação
-    assert glucose["n_prestadores"] == 2 and glucose["custo_medio_paciente_fora_internacao"] == 10
-    assert pd.isna(glucose["custo_medio_paciente_em_internacao"]) and glucose["procedimento"] == "GLICOSE"
+    glucose = c.loc[GLUCOSE]                       # pacientes 2 (prestador 99) e 4 (77), nunca internados
+    assert glucose["n_prestadores"] == 2 and glucose["custo_medio_paciente_nao_internado"] == 10
+    assert pd.isna(glucose["custo_medio_paciente_internado"]) and glucose["procedimento"] == "GLICOSE"
+    assert pd.isna(glucose["custo_medio_paciente_fora_internacao"])   # o "fora" é só de quem foi internado
+    assert {"razao_internado_nao_internado", "razao_na_fora_internacao"} <= set(c.columns)
     assert BIOPSY not in c.index                   # 1 prestador só
     assert list(procedure_options(impact, "year", "requisitante", year=2019)) == [GLUCOSE]
     prov = procedure_providers(impact, "year", "requisitante", GLUCOSE, year=2019)
@@ -156,6 +169,23 @@ def test_comparison_between_cuts_and_price_x_quantity(impact):
     h = hospitalization_summary(impact).set_index("cancer")
     assert h.loc["pulmao", "pacientes"] == 3 and h.loc["pulmao", "internados"] == 1
     assert h.loc["todos os pacientes", "internados"] == 2 and h.loc["todos os pacientes", "internacoes"] == 3
+
+
+def test_price_quantity_figure_ignores_extremes():
+    """Prestador com poucos pacientes fica fora do gráfico; os eixos vão do percentil 1 ao 99; todo ponto tem
+    um tamanho mínimo (senão some perto dos prestadores com milhares de pacientes)."""
+    rng = np.random.default_rng(0)
+    n = 1000
+    tab = pd.DataFrame({"id_prestador": np.arange(n), "tipo_prestador": "MEDICO COOPERADO", "especialidade": None,
+                        "n_pacientes": np.r_[np.full(10, 1), rng.integers(5, 5000, n - 10)],
+                        "itens_por_paciente": np.r_[np.full(10, 45.0), 1 + rng.exponential(0.5, n - 10)],
+                        "custo_medio_item": rng.normal(100, 10, n)})
+    tab["custo_medio_paciente"] = tab["itens_por_paciente"] * tab["custo_medio_item"]
+    fig, shown, _ = price_quantity_figure(tab, "teste", min_patients=5, max_points=300)
+    assert shown == 300 and fig.data[0].marker.sizemin == 5
+    assert fig.layout.xaxis.range[1] < 10                    # os 45 itens por paciente (1 paciente) não esticam
+    assert 50 < fig.layout.yaxis.range[0] < 100 < fig.layout.yaxis.range[1] < 150
+    assert price_quantity_figure(tab, "teste", min_patients=10_000) == (None, 0, 0)
 
 
 def test_window_needs_the_whole_window_in_the_data(impact):
@@ -200,7 +230,7 @@ def test_institution_view_sums_refunds_with_sign(impact):
 
 
 def test_institution_view_uses_the_hospitalizations(impact):
-    inside = impact.provider_procedure("month", view=INSTITUTION, cut="em_internacao", cod=BIOPSY)
+    inside = impact.provider_procedure("month", view=INSTITUTION, cut="internado_na_internacao", cod=BIOPSY)
     assert inside["id_prestador"].tolist() == [500] and inside["custo_total"].tolist() == [150]
     prov = impact.providers(INSTITUTION).set_index("id_prestador")
     assert prov.loc[600, "tipo_prestador"] == "LABORATORIO" and prov.loc[600, "n_pacientes"] == 1

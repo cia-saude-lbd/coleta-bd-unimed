@@ -48,7 +48,7 @@ def test_impact_tabs(folders, monkeypatch):
         next(n for n in at.number_input if n.key == key).set_value(2)
     at.run()
     assert not at.exception, at.exception
-    table = next(d.value for d in at.dataframe if "razao_custo_em_internacao_fora_internacao" in d.value.columns)
+    table = next(d.value for d in at.dataframe if "razao_na_fora_internacao" in d.value.columns)
     assert table["cod_prod_med"].tolist() == ["40302040"]           # glicose: 2 prestadores em 2019
     year.set_value(2020).run()
     assert not at.exception, at.exception
@@ -73,6 +73,23 @@ def test_impact_tabs_switch_view_and_window(folders, monkeypatch):
     node = next(s for s in at.selectbox if s.key == "sk::no")
     node.set_value("tipo_prestador").run()
     assert not at.exception, at.exception
+
+
+def test_cascading_cut_filters(folders, monkeypatch):
+    """Prestador x procedimento: o filtro dos itens só se escolhe quando o paciente é "internado"."""
+    at = _open(monkeypatch, *folders)
+    assert any(s.key == "pp::itens_todos" and s.disabled for s in at.selectbox)       # paciente: todos
+    patient = next(s for s in at.selectbox if s.key == "pp::paciente")
+    patient.set_value("paciente_internado").run()
+    assert not at.exception, at.exception
+    items = next(s for s in at.selectbox if s.key == "pp::itens")
+    assert items.options == ["todos os itens", "feitos na internação", "feitos fora da internação"]
+    items.set_value("internado_na_internacao").run()
+    assert not at.exception, at.exception
+    patient = next(s for s in at.selectbox if s.key == "pp::paciente")
+    patient.set_value("paciente_nao_internado").run()
+    assert not at.exception, at.exception
+    assert not any(s.key == "pp::itens" for s in at.selectbox)
 
 
 def test_without_impact_processing(folders, monkeypatch):

@@ -3,7 +3,8 @@
 Código da [TAREFA_PREVISAO_PACIENTE_PROCEDIMENTO.md](TAREFA_PREVISAO_PACIENTE_PROCEDIMENTO.md) (a
 "tarefa 2"). A série continua sendo **o custo mensal de cada paciente**, a mesma da tarefa 1. A
 novidade é que o modelo também vê **quantos procedimentos de cada rótulo o paciente teve até a data
-de corte**. **Os dois cenários continuam.**
+de corte**, e as **variáveis auxiliares** do paciente: **sexo, idade e tipo de câncer** (seção 2.1).
+**Os dois cenários continuam.**
 
 > **As contagens nunca são previstas.** O modelo prevê o custo dos meses depois do corte usando só
 > o que o paciente teve até o corte. Por isso só entram os modelos que aceitam variáveis conhecidas
@@ -127,7 +128,8 @@ def direct_table(panel, counts, cut, horizon, lags=12):
             if target > last:                                          # ainda não aconteceu no corte
                 break
             y = panel["custo"].xs(target, level="mes").reindex(X.index)
-            parts.append(X.assign(h=h, mes_do_ano=target.month, alvo=y.to_numpy()))
+            parts.append(add_aux(X.assign(h=h, mes_do_ano=target.month), target)     # seção 2.1
+                         .assign(alvo=y.to_numpy()))
     return pd.concat(parts)
 
 
@@ -145,7 +147,8 @@ def predict_direct(model, panel, counts, cut, horizon, lags=12):
     parts = []
     for h in range(1, horizon + 1):
         target = first + pd.DateOffset(months=h)
-        prev = model.predict(X.assign(h=h, mes_do_ano=target.month).to_numpy(dtype=float)).clip(min=0)
+        Xh = add_aux(X.assign(h=h, mes_do_ano=target.month), target)                   # seção 2.1
+        prev = model.predict(Xh.to_numpy(dtype=float)).clip(min=0)
         parts.append(pd.DataFrame({"id_pessoa": X.index, "mes": target, "previsto": prev}))
     return pd.concat(parts, ignore_index=True)
 
@@ -154,7 +157,7 @@ def feature_names(lags=12):
     """Os nomes das colunas, na ordem em que entram no modelo (para importância e SHAP)."""
     return ([f"custo_lag{k}" for k in range(lags, 0, -1)] + ["custo_media_12m", "meses_de_serie"]
             + [f"n_{w}_{r}" for w in [*(f"{w}m" for w in WINDOWS), "total"] for r in LABELS]
-            + ["h", "mes_do_ano"])
+            + ["h", "mes_do_ano"] + AUX + ["idade"])
 ```
 
 - A coluna `n_12m_quimioterapia` é o nº de itens de quimioterapia nos 12 meses até o corte; o mesmo
@@ -164,6 +167,39 @@ def feature_names(lags=12):
   31/12/2016): olhem o erro por ano do horizonte.
 - No `sentinela`, quase não há pacientes com 24 meses de série nos cortes de treino mais antigos: o
   treino do horizonte de 5 anos é pequeno nesse cenário.
+
+### 2.1 As variáveis auxiliares: sexo, idade e tipo de câncer
+
+Vêm de `pacientes.parquet`. **Não são vazamento**: o valor delas no futuro já é conhecido na data de
+corte. O sexo e o câncer não mudam; a idade muda, mas se calcula pela data de nascimento para
+**qualquer** mês. Por isso a idade entra **no mês previsto** de cada linha (muda com `h`), e o sexo e o
+câncer são iguais em todas as linhas do paciente.
+
+```python
+AUX = ["sexo", "cancer_pulmao", "cancer_prostata", "cancer_colorretal"]     # fixos; a idade vem à parte
+
+aux = pd.read_parquet(COST / "pacientes.parquet", columns=["id_pessoa", "sexo", "data_nascimento", *AUX[1:]],
+                      filters=[("id_pessoa", "in", list(STARTS["plano"].index))]).set_index("id_pessoa")
+aux["sexo"] = aux["sexo"].map({"M": 1.0, "F": 0.0})      # "I" (indeterminado, ~1%) e vazio -> NaN
+aux[AUX[1:]] = aux[AUX[1:]].astype("float")              # 1 = tem o câncer (pode ter mais de um)
+aux["data_nascimento"] = pd.to_datetime(aux["data_nascimento"])
+print("sem sexo:", aux["sexo"].isna().sum(), "| sem data de nascimento:", aux["data_nascimento"].isna().sum())
+
+
+def add_aux(X, target):
+    """X (1 linha por paciente) + sexo, os 3 cânceres e a idade, em anos, no mês previsto `target`."""
+    p = aux.reindex(X.index)
+    idade = (target - p["data_nascimento"]).dt.days / 365.25
+    return X.assign(**{c: p[c].to_numpy() for c in AUX}, idade=idade.to_numpy())
+```
+
+- `direct_table` e `predict_direct` (acima) já chamam `add_aux`: rodem este bloco **antes** de
+  treinar (seção 3). As colunas entram no fim, depois de `h` e `mes_do_ano` (`feature_names` já as
+  inclui).
+- Paciente sem sexo ou sem data de nascimento fica com vazio (`NaN`): as árvores e o TabPFN lidam com
+  isso. Anotem quantos são (o `print` acima).
+- **Confiram:** numa `direct_table`, a `idade` de um paciente cresce com `h` (1/12 de ano por mês) e
+  `sexo` e `cancer_*` são iguais em todas as linhas dele.
 
 ## 3. Treinar e prever
 
@@ -188,7 +224,7 @@ pred.to_parquet(f"previsoes_lightgbm_{SCENARIO}_{MONTHS}m_contagens.parquet", in
 
 - `pred` já está no formato padrão (seção 4.6 do tutorial da tarefa 1): entra direto nas seções 4.7 e 4.8 do tutorial da tarefa 1.
 - Os modelos treinam com `clone(...)`, sem estado de uma rodada para outra.
-- O TabPFN aceita até 500 colunas; com ~40 rótulos são ~140.
+- O TabPFN aceita até 500 colunas; com 43 rótulos são 150 (com as 5 das variáveis auxiliares).
 
 ## 4. Timestral com as contagens (covariáveis do passado)
 
@@ -208,14 +244,32 @@ def past_counts(train, counts):
     return np.log1p(arr)
 
 
+def past_aux(train):
+    """As variáveis auxiliares (seção 2.1) nos mesmos pacientes e meses de `train`: sexo e câncer constantes
+    e a idade de cada mês (NaN antes do início da série): (pacientes, 5, meses)."""
+    m = train["custo"].unstack("mes").sort_index(axis=1)
+    p = aux.reindex(m.index)
+    outside = m.isna().to_numpy()                                      # meses antes do início da série
+    series = [np.repeat(p[c].to_numpy(np.float32)[:, None], m.shape[1], axis=1) for c in AUX]
+    months = m.columns.to_numpy()
+    idade = (months[None, :] - p["data_nascimento"].to_numpy()[:, None]) / np.timedelta64(1, "D") / 365.25
+    series.append(idade.astype(np.float32))
+    arr = np.stack(series, axis=1)
+    arr[np.repeat(outside[:, None, :], arr.shape[1], axis=1)] = np.nan
+    return arr
+
+
 y_train = history(panel, CUTOFF)
-pred = (timestral_all(y_train, END, past=past_counts(y_train, cnt))
+past = np.concatenate([past_counts(y_train, cnt), past_aux(y_train)], axis=1)   # rótulos + 5 auxiliares
+pred = (timestral_all(y_train, END, past=past)
         .assign(modelo="timestral_28m", cenario=SCENARIO, corte=CUTOFF, horizonte=f"{MONTHS}m"))
 pred.to_parquet(f"previsoes_timestral_{SCENARIO}_{MONTHS}m_contagens.parquet", index=False)
 ```
 
 - É o mesmo `timestral_all` da tarefa 1 (seção 5.4 do tutorial da tarefa 1); só muda o `past=`. Assim a diferença entre as
-  duas tarefas, no Timestral, vem só das contagens.
+  duas tarefas, no Timestral, vem só das contagens e das variáveis auxiliares.
+- As variáveis auxiliares entram como mais covariáveis do passado: o sexo e o câncer repetidos em todos
+  os meses e a idade de cada mês.
 - A matriz de contagens tem pacientes × rótulos × meses: na base inteira, alguns GB de memória. Se
   faltar memória, montem `past_counts` por lote de pacientes.
 
@@ -263,7 +317,8 @@ grid.to_csv("hiperparametros_lightgbm_contagens.csv", index=False)     # a 1ª l
 - TabPFN: a grade é só `lags` (3, 6, 12): `validate_direct(lambda: SampledTabPFN(), lags)`.
 - Timestral: a grade é o tamanho do modelo (28M, 209M). No laço de `validate_direct`, troquem as
   linhas do `model` e do `pred` por
-  `hist = history(panel, cut)` e `pred = timestral_all(hist, end, model=..., past=past_counts(hist, cnt))`.
+  `hist = history(panel, cut)` e
+  `pred = timestral_all(hist, end, model=..., past=np.concatenate([past_counts(hist, cnt), past_aux(hist)], axis=1))`.
 - As regras de 3 anos, 5 anos, teste extra e datas cheias são as da seção 5.5 do tutorial da tarefa 1.
 
 ## 6. Métricas, comparação com a tarefa 1 e os procedimentos que mais pesam
@@ -287,7 +342,7 @@ rótulo (as 3 janelas juntas):
 imp = pd.Series(model.feature_importances_, index=feature_names(12))
 by_label = imp.filter(regex="^n_").groupby(lambda c: c.split("_", 2)[2]).sum()
 print(by_label.sort_values(ascending=False).head(15))
-print(imp.drop(imp.filter(regex="^n_").index).sort_values(ascending=False))   # custo, h e mês do ano
+print(imp.drop(imp.filter(regex="^n_").index).sort_values(ascending=False))   # custo, h, mês do ano e auxiliares
 
 # SHAP: shap.TreeExplainer(model), com as colunas nomeadas por feature_names(12)
 ```
