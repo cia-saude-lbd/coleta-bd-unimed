@@ -148,9 +148,24 @@ partes:
 | o **custo médio por item** é parecido, mas X faz **mais itens por paciente** | **quantidade** (manejo: X pede/faz mais) |
 | os **itens por paciente** são parecidos, mas o **custo médio por item** de X é maior | **preço** (X cobra mais por item) |
 
-No gráfico: **eixo horizontal = quantidade**, **eixo vertical = preço**, **tamanho = pacientes**. Pontos à
-direita fazem mais itens por paciente; pontos mais altos cobram mais por item. As linhas tracejadas são as
-medianas de todos os prestadores com o mínimo de pacientes.
+O gráfico é de **x e y**, e **cada ponto é um prestador**:
+- **eixo horizontal (x) = quantidade**: itens por paciente. Mais à direita = faz mais itens por paciente;
+- **eixo vertical (y) = preço**: custo médio por item. Mais alto = cobra mais por item;
+- **tamanho** = nº de pacientes do prestador.
+
+As **duas linhas tracejadas não são pontos**: são as **medianas** de todos os prestadores com o mínimo de
+pacientes (o valor está escrito em cada uma). Elas dividem o gráfico em 4 partes:
+
+| Onde está o ponto | O prestador... |
+|---|---|
+| à direita da linha vertical | faz **mais itens** por paciente que a maioria |
+| acima da linha horizontal | cobra **mais por item** que a maioria |
+| à direita e acima | as duas coisas |
+
+Em procedimento de **valor de tabela** (ex.: a consulta do profissional, R$ 113,04 em 2024), o preço é o
+mesmo para todos e a diferença entre os prestadores é só de **quantidade**. Aí, no lugar do preço x
+quantidade, aparece um **histograma dos itens por paciente**: cada barra = quantos prestadores fazem aquela
+quantidade. Na **instituição** (recebedor) o preço costuma variar, porque cada uma tem o seu contrato.
 
 Um procedimento comum (ex.: consulta) tem milhares de prestadores, e o gráfico vira uma nuvem. Por isso ele
 mostra uma **faixa do ranking** do custo médio por paciente: por padrão os **50 mais caros**. Mova a faixa

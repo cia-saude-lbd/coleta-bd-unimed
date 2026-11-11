@@ -31,7 +31,9 @@ def _metric(at, label):
 def test_cost_app_tabs_and_cost_by_cancer(cost, monkeypatch):
     at = _open(cost, monkeypatch)
     labels = [t.label for t in at.tabs]           # as abas internas do paciente ficam dentro de "Paciente"
-    assert labels[:3] == ["Introdução", "Custo por câncer", "Paciente"] and "Limpeza dos dados" in labels
+    assert labels[:4] == ["Introdução", "PP1 · Custo por câncer e paciente", "Custo por câncer", "Paciente"]
+    assert labels.index("PP2 · Impacto dos prestadores") > labels.index("Paciente")    # seções: PP1, PP2
+    assert labels[-1] == "Limpeza dos dados"                                         # fora das seções
     assert "Sankey" not in labels
     assert len(at.get("plotly_chart")) >= 2                     # custo por câncer + paciente
     summary = next(d.value for d in at.dataframe if "pacientes" in d.value.columns and "cancer" in d.value.columns)

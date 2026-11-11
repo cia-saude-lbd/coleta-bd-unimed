@@ -8,7 +8,7 @@
 import pandas as pd
 
 from trajectories.config.storage import IMPACT_PERIOD_COLUMN
-from trajectories.core.formatting import thousands
+from trajectories.core.formatting import br_number, thousands
 from trajectories.domains.clinical.query.sankey import SankeyAnalysis
 from trajectories.domains.cost.build.series import ALL_CANCERS
 
@@ -100,6 +100,8 @@ def eligible_providers(providers, min_patients=5):
     for c in (x, y, "n_pacientes", "custo_medio_paciente"):
         p[c] = pd.to_numeric(p[c], errors="coerce").astype(float)
     p = p[(p["n_pacientes"] >= min_patients) & p[x].notna() & p[y].notna()]
+    # o preço vem de custo ÷ itens: 113,04 pode sair 113,04000000000001 e o eixo dava zoom nessa diferença
+    p[y] = p[y].round(2)
     return p.sort_values(["custo_medio_paciente", "id_prestador"], ascending=[False, True], kind="stable")
 
 
@@ -128,7 +130,8 @@ def price_quantity_figure(providers, title, min_patients=5, rank=(1, DEFAULT_RAN
     for c in (x, y):       # do percentil 1 ao 99 (e a mediana de todos), com 10% de folga de cada lado
         lo = min(float(p[c].quantile(0.01)), medians[c])
         hi = max(float(p[c].quantile(0.99)), medians[c])
-        pad = 0.1 * (hi - lo) or 0.1 * abs(hi) or 1.0
+        # folga mínima de 5% do valor: com todos (quase) iguais, o eixo não dá zoom em diferenças de centavos
+        pad = max(0.1 * (hi - lo), 0.05 * max(abs(lo), abs(hi))) or 1.0
         lim[c] = (lo - pad, hi + pad)
     outside = int(((p[x] > lim[x][1]) | (p[y] > lim[y][1]) | (p[x] < lim[x][0]) | (p[y] < lim[y][0])).sum())
     fig = px.scatter(p, x=x, y=y, size="n_pacientes", size_max=28, color="tipo", hover_name="prestador",
@@ -140,11 +143,46 @@ def price_quantity_figure(providers, title, min_patients=5, rank=(1, DEFAULT_RAN
                      range_x=list(lim[x]), range_y=list(lim[y]), title=title)
     # sem o mínimo, o prestador com poucos pacientes fica menor que 1 pixel perto dos com milhares
     fig.update_traces(marker=dict(sizemin=5, opacity=0.65, line=dict(width=0.5, color="rgba(0,0,0,0.4)")))
-    fig.add_vline(x=medians[x], line_dash="dash", line_color="gray")
-    fig.add_hline(y=medians[y], line_dash="dash", line_color="gray")
+    # as linhas tracejadas são as medianas (não um ponto): o valor escrito em cada uma
+    fig.add_vline(x=medians[x], line_dash="dash", line_color="gray", annotation_position="top right",
+                  annotation_text=f"mediana: {br_number(medians[x], 1)} itens por paciente")
+    fig.add_hline(y=medians[y], line_dash="dash", line_color="gray", annotation_position="bottom left",
+                  annotation_text=f"mediana: {br_number(medians[y], 2, 'R$ ')} por item")
     fig.update_layout(separators=PLOTLY_SEPARATORS, height=550, legend_title_text="tipo",
-                      yaxis=dict(showticklabels=True, tickprefix="R$ "), xaxis=dict(showticklabels=True))
+                      yaxis=dict(showticklabels=True, tickformat=",.2f", automargin=True),
+                      xaxis=dict(showticklabels=True, automargin=True))
     return fig, len(p), outside
+
+
+def quantity_histogram(providers, title, min_patients=5):
+    """Preço de tabela (o mesmo para todos): o eixo do preço não diz nada, então mostra só a quantidade.
+    Histograma dos itens por paciente dos prestadores com pelo menos `min_patients` pacientes (altura = nº de
+    prestadores), com a mediana. Devolve (figura ou None, nº de prestadores, preço por item)."""
+    import plotly.express as px
+
+    from trajectories.core.formatting import PLOTLY_SEPARATORS
+    x = "itens_por_paciente"
+    every = eligible_providers(providers, min_patients)
+    if every.empty:
+        return None, 0, None
+    price = float(every["custo_medio_item"].median())
+    fig = px.histogram(every, x=x, nbins=min(60, max(10, len(every) // 5)), title=title,
+                       labels={x: "itens por paciente (quantidade)"})
+    fig.update_traces(marker=dict(line=dict(width=0.5, color="rgba(0,0,0,0.4)")))
+    fig.add_vline(x=every[x].median(), line_dash="dash", line_color="gray", annotation_position="top right",
+                  annotation_text=f"mediana: {br_number(every[x].median(), 1)} itens por paciente")
+    fig.update_layout(separators=PLOTLY_SEPARATORS, height=450, bargap=0.05,
+                      yaxis=dict(title_text="nº de prestadores", showticklabels=True),
+                      xaxis=dict(showticklabels=True))
+    return fig, len(every), price
+
+
+def fixed_price(providers, min_patients=5, tolerance=0.05):
+    """True se o preço por item quase não muda entre os prestadores (percentil 90 ÷ 10 abaixo de 1 +
+    `tolerance`), como a consulta, de valor de tabela: aí a diferença de custo é de quantidade."""
+    price = eligible_providers(providers, min_patients)["custo_medio_item"]
+    lo, hi = price.quantile(0.1), price.quantile(0.9)
+    return bool(len(price) > 1 and lo > 0 and hi / lo < 1 + tolerance)
 
 
 def cancer_masks(patients):

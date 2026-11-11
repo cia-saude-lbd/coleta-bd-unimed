@@ -1,9 +1,10 @@
 """Explorador de custo (Streamlit). Abrir com `python main.py cost app`.
 Aba Introdução: como o custo é calculado, grupos, cuidados.
-Aba Custo por câncer: custo de todos os pacientes de cada câncer, mês a mês ou ano a ano.
-Aba Paciente: escolher um paciente; custo por mês ou ano, séries e procedimentos.
-Abas do impacto dos prestadores (PP2; leem o processamento de impacto, IMPACTOS_PASTA): Variabilidade entre
-prestadores, Prestador x procedimento, Internações e Sankey de prestadores.
+Seção PP1 (custo por câncer e paciente):
+- Custo por câncer: custo de todos os pacientes de cada câncer, mês a mês ou ano a ano;
+- Paciente: escolher um paciente; custo por mês ou ano, séries e procedimentos.
+Seção PP2 (impacto dos prestadores; lê o processamento de impacto, IMPACTOS_PASTA): Internações,
+Variabilidade entre prestadores, Sankey de prestadores e Prestador x procedimento.
 Aba Limpeza dos dados: o que foi descartado no processamento.
 
 Tudo vem pronto de series/ (gravado no processamento); o app só lê. Cada aba é um fragment e
@@ -130,8 +131,15 @@ if not repo.has_series:
                "`python main.py cost process --patients-only` (não relê a view requisitante).")
     st.stop()
 
-tab_intro, tab_cancer, tab_patient, *tab_impact, tab_cleaning = st.tabs(
-    ["Introdução", "Custo por câncer", "Paciente", *impact_tabs.TABS, "Limpeza dos dados"])
+# Seções: PP1 (custo por câncer e por paciente) e PP2 (impacto dos prestadores), cada uma com as suas abas;
+# a Introdução e a Limpeza dos dados ficam fora
+SECTIONS = {"pp1": "PP1 · Custo por câncer e paciente", "pp2": "PP2 · Impacto dos prestadores"}
+tab_intro, tab_pp1, tab_pp2, tab_cleaning = st.tabs(
+    ["Introdução", SECTIONS["pp1"], SECTIONS["pp2"], "Limpeza dos dados"])
+with tab_pp1:
+    tab_cancer, tab_patient = st.tabs(["Custo por câncer", "Paciente"])
+with tab_pp2:
+    tab_impact = st.tabs(list(impact_tabs.TABS))
 
 with tab_intro:
     intro(man)

@@ -9,7 +9,7 @@ from trajectories.domains.cost.pipeline import CostPipeline
 from trajectories.domains.impact.pipeline import ImpactPipeline
 
 APP = str(Path(__file__).resolve().parents[1] / "trajectories" / "domains" / "cost" / "interface" / "app.py")
-IMPACT_TABS = ["Variabilidade entre prestadores", "Prestador × procedimento", "Internações", "Sankey de prestadores"]
+IMPACT_TABS = ["Internações", "Variabilidade entre prestadores", "Sankey de prestadores", "Prestador × procedimento"]
 
 
 @pytest.fixture
@@ -35,9 +35,11 @@ def _open(monkeypatch, cost, impact=None):
 def test_impact_tabs(folders, monkeypatch):
     at = _open(monkeypatch, *folders)
     labels = [t.label for t in at.tabs]           # inclui as abas internas da aba Paciente
-    assert labels[:3] == ["Introdução", "Custo por câncer", "Paciente"]
+    assert labels[:4] == ["Introdução", "PP1 · Custo por câncer e paciente", "Custo por câncer", "Paciente"]
+    pp2 = labels.index("PP2 · Impacto dos prestadores")                # as abas do impacto dentro da PP2
+    assert labels[pp2 + 1:pp2 + 1 + len(IMPACT_TABS)] == IMPACT_TABS
     assert [l for l in labels if l in IMPACT_TABS] == IMPACT_TABS
-    assert labels.index("Limpeza dos dados") > labels.index("Sankey de prestadores")
+    assert labels.index("Limpeza dos dados") > labels.index("Prestador × procedimento")
     expanders = [e.label for e in at.expander]
     assert "Como usar e como ler a variabilidade entre prestadores" in expanders
     assert "Como ler: preço x quantidade" in expanders and "Como usar e como ler o Sankey dos prestadores" in expanders

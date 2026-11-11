@@ -1,5 +1,5 @@
-"""Abas do impacto dos prestadores (PP2) no app de custo: Variabilidade entre prestadores, Prestador x
-procedimento, Internações e Sankey de prestadores. Só leem o processamento de impacto (IMPACTOS_PASTA, ou a
+"""Abas do impacto dos prestadores (PP2) no app de custo: Internações, Variabilidade entre prestadores,
+Sankey de prestadores e Prestador x procedimento. Só leem o processamento de impacto (IMPACTOS_PASTA, ou a
 pasta "impactos" ao lado da de custos). Tudo que o usuário vê fica em português."""
 import os
 from pathlib import Path
@@ -17,7 +17,8 @@ from trajectories.domains.impact.interface.intro import (COLUMN_HELP, cut_help, 
 from trajectories.domains.impact.query.analysis import (CANCERS, DEFAULT_RANK, ITEM_FILTER, NODES,
                                                         PATIENT_FILTER, RATIOS, VIEW_LABEL,
                                                         ProviderSankey, cancer_masks, cut_comparison,
-                                                        eligible_providers, hospitalization_summary,
+                                                        eligible_providers, fixed_price, hospitalization_summary,
+                                                        quantity_histogram,
                                                         price_quantity_figure,
                                                         procedure_options, procedure_providers, provider_presence)
 from trajectories.domains.impact.query.repository import ImpactRepository
@@ -254,6 +255,20 @@ def providers_tab(folder, version):
         help="Prestador com 1 ou 2 pacientes tem valores extremos e espreme o gráfico. A tabela abaixo "
              "mostra todos."))
     n_eligible = len(eligible_providers(tab, min_patients))
+    if fixed_price(tab, min_patients):
+        # preço de tabela (ex.: consulta do profissional): o eixo do preço não diz nada, só a quantidade
+        fig, n, price = quantity_histogram(tab, f"{opts[cod]} — quantos itens por paciente cada prestador faz",
+                                           min_patients)
+        st.info(f"Neste procedimento o **preço por item é o mesmo** para todos os prestadores "
+                f"({br_number(price, 2, 'R$ ')}, valor de tabela). A diferença de custo entre eles é só de "
+                "**quantidade**, então em vez do preço x quantidade o gráfico mostra quantos itens por "
+                "paciente cada prestador faz.")
+        st.plotly_chart(fig, width="stretch")
+        st.caption(f"{thousands(n)} prestadores com {thousands(min_patients)} pacientes ou mais. Cada barra = "
+                   "quantos prestadores fazem aquela quantidade de itens por paciente. Os da direita fazem mais "
+                   "itens por paciente (custam mais por paciente). Tracejado: a mediana.")
+        paged_table(tab, f"pp::{f}::{cut}::{cod}", columns, FORMATS, noun="prestadores")
+        return
     rank = (1, n_eligible)
     if n_eligible > 1:
         # a chave muda com o procedimento e o filtro: a faixa volta para os mais caros
@@ -348,8 +363,8 @@ def sankey_tab(folder, version):
         col.dataframe(styled(part, FORMATS), hide_index=True, width="stretch", column_config=columns(part, FORMATS))
 
 
-TABS = {"Variabilidade entre prestadores": variability_tab, "Prestador × procedimento": providers_tab,
-        "Internações": hospitalizations_tab, "Sankey de prestadores": sankey_tab}
+TABS = {"Internações": hospitalizations_tab, "Variabilidade entre prestadores": variability_tab,
+        "Sankey de prestadores": sankey_tab, "Prestador × procedimento": providers_tab}
 
 
 def render(name, cost_folder, code_version):

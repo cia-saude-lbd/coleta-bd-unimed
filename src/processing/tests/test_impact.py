@@ -12,7 +12,8 @@ from trajectories.domains.cost.pipeline import CostPipeline
 from trajectories.domains.impact.build.providers import ProviderReducer
 from trajectories.domains.impact.pipeline import ImpactPipeline
 from trajectories.domains.impact.query.analysis import (ProviderSankey, cut_comparison, hospitalization_summary,
-                                                        eligible_providers, price_quantity_figure,
+                                                        eligible_providers, fixed_price, price_quantity_figure,
+                                                        quantity_histogram,
                                                         procedure_options,
                                                         procedure_providers, provider_presence)
 from trajectories.domains.impact.query.repository import ImpactRepository
@@ -200,6 +201,29 @@ def test_price_quantity_figure_shows_a_range_of_the_most_expensive():
     fig, shown, _ = price_quantity_figure(tab, "teste", rank=(51, 60))
     assert shown == 10 and sorted(fig.data[0].y) == [float(v) for v in range(141, 151)]
     assert price_quantity_figure(tab, "teste", rank=(300, 310)) == (None, 0, 0)
+    assert not fixed_price(tab)                                   # preço de 1 a 200
+    assert fixed_price(tab.assign(custo_medio_item=100.0))        # valor de tabela: só a quantidade varia
+    notes = [a.text for a in fig.layout.annotations]              # as medianas escritas nas linhas
+    assert any("itens por paciente" in t for t in notes) and any("por item" in t for t in notes)
+
+
+def test_price_quantity_figure_same_price_is_one_line():
+    """Consulta: todos pagaram R$ 113,04, mas custo ÷ itens tem resto de arredondamento (113,04000000000001).
+    Os pontos ficam numa linha só, e o eixo não dá zoom na diferença de 0,00000000000001."""
+    items = np.array([3482, 661, 1781, 509, 818, 800, 626, 1099, 784, 789])
+    tab = pd.DataFrame({"id_prestador": np.arange(10), "tipo_prestador": "MEDICO COOPERADO", "especialidade": None,
+                        "n_pacientes": 100, "n_itens": items, "custo_total": items * 113.04})
+    tab["custo_medio_item"] = tab["custo_total"] / tab["n_itens"]
+    tab["itens_por_paciente"] = tab["n_itens"] / tab["n_pacientes"]
+    tab["custo_medio_paciente"] = tab["custo_total"] / tab["n_pacientes"]
+    fig, shown, outside = price_quantity_figure(tab, "consulta")
+    assert set(fig.data[0].y) == {113.04} and outside == 0
+    low, high = fig.layout.yaxis.range
+    assert low < 110 and high > 116                    # folga de 5%: a linha fica no meio do gráfico
+    assert fixed_price(tab)
+    hist, n, price = quantity_histogram(tab, "consulta")   # no app, o preço de tabela vira o histograma
+    assert n == 10 and price == 113.04 and hist.data[0].type == "histogram"
+    assert quantity_histogram(tab, "consulta", min_patients=1_000) == (None, 0, None)
 
 
 def test_window_needs_the_whole_window_in_the_data(impact):
