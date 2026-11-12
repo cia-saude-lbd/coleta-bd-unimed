@@ -53,6 +53,15 @@ def test_impact_tabs(folders, monkeypatch):
     assert not at.exception, at.exception
     table = next(d.value for d in at.dataframe if "razao_na_fora_internacao" in d.value.columns)
     assert table["cod_prod_med"].tolist() == ["40302040"]           # glicose: 2 prestadores em 2019
+    # a variabilidade em três tabelas, cada uma só com as suas colunas
+    var = [d.value for d in at.dataframe if "procedimento" in d.value.columns and "cod_prod_med" in d.value.columns
+           and any(c.startswith(("cv_", "razao_")) for c in d.value.columns)]
+    assert len(var) == 3
+    general, patient, inpatient = var
+    assert "cv_entre_prestadores" in general and not any(c.endswith("internado") for c in general.columns)
+    assert "razao_internado_nao_internado" in patient and not any("_internacao" in c for c in patient.columns)
+    assert "razao_na_fora_internacao" in inpatient and "custo_medio_paciente_nao_internado" not in inpatient
+    assert max(len(t.columns) for t in var) <= 15
     captions = [c.value for c in at.caption]                         # 2 gráficos: o paciente e os itens
     assert any("Compare **não internado**" in c for c in captions)
     assert any("mesmo** paciente internado" in c for c in captions)
@@ -109,8 +118,8 @@ def test_variability_one_month_at_a_time(folders, monkeypatch):
     for i in range(len(month_box().options)):              # cada mês: a tabela só tem aquele mês
         month_box().select_index(i).run()
         assert not at.exception, at.exception
-        tables = [d.value for d in at.dataframe if "razao_na_fora_internacao" in d.value.columns]
-        assert all(t["mes"].nunique() == 1 for t in tables)
+        tables = [d.value for d in at.dataframe if "razao_p90_p10" in d.value.columns]   # todos os pacientes
+        assert tables and all(t["mes"].nunique() == 1 for t in tables)
 
 
 def test_providers_one_month_at_a_time(folders, monkeypatch):

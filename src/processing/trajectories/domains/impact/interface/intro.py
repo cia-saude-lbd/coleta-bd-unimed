@@ -105,13 +105,17 @@ A internação é mais cara, então a mesma variabilidade pode ter duas leituras
 As **razões** comparam o custo médio por paciente: **internado ÷ não internado** e, no internado, **na
 internação ÷ fora**.
 
-São duas comparações diferentes, por isso há **dois gráficos**:
+A aba tem **três partes**, cada uma com a sua tabela: **todos os pacientes** (a variabilidade em si: CV e
+p90/p10), depois os dois gráficos, porque são duas comparações diferentes:
 1. **O paciente** (todos × não internado × internado): cada paciente com todos os itens. Responde se o
    paciente que teve internação custa mais.
 2. **Só o internado** (todos os itens × na internação × fora): os itens do **mesmo** paciente divididos em
    dois pedaços. Cada pedaço é só uma parte do custo dele, então pode ficar bem abaixo de "todos os itens"
    (a consulta em consultório quase nunca cai num dia de internação). Na × fora só faz sentido nos
    procedimentos feitos nos dois lugares (TC, PET, radioterapia).
+
+Embaixo de cada gráfico, a tabela com só as colunas dele, os dois lados juntos: o custo médio e a razão,
+depois os pacientes, os prestadores e o CV de cada lado.
 
 Se o CV do geral é alto, mas o de cada recorte é baixo, a variabilidade vem de **misturar** pacientes e
 itens diferentes (prestadores que atendem mais internados parecem mais caros), não do prestador.

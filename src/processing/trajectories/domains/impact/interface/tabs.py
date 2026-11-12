@@ -200,37 +200,70 @@ def variability_tab(folder, version):
     for col, r in zip(m[2:], ratios):
         col.metric(ratio_label[r], br_number(tab[r].median(), 2) or "-")
 
-    # os 2 gráficos: no ano, no mês escolhido e na janela
+    # três partes, cada uma com a sua tabela: todos os pacientes, o paciente (gráfico 1) e o internado (gráfico 2)
+    fmt = {**FORMATS, **{c: "reais" for c in tab if c.startswith("custo_medio_paciente_")},
+           **{c: "inteiro" for c in tab if c.startswith(("n_pacientes_", "n_prestadores_"))},
+           **{c: "decimal" for c in tab if c.startswith(("cv_", "razao_"))}}
+    key = f"var::{f}::{min_providers}"
+    order = (" no mês escolhido" if f["period"] == "month" else "") + ", do maior custo total para o menor"
     top = tab.head(15)
+
+    st.subheader("Todos os pacientes: a variabilidade entre prestadores")
+    st.caption(f"Uma linha por procedimento{order}. O **CV** e a **razão p90/p10** medem o quanto o custo médio "
+               "por paciente muda de um prestador para outro no mesmo procedimento. Passe o mouse no cabeçalho "
+               "para ver o que é cada coluna.")
+    _cut_table(tab, ["n_prestadores", "n_pacientes", "custo_total", "custo_medio_paciente",
+                     "cv_entre_prestadores", "razao_p90_p10"], f"{key}::geral", fmt,
+               period_col=IMPACT_PERIOD_COLUMN["month"] if f["period"] == "month" else None)
+
     if f["period"] != "window":
         # 1) o paciente inteiro (todos os itens do período): a internação torna o paciente mais caro?
+        st.subheader("1. O paciente: não internado x internado")
         _cut_bars(top, [("custo_medio_paciente", "todos os pacientes"),
                         ("custo_medio_paciente_nao_internado", "não internado"),
                         ("custo_medio_paciente_internado", "internado")],
-                  "1. O paciente: todos x não internado x internado",
+                  "O paciente: todos x não internado x internado",
                   "Cada paciente com todos os itens do procedimento no período. Compare **não internado** "
                   "com **internado**: o paciente que teve internação custa mais no procedimento? **Todos** "
                   "é a média dos dois, ponderada pelos pacientes.")
+        st.caption(f"Os mesmos procedimentos{order}, com o não internado e o internado lado a lado: primeiro o "
+                   "custo médio por paciente e a razão, depois os pacientes, os prestadores e o CV de cada um.")
+        _cut_table(tab, _side_columns(["nao_internado", "internado"], "razao_internado_nao_internado"),
+                   f"{key}::paciente", fmt)
+
     # 2) só o internado: os itens dele divididos em feitos na internação e fora (pedaços do mesmo paciente)
-    whole = "custo_medio_paciente" if f["period"] == "window" else "custo_medio_paciente_internado"
+    window = f["period"] == "window"
+    whole = "custo_medio_paciente" if window else "custo_medio_paciente_internado"
+    st.subheader(("" if window else "2. ") + "Só o paciente internado: os itens na x fora da internação")
     _cut_bars(top, [(whole, "todos os itens"),
                     ("custo_medio_paciente_na_internacao", "feitos na internação"),
                     ("custo_medio_paciente_fora_internacao", "feitos fora da internação")],
-              ("2. " if f["period"] != "window" else "") + "Só o paciente internado: os itens na x fora da "
-              "internação",
+              "Só o paciente internado: os itens na x fora da internação",
               "Os itens do **mesmo** paciente internado divididos em dois pedaços: cada pedaço é só uma parte "
               "do custo dele, por isso pode ficar bem abaixo de **todos os itens**. Ex.: o internado faz 10 "
               "consultas no ano e 1 cai num dia de internação, então **na internação** conta só essa 1. "
               "Procedimento só de internação (visita hospitalar, UTI, cirurgia) não tem **fora**. A "
               "comparação **na x fora** faz sentido nos procedimentos feitos nos dois (TC, PET, radioterapia).")
-    st.caption("Uma linha por procedimento" + (" no mês escolhido" if f["period"] == "month" else "") + ", do maior custo "
-               "total para o menor. Colunas sem sufixo = todos os pacientes; `_nao_internado` e `_internado` = o "
-               "paciente; `_na_internacao` e `_fora_internacao` = do paciente internado, os itens feitos na "
-               "internação ou fora. Passe o mouse no cabeçalho para ver o que é cada coluna.")
-    fmt = {**FORMATS, **{c: "reais" for c in tab if c.startswith("custo_medio_paciente_")},
-           **{c: "inteiro" for c in tab if c.startswith(("n_pacientes_", "n_prestadores_"))},
-           **{c: "decimal" for c in tab if c.startswith(("cv_", "razao_"))}}
-    paged_table(tab, f"var::{f}::{min_providers}", columns, fmt, noun="procedimentos")
+    st.caption(f"Os mesmos procedimentos{order}, só do paciente internado: **{whole}** = todos os itens dele"
+               + ("" if window else " (a mesma coluna da tabela 1)") + "; depois os feitos na internação e "
+               "fora, lado a lado. Célula vazia = o procedimento não foi feito naquele pedaço.")
+    _cut_table(tab, [whole] + _side_columns(["na_internacao", "fora_internacao"], "razao_na_fora_internacao"),
+               f"{key}::internado", fmt)
+
+
+def _side_columns(suffixes, ratio):
+    """As colunas de dois recortes lado a lado: custo médio, a razão, pacientes, prestadores e CV."""
+    cols = [f"custo_medio_paciente_{s}" for s in suffixes] + [ratio]
+    for measure in ("n_pacientes", "n_prestadores", "cv"):
+        cols += [f"{measure}_{s}" for s in suffixes]
+    return cols
+
+
+def _cut_table(tab, measures, key, fmt, period_col=None):
+    """Uma das tabelas da variabilidade: o procedimento e só as colunas daquela parte."""
+    first = ["cod_prod_med", "procedimento", "rotulo"] + ([period_col] if period_col else [])
+    cols = [c for c in dict.fromkeys(first + measures) if c in tab]
+    paged_table(tab[cols], key, columns, fmt, noun="procedimentos")
 
 
 def providers_tab(folder, version):
