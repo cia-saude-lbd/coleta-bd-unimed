@@ -37,8 +37,10 @@ COLUMN_HELP = {
     "n_itens": "Nº de itens (linhas) cobrados",
     "cv_entre_prestadores": "Coeficiente de variação entre os prestadores: desvio do custo médio por paciente "
                             "÷ a média entre eles. 0 = todos iguais; 0,5 = variam 50% em torno da média",
-    "razao_p90_p10": "Custo médio por paciente do prestador mais caro (percentil 90) ÷ o do mais barato "
-                     "(percentil 10). 3 = os mais caros custam 3x os mais baratos",
+    "razao_p90_p10": "Prestadores do procedimento ordenados pelo custo médio por paciente: o valor do percentil "
+                     "90 (só 10% dos prestadores custam mais) ÷ o do percentil 10 (só 10% custam menos). 1 = "
+                     "todos iguais; 3 = os caros custam 3x os baratos. Não usa o mais caro nem o mais barato, "
+                     "para um prestador isolado não mudar a medida",
     "media_entre_prestadores": "Média, entre os prestadores, do custo médio por paciente de cada um",
     "mediana_entre_prestadores": "Mediana, entre os prestadores, do custo médio por paciente de cada um",
     "desvio_entre_prestadores": "Desvio padrão, entre os prestadores, do custo médio por paciente de cada um",
