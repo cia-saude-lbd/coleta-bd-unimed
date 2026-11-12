@@ -213,9 +213,9 @@ prestador para outro: se continuam com o mesmo ou mudam depois da internação.
 - **sem item com valor**: nenhum item com valor do paciente no período.
 - **demais prestadores**: o prestador de maior custo não está entre os mais comuns do período (aumente
   **Prestadores por período**).
-- **Mostrar só pacientes que tiveram...**: cada caixa é um período; o paciente precisa ter tido o
-  prestador no período (mesmo que não seja o de maior custo). Com mais de um escolhido, precisa ter tido
-  **todos**.
+- **Filtrar os pacientes**: cada caixa é um período. Ficam só os pacientes atendidos pelo prestador escolhido
+  naquele período (mesmo que não seja o de maior custo). Caixa vazia = sem filtro. Com mais de uma escolha,
+  o paciente precisa ter passado por **todas**.
 - Só pacientes com câncer, internados, com a janela inteira nos dados.
 - **Prestador** aparece como `id · tipo`: o id é o da base; o tipo e a especialidade de cada um estão na aba
   **Prestador × procedimento**.

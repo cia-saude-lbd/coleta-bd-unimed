@@ -417,11 +417,13 @@ def sankey_tab(folder, version):
     boxes = {w: f"{prefix}::{w}" for w in windows}
     chosen = [(w, r) for w, k in boxes.items() for r in st.session_state.get(k, [])]
     base = analysis.ranking([], top=None)
-    st.markdown("**Mostrar só pacientes que tiveram...** — cada caixa é um período; com mais de um escolhido, "
-                "o paciente precisa ter tido **todos**.")
+    st.markdown(f"**Filtrar os pacientes** ({NODES[node].lower()})")
+    st.caption("Escolha, no período, quem atendeu o paciente: ficam só os pacientes atendidos por ele naquele "
+               "período. Caixa vazia = sem filtro. Com mais de uma escolha, o paciente precisa ter passado por "
+               "**todas**.")
     for col, (window, key) in zip(st.columns(len(boxes)), boxes.items()):
         col.multiselect(window, base.loc[base["janela"].astype(str) == window, "rotulo"].tolist(), key=key,
-                        placeholder="todos")
+                        placeholder="todos os pacientes")
     n = len(analysis.patients(chosen))
     st.markdown(f"**{thousands(n)} pacientes** no filtro.")
     st.plotly_chart(analysis.figure(chosen, top_k), width="stretch")
