@@ -131,6 +131,10 @@ cost.cost_by_cancer("year")                   # custo de todos os pacientes de c
 
 ## O que é salvo
 
+Pastas, buckets e colunas de cada processamento (de onde vem cada coluna e o que foi limpo), para quem
+vai acessar os dados: [DADOS_CLINICO.md](DADOS_CLINICO.md), [DADOS_CUSTO.md](DADOS_CUSTO.md) e
+[DADOS_IMPACTO.md](DADOS_IMPACTO.md).
+
 | Arquivo | Conteúdo |
 |---|---|
 | `eventos/bucket=BB.parquet` (clinical) | 1 linha por evento clínico, ordenado por paciente e data |
