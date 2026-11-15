@@ -66,6 +66,7 @@ Cada bucket é ordenado por `id_pessoa`, `data` e `rotulo`.
 | `id_pessoa`, `data`, `id_solic` | `id_pessoa_cliente`, `dat_atendimento`, `id_solic` | direto | como no clínico |
 | `cod_prod_med`, `procedimento`, `tipo` | `cod_prod_med`, `dsc_prod_med`, `dsc_tipo_prod_med` | direto | como no clínico |
 | `rotulo`, `oncologico` | descrição, tipo e especialidade | **calculado** | as mesmas regras do clínico |
+| `categoria` | `rotulo` | **calculado** | o rótulo juntado em 8 grupos (tabela abaixo) |
 | `custo` | `vlr_unid_proced` | direto | **valor do item em R$**. A view do requisitante não tem quantidade: cada linha é um item. **Vazio quando a view traz -1 ou 0** (sem valor), nunca negativo |
 | `tipo_atendimento` | `dsc_tipo_atendimento` | direto | ambulatorial, hospitalar ou pronto atendimento |
 | `local_atendimento` | `dsc_tipo_local_atend` | direto | local do atendimento; "INTERNACAO EM HOSPITAL" identifica a internação no impacto |
@@ -75,6 +76,35 @@ Cada bucket é ordenado por `id_pessoa`, `data` e `rotulo`.
 | `especialidade` | `nom_especialidade_prestador_req` | direto | especialidade de quem pediu |
 | `tipo_prestador` | `dsc_tipo_prestador_req` | direto | tipo de quem pediu (médico cooperado, hospital...) |
 | `competencia_mes` | a pasta do mês | direto | mês de faturamento (`AAAA-MM`) da linha |
+
+### A coluna `categoria`
+
+São os "grupos de grupos" da tarefa 2. Cada rótulo cai em uma de 8 categorias. A regra fica em
+`LABEL_CATEGORIES`, em [rules.py](trajectories/config/rules.py). É a mesma coluna nos eventos do
+clínico e na tabela `procedimentos.parquet` do impacto.
+
+| Categoria | Rótulos |
+|---|---|
+| consultas ambulatoriais | consulta (com qualquer especialidade, `consulta: ...`), fisioterapia, psicologia, urgencia |
+| exames laboratoriais | anatomopatologico, biopsia, hemograma, glicemia, psa, marcador tumoral, cultura, urina, hemoterapia e os demais exames de laboratório |
+| exames de imagem | tomografia, ressonancia, ultrassom, raio-x, mamografia, colonoscopia, endoscopia, broncoscopia |
+| procedimentos oncologicos | quimioterapia, radioterapia, medicina nuclear |
+| internacao | internacao |
+| cirurgias | cirurgia e procedimentos |
+| outros exames | exame cardiaco, ecocardiograma, funcao pulmonar |
+| servicos complementares | **todo** `outros: <tipo>` (material, medicamento, taxa, serviço complementar...) |
+
+A categoria depende só do rótulo. Por isso, mudar as categorias **não exige reprocessar**:
+
+```bash
+poetry run python src/processing/main.py cost categories       # procedimentos, bucket por bucket
+poetry run python src/processing/main.py clinical categories   # eventos do clínico
+poetry run python src/processing/main.py impact categories     # procedimentos.parquet do impacto
+```
+
+O comando não lê as views e não mexe em pacientes nem em séries. Ele imprime quantos procedimentos
+caíram em cada categoria. O processamento completo (`process`, com ou sem `--force`) também
+grava a coluna. As categorias usadas ficam no `manifesto.json`, em `categorias_rotulo`.
 
 ---
 

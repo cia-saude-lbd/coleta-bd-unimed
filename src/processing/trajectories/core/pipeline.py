@@ -3,6 +3,8 @@
   2. consolidação   por bucket: junta as competências, ordena, grava <items>/
   3. pacientes      resumo + dimensões (pessoa, DRG, CID, comorbidades) + sentinela
   4. detalhes       tabelas por paciente em detalhes/ (+ o que a subclasse grava em after_patients)
+A coluna `categoria` (grupos de grupos dos rótulos) é gravada nas linhas e refeita na consolidação; pode
+ser refeita sozinha, sem reprocessar: write_categories() (`main.py <processamento> categories`).
 O que muda entre clinical e cost (quais linhas, como consolidar e resumir) fica na
 subclasse."""
 import json
@@ -14,6 +16,8 @@ import pandas as pd
 from trajectories.config.config import Config
 from trajectories.config.rules import in_group_order
 from trajectories.config.storage import ROWS_PER_BLOCK, OutputLayout
+from trajectories.core.build.categories import MANIFEST_KEY as CATEGORIES_KEY
+from trajectories.core.build.categories import add_category, save_categories, saved_categories, write_categories
 from trajectories.core.build.patients import PatientBuilder, write_details
 from trajectories.core.build.quality import QualityReport
 from trajectories.core.build.source import ParquetSource
@@ -89,6 +93,8 @@ class PipelineBase:
                 target.unlink(missing_ok=True)
                 continue
             items = self.consolidate(pd.concat([pd.read_parquet(f) for f in files], ignore_index=True), report)
+            # refeita aqui: meses em _staging gravados sem a coluna (ou com outras categorias) também valem
+            items = add_category(items, self.cfg.label_categories)
             items.to_parquet(target, index=False, row_group_size=ROWS_PER_BLOCK)
             summaries.append(self.summarize(items))
             n += len(items)
@@ -168,6 +174,7 @@ class PipelineBase:
         report.save(self.layout.quality)
         manifest = self._write_manifest(
             patients, n_items, months=sorted(p.stem for p in self.layout.months_dir.glob("*.json")))
+        manifest = save_categories(self.layout.manifest, self.cfg)
         if clean_staging:
             shutil.rmtree(self.layout.staging_dir, ignore_errors=True)
         log("done")
@@ -207,5 +214,20 @@ class PipelineBase:
         self._write_rules()
         previous = json.loads(self.layout.manifest.read_text(encoding="utf-8"))
         manifest = self._write_manifest(patients, n, previous=previous)
+        if manifest.get(CATEGORIES_KEY) != saved_categories(self.cfg):
+            log(f"WARNING: the categories in {self.cfg.items_name} differ from the current rules: "
+                f"run `{self.PROCESSING} categories`")
         log("done")
         return manifest
+
+    def write_categories(self):
+        """Refaz só a coluna `categoria` das linhas já gravadas (lê e regrava cada bucket; não lê as views
+        nem mexe em pacientes, detalhes e séries). Para quando muda rules.LABEL_CATEGORIES."""
+        if not self.layout.manifest.exists():
+            raise RuntimeError(f"No processing in {self.cfg.output}: run process first.")
+        log(f"categories of the {self.cfg.items_name} in {self.cfg.output}")
+        counts = write_categories([self.layout.items_bucket(b) for b in range(self.cfg.n_buckets)],
+                                  self.cfg.label_categories)
+        manifest = save_categories(self.layout.manifest, self.cfg)
+        log("done")
+        return manifest, counts

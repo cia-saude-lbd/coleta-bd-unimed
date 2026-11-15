@@ -124,6 +124,7 @@ Um evento é um atendimento clínico de um paciente numa data. Cada bucket é or
 | `especialidade` | `requisitante.nom_especialidade_prestador_req` | direto | especialidade de **quem pediu** o atendimento |
 | `tipo_atendimento` | `requisitante.dsc_tipo_atendimento` | direto | ambulatorial, hospitalar ou pronto atendimento |
 | `rotulo` | `procedimento`, `tipo` e `especialidade` | **calculado** | a categoria do evento pelas regras da seção 4.1 (tomografia, hemograma, quimioterapia, `consulta: oncologia`...) |
+| `categoria` | `rotulo` | **calculado** | o rótulo juntado em 8 grupos (os grupos de grupos da tarefa 2). A tabela das categorias e o comando que refaz só esta coluna estão em [DADOS_CUSTO.md](DADOS_CUSTO.md#a-coluna-categoria) |
 | `oncologico` | `procedimento` e `especialidade` | **calculado** | verdadeiro se o procedimento ou a especialidade é oncológica (seção 4.1) |
 | `id_prestador` | `requisitante.id_pessoa_prestador_req` | direto | o profissional que pediu; convertido para inteiro (-1 = sem prestador, mantido) |
 | `tipo_registro` | `requisitante.cod_tipo_registro` | direto | código do tipo de registro |

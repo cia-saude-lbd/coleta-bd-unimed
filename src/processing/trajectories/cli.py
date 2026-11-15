@@ -5,13 +5,16 @@
 
     python main.py clinical process [--base FOLDER] [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--force]
     python main.py clinical process --patients-only   # refaz só pacientes e detalhes (linhas mantidas)
+    python main.py clinical categories                # refaz só a coluna categoria dos eventos
     python main.py clinical quality                   # o que foi descartado, e os grupos
     python main.py clinical app                       # app de consulta (Streamlit)
     python main.py cost process [...]                 # mesmas opções do clinical
     python main.py cost quality
     python main.py cost app
+    python main.py cost categories                    # refaz só a coluna categoria dos procedimentos
     python main.py impact process [--cost FOLDER]     # depois do cost; retoma a leitura do recebedor
     python main.py impact quality
+    python main.py impact categories                  # refaz só a categoria de procedimentos.parquet
 """
 import argparse
 import json
@@ -54,6 +57,14 @@ def cmd_process(a):
     n = f"n_{pipeline.cfg.items_name}"
     print(json.dumps({"n_pacientes": manifest["n_pacientes"], n: manifest[n],
                       "grupos": in_group_order(manifest["grupos"])}, indent=2, ensure_ascii=False))
+
+
+def cmd_categories(a):
+    cfg = _config(a)
+    pipeline = ImpactPipeline(cfg) if a.processing == "impact" else PIPELINES[a.processing](cfg)
+    _, counts = pipeline.write_categories()
+    print(json.dumps({"linhas_por_categoria": {k or "(sem categoria)": int(v) for k, v in counts.items()}},
+                     indent=2, ensure_ascii=False))
 
 
 def cmd_quality(a):
@@ -118,6 +129,10 @@ def main(argv=None):
                        help="rebuilds only patients and details from the saved rows (fast)")
         p.set_defaults(f=cmd_process)
 
+        p = sp.add_parser("categories", parents=[common],
+                          help="rewrites only the categoria column of the saved rows (fast)")
+        p.set_defaults(f=cmd_categories)
+
         p = sp.add_parser("quality", parents=[common], help="processing report")
         p.set_defaults(f=cmd_quality)
 
@@ -131,6 +146,9 @@ def main(argv=None):
     p.add_argument("--clean-staging", action="store_true",
                    help="deletes _linhas (the recebedor rows) at the end; the next run reads the view again")
     p.set_defaults(f=cmd_impact_process)
+    p = sp.add_parser("categories", parents=[common],
+                      help="rewrites only the categoria column of procedimentos.parquet (fast)")
+    p.set_defaults(f=cmd_categories)
     p = sp.add_parser("quality", parents=[common], help="impact processing report")
     p.set_defaults(f=cmd_impact_quality)
 

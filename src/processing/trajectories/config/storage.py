@@ -37,8 +37,10 @@ ROWS_PER_BLOCK = 65_536
 
 KEY = ["id_pessoa", "data", "id_solic", "cod_prod_med"]   # identifica um evento
 
+# `categoria` (grupo de grupos dos rótulos, nos eventos e nos procedimentos) não muda a FORMAT_VERSION:
+# processamentos antigos ganham a coluna com `main.py <processamento> categories`, sem reprocessar.
 EVENT_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo",
-                 "especialidade", "tipo_atendimento", "rotulo", "oncologico",
+                 "especialidade", "tipo_atendimento", "rotulo", "categoria", "oncologico",
                  "id_prestador", "tipo_registro", "n_linhas",
                  "competencia_mes"]
 
@@ -47,7 +49,7 @@ EVENT_SUMMARY_COLUMNS = ["id_pessoa", "n_eventos", "n_dias_com_evento", "primeir
 
 # Cost (requisitante -> procedimentos): todos os itens, cada um com seu custo (a view não tem quantidade).
 PROCEDURE_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo", "rotulo",
-                     "oncologico", "custo", "tipo_atendimento", "local_atendimento", "tipo_registro", "cid",
+                     "categoria", "oncologico", "custo", "tipo_atendimento", "local_atendimento", "tipo_registro", "cid",
                      "id_prestador", "especialidade", "tipo_prestador", "competencia_mes"]
 
 PROCEDURE_SUMMARY_COLUMNS = ["id_pessoa", "n_procedimentos", "n_dias_com_procedimento", "primeiro_procedimento",
@@ -199,7 +201,7 @@ VARIABILITY_COLUMNS = {p: ["visao", "cancer", "recorte", "cod_prod_med", c, "n_p
                            "p10", "p90", "razao_p90_p10"] for p, c in IMPACT_PERIOD_COLUMN.items()}
 PROVIDER_COLUMNS = ["visao", "id_prestador", "tipo_prestador", "especialidade", "n_pacientes", "n_procedimentos",
                     "n_itens", "custo_total"]
-PROCEDURE_COLUMNS_DIM = ["cod_prod_med", "procedimento", "rotulo", "tipo", "n_descricoes"]
+PROCEDURE_COLUMNS_DIM = ["cod_prod_med", "procedimento", "rotulo", "categoria", "tipo", "n_descricoes"]
 
 
 @dataclass(frozen=True)

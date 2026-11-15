@@ -156,3 +156,20 @@ def test_comorbidities_relative_to_sentinel_and_in_the_chart(repo):
     assert list(before.y) == ["Hipertensão não complicada", "Diabetes não complicada"]  # DPOC é depois
     assert any(sh.type == "rect" for sh in fig.layout.shapes)                         # faixa de 24 meses
     assert pd.Timestamp(fig.layout.xaxis.range[0]) < pd.Timestamp("2018-03-01")      # eixo cobre as comorbidades
+
+
+def test_events_have_category_and_it_can_be_rewritten(repo, base):
+    """Clínico: a mesma coluna categoria do custo; `clinical categories` refaz só ela (sem --force)."""
+    from dataclasses import replace
+    from trajectories.core.query.repository import TrajectoryRepository
+    from trajectories.domains.clinical.pipeline import ClinicalPipeline
+    ev = repo.patient_items(1).set_index("procedimento")
+    assert ev.loc["TOMOGRAFIA DE TORAX", "categoria"] == "exames de imagem"
+    assert ev.loc["CONSULTA EM CONSULTORIO", "categoria"] == "consultas ambulatoriais"   # consulta: pneumologia
+    assert repo.manifest["categorias_rotulo"]["internacao"] == ["internacao"]
+    cfg = replace(base, label_categories={"so imagem": ["tomografia"]})
+    assert cfg.signature() == base.signature()
+    ClinicalPipeline(cfg).write_categories()
+    ev = TrajectoryRepository(base.output).patient_items(1).set_index("procedimento")
+    assert ev.loc["TOMOGRAFIA DE TORAX", "categoria"] == "so imagem"
+    assert pd.isna(ev.loc["CONSULTA EM CONSULTORIO", "categoria"])                     # sem categoria: vazio

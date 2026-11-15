@@ -257,7 +257,7 @@ def chart(t):
                "quantos tinham valor.")
 
 
-PROCEDURE_COLUMNS = ["data", "rotulo", "cod_prod_med", "procedimento", "tipo", "custo", "oncologico", "tipo_atendimento",
+PROCEDURE_COLUMNS = ["data", "rotulo", "categoria", "cod_prod_med", "procedimento", "tipo", "custo", "oncologico", "tipo_atendimento",
                      "cid", "especialidade", "mes_relativo_sentinela"]
 REPEATS = {"primeiro_onco_data": "sentinela_data", "primeiro_onco_evento": "sentinela_evento"}
 SUMMARIZED_IN_TYPE = ("cancer_pulmao", "cancer_prostata", "cancer_colorretal", "cancer_drg", "cancer_cid",

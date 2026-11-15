@@ -22,6 +22,7 @@ from trajectories.config.config import Config
 from trajectories.config.storage import (CUTS, IMPACT_PATIENT_COLUMNS, IMPACT_PERIOD_COLUMN, IMPACT_VIEWS,
                                          INSTITUTION_VIEW, VARIABILITY_COLUMNS, WINDOW_CUTS, ImpactLayout,
                                          OutputLayout)
+from trajectories.core.build.categories import save_categories, write_categories
 from trajectories.core.build.quality import QualityReport
 from trajectories.core.build.source import ParquetSource
 from trajectories.core.log import log
@@ -323,7 +324,8 @@ class ImpactPipeline:
             years |= set(view_years)
         pd.concat(providers, ignore_index=True).to_parquet(self.layout.providers, index=False)
         # os códigos são os mesmos nas visões: a descrição mais frequente juntando as duas
-        procedures = ProviderReducer(None).procedures([d for v in IMPACT_VIEWS for d in dims[v]])
+        procedures = ProviderReducer(None).procedures([d for v in IMPACT_VIEWS for d in dims[v]],
+                                                      self.cfg.label_categories)
         procedures.to_parquet(self.layout.procedures, index=False)
         report.add("codigos_com_mais_de_uma_descricao", int((procedures["n_descricoes"] > 1).sum()))
         years = sorted(years)
@@ -366,5 +368,16 @@ class ImpactPipeline:
         }
         self.layout.manifest.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
         self.layout.rules.write_text(json.dumps(manifest["config"], indent=2, default=str), encoding="utf-8")
+        manifest = save_categories(self.layout.manifest, self.cfg)
         log("done")
         return manifest
+
+    def write_categories(self):
+        """Refaz só a coluna `categoria` de procedimentos.parquet (um código por linha), sem refazer o
+        impacto. Para quando muda rules.LABEL_CATEGORIES."""
+        if not self.layout.manifest.exists():
+            raise RuntimeError(f"No processing in {self.cfg.output}: run process first.")
+        counts = write_categories([self.layout.procedures], self.cfg.label_categories)
+        manifest = save_categories(self.layout.manifest, self.cfg)
+        log("done")
+        return manifest, counts

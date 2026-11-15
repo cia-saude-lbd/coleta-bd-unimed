@@ -3,6 +3,7 @@ descarte e duplicata é contado no QualityReport (qualidade.json)."""
 import pandas as pd
 
 from trajectories.config.storage import EVENT_COLUMNS, EVENT_SUMMARY_COLUMNS, KEY
+from trajectories.core.build.categories import add_category
 from trajectories.core.build.quality import clear_placeholders, ints
 from trajectories.core.build.rows import Labeler, RowCleaner, column as _col
 
@@ -58,7 +59,7 @@ class EventBuilder:
         ev = ev[~repeated.to_numpy()]
         r.add("dup_eventos_colapsados", int(repeated.sum()))
         r.add("eventos_gerados", len(ev))
-        return ev[EVENT_COLUMNS].reset_index(drop=True)
+        return add_category(ev, self.cfg.label_categories)[EVENT_COLUMNS].reset_index(drop=True)
 
 
 def dedup_across_billing_months(ev, report):

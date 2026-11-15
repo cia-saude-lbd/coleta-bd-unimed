@@ -67,6 +67,28 @@ PROCEDURE_GROUPS = [
     (r"PSICOTERAP|PSICOLOG", "psicologia"),
 ]
 
+# ---------------------------------------------------------------- categorias dos rótulos (ambos + impact)
+# Os "grupos de grupos" da tarefa 2 (coluna `categoria` dos eventos, dos procedimentos e da tabela de
+# procedimentos do impact): cada rótulo cai em uma das
+# 8 categorias. Um nome da lista vale para o rótulo igual e para os que começam com "<nome>:", então
+# "consulta" pega "consulta: oncologia" e "outros" pega todo "outros: <tipo>" (todos são serviços
+# complementares, não só "outros: servico complementar"). Rótulo sem categoria fica vazio.
+# Fora da assinatura das regras: mudar aqui não exige --force, basta `main.py <processamento> categories`.
+LABEL_CATEGORIES = {
+    "consultas ambulatoriais": ["consulta", "fisioterapia", "psicologia", "urgencia"],
+    "exames laboratoriais": ["anatomopatologico", "biopsia", "vitaminas e ferro", "eletrolitos", "tireoide",
+                             "hemograma", "funcao hepatica", "psa", "marcador tumoral", "inflamacao",
+                             "funcao renal", "hemoterapia", "perfil lipidico", "glicemia", "cultura", "urina",
+                             "coagulacao"],
+    "exames de imagem": ["tomografia", "ressonancia", "ultrassom", "colonoscopia", "endoscopia", "raio-x",
+                         "mamografia", "broncoscopia"],
+    "procedimentos oncologicos": ["radioterapia", "medicina nuclear", "quimioterapia"],
+    "internacao": ["internacao"],
+    "cirurgias": ["cirurgia e procedimentos"],
+    "outros exames": ["exame cardiaco", "funcao pulmonar", "ecocardiograma"],
+    "servicos complementares": ["outros"],
+}
+
 # ---------------------------------------------------------------- itens oncológicos (ambos)
 # QUANDO: o primeiro evento oncológico (procedimento ou especialidade) é a data sentinela.
 ONCOLOGY_PATTERN = (r"QUIMIOTERAP|ANTINEOPLAS|\bQT ORAL\b|TERAPIA ONCOLOGICA|RADIOTERAP"

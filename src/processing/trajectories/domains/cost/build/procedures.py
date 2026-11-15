@@ -12,6 +12,7 @@ from trajectories.config.storage import PROCEDURE_COLUMNS, PROCEDURE_SUMMARY_COL
 from trajectories.core.build.cancer import norm_cid
 from trajectories.core.build.quality import clear_placeholders, ints
 from trajectories.core.build.rows import Labeler, RowCleaner, column
+from trajectories.core.build.categories import add_category
 
 SOURCE_COLUMNS = ["id_pessoa_cliente", "id_solic", "dat_atendimento", "cod_prod_med", "dsc_prod_med",
                   "dsc_tipo_prod_med", "vlr_unid_proced", "dsc_tipo_atendimento", "dsc_tipo_local_atend",
@@ -27,6 +28,7 @@ class ProcedureBuilder:
         self.cleaner = RowCleaner(cfg, report)
         self.labeler = Labeler(cfg)
         self.types = {t.upper() for t in cfg.item_types}
+        self.categories = cfg.label_categories
 
     def build(self, raw, billing_month):
         r = self.report
@@ -63,7 +65,7 @@ class ProcedureBuilder:
         }).reset_index(drop=True)
         r.add("procedimentos_gerados", len(out))
         r.add("procedimentos_sem_valor", int(out["custo"].isna().sum()))
-        return out[PROCEDURE_COLUMNS]
+        return add_category(out, self.categories)[PROCEDURE_COLUMNS]
 
 
 def sort_items(items):

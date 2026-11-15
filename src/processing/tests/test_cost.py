@@ -124,3 +124,41 @@ def test_daily_series_is_the_bottom_up_base(cost):
     full = cost.cost_series(1, "day")                                     # dias sem procedimento = 0
     assert len(full) == (day["dia"].max() - day["dia"].min()).days + 1 and full["custo"].sum() == 50
     assert (cost.folder / "series" / "diario").is_dir() and not (cost.folder / "series" / "por_cancer_diario.parquet").exists()
+
+
+def test_every_label_has_a_category():
+    """Todo rótulo que as regras produzem cai numa das 8 categorias (consulta: x e outros: x pelo prefixo)."""
+    from trajectories.config import rules
+    from trajectories.core.build.categories import label_category
+    labels = [label for _, label in rules.PROCEDURE_GROUPS] + list(rules.UNMATCHED_BY_TYPE.values())
+    labels += ["consulta: oncologia", "outros", "outros: material", "outros: servico complementar"]
+    cats = label_category(pd.Series(labels), rules.LABEL_CATEGORIES)
+    assert cats.notna().all() and set(cats) <= set(rules.LABEL_CATEGORIES)
+    by_label = dict(zip(labels, cats))
+    assert by_label["consulta: oncologia"] == "consultas ambulatoriais"
+    assert by_label["outros: material"] == by_label["outros"] == "servicos complementares"
+    assert by_label["cirurgia e procedimentos"] == "cirurgias" and by_label["biopsia"] == "exames laboratoriais"
+    assert label_category(pd.Series(["rotulo novo", None]), rules.LABEL_CATEGORIES).isna().all()
+
+
+def test_category_column_without_reprocessing(cost, base_cost):
+    """O processamento grava a categoria; mudar as categorias não muda a assinatura nem exige --force:
+    `cost categories` refaz só a coluna."""
+    from dataclasses import replace
+    p1 = cost.patient_items(1).set_index("procedimento")
+    assert list(cost.patient_items(1).columns).index("categoria") == list(cost.patient_items(1).columns).index("rotulo") + 1
+    assert p1.loc["TOMOGRAFIA DE TORAX", "categoria"] == "exames de imagem"
+    assert p1.loc["SERINGA DESCARTAVEL 10 ML", "categoria"] == "servicos complementares"   # outros: material
+    assert cost.manifest["categorias_rotulo"]["exames de imagem"][0] == "tomografia"
+
+    changed = {**base_cost.label_categories, "tomografia": ["tomografia"],
+               "exames de imagem": [x for x in base_cost.label_categories["exames de imagem"] if x != "tomografia"]}
+    cfg = replace(base_cost, label_categories=changed)
+    assert cfg.signature() == base_cost.signature()
+    manifest, counts = CostPipeline(cfg).write_categories()
+    assert manifest["n_procedimentos"] == 19 and counts.sum() == 19
+    again = CostRepository(base_cost.output)
+    assert again.patient_items(1).set_index("procedimento").loc["TOMOGRAFIA DE TORAX", "categoria"] == "tomografia"
+    assert again.manifest["categorias_rotulo"]["tomografia"] == ["tomografia"]
+    assert list(again.series("month", 1)["custo"]) == list(cost.series("month", 1)["custo"])   # séries intactas
+    CostPipeline(cfg).run()                                   # mesma assinatura: retoma sem --force

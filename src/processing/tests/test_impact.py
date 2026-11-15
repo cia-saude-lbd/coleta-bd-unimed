@@ -304,3 +304,18 @@ def test_cli_parses_impact_commands():
     with pytest.raises(SystemExit) as e:
         cli.main(["impact", "process", "-h"])
     assert e.value.code == 0
+
+
+def test_procedures_have_category(impact):
+    """Impacto: a tabela de procedimentos (um código por linha) tem a categoria do rótulo; `impact
+    categories` refaz só ela."""
+    from dataclasses import replace
+    codes = impact.procedures().set_index("cod_prod_med")
+    assert codes.loc[BIOPSY, "categoria"] == "exames laboratoriais"
+    assert codes.loc[GLUCOSE, "categoria"] == "exames laboratoriais"
+    cfg = Config("impact", views_base=impact.folder, output=impact.folder)
+    cfg = replace(cfg, label_categories={"biopsia": ["biopsia"]})
+    manifest, counts = ImpactPipeline(cfg).write_categories()
+    codes = ImpactRepository(impact.folder).procedures().set_index("cod_prod_med")
+    assert codes.loc[BIOPSY, "categoria"] == "biopsia" and pd.isna(codes.loc[GLUCOSE, "categoria"])
+    assert manifest["categorias_rotulo"] == {"biopsia": ["biopsia"]} and counts.sum() == len(codes)

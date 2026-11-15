@@ -298,7 +298,7 @@ def chart(t):
                  "A faixa vermelha clara marca os 24 meses antes do sentinela.")
 
 
-MAIN_COLUMNS = ["data", "rotulo", "cod_prod_med", "procedimento", "tipo", "tipo_atendimento", "especialidade",
+MAIN_COLUMNS = ["data", "rotulo", "categoria", "cod_prod_med", "procedimento", "tipo", "tipo_atendimento", "especialidade",
                 "oncologico", "mes_relativo_sentinela"]
 DETAIL_TITLES = {"pessoa": "Cadastro (pessoa)", "drg": "Internações (DRG)"}
 PATIENT_TABS = ["Eventos", "Comorbidades", "Resumo"] + list(DETAIL_TITLES.values())

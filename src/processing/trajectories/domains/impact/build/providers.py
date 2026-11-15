@@ -15,6 +15,7 @@ import pandas as pd
 
 from trajectories.config.storage import (IMPACT_PERIOD_COLUMN, PROCEDURE_COLUMNS_DIM, PROVIDER_COLUMNS,
                                          PROVIDER_PROCEDURE_COLUMNS, VARIABILITY_COLUMNS)
+from trajectories.core.build.categories import add_category
 from trajectories.domains.cost.build.series import ALL_CANCERS
 from trajectories.domains.impact.build.hospitalizations import HospitalizationBuilder
 
@@ -243,12 +244,13 @@ class ProviderReducer:
         out["custo_total"] = out["custo_total"].fillna(0.0)
         return out.reset_index().assign(visao=self.view)[PROVIDER_COLUMNS]
 
-    def procedures(self, parts):
+    def procedures(self, parts, categories):
         """PROCEDURE_COLUMNS_DIM: a descrição, o rótulo e o tipo mais frequentes de cada código, e quantas
         descrições diferentes ele tem (mais de 1 = o código foi usado para procedimentos distintos). `parts`
-        pode juntar as visões: os códigos são os mesmos."""
+        pode juntar as visões: os códigos são os mesmos. A categoria vem do rótulo (`categories`)."""
         names = self._sum([p["procedure_names"] for p in parts if "procedure_names" in p], ["cod_prod_med", "procedimento", "rotulo", "tipo"], ["n"])
         out = pd.DataFrame({c: mode_by(names, "cod_prod_med", c) for c in ("procedimento", "rotulo", "tipo")})
         out["n_descricoes"] = names.dropna(subset=["procedimento"]).groupby("cod_prod_med")["procedimento"].nunique()
         out["n_descricoes"] = out["n_descricoes"].fillna(0).astype(int)
-        return out.rename_axis("cod_prod_med").reset_index()[PROCEDURE_COLUMNS_DIM]
+        out = add_category(out.rename_axis("cod_prod_med").reset_index(), categories)
+        return out[PROCEDURE_COLUMNS_DIM]

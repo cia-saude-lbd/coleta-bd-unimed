@@ -35,6 +35,9 @@ poetry run python src/processing/main.py clinical process --patients-only  # só
 poetry run python src/processing/main.py clinical quality                  # o que foi descartado e por quê
 poetry run python src/processing/main.py clinical app                      # app clínico (Streamlit)
 poetry run python src/processing/main.py cost process                      # mesmas opções do clinical
+poetry run python src/processing/main.py cost categories                   # refaz só a coluna categoria (rápido)
+poetry run python src/processing/main.py clinical categories               # o mesmo nos eventos
+poetry run python src/processing/main.py impact categories                 # o mesmo em procedimentos.parquet do impacto
 poetry run python src/processing/main.py cost quality
 poetry run python src/processing/main.py cost app                          # app de custo (Streamlit)
 poetry run pytest                                                           # testes
@@ -43,6 +46,9 @@ poetry run pytest                                                           # te
 - `process` é **retomável** (mês já feito é pulado).
 - `--patients-only` refaz só pacientes, detalhes e (no custo) as séries a partir das linhas já
   gravadas — basta quando mudam regras de câncer (DRG/CID) ou o formato dessas tabelas.
+- `categories` (clinical, cost e impact) refaz só a coluna `categoria` (os 8 grupos de grupos dos
+  rótulos, `LABEL_CATEGORIES` em `rules.py`). Basta quando mudam as categorias: não lê as views. O
+  `process` completo também grava a coluna.
 - `--force` reprocessa tudo — obrigatório quando mudam as regras das linhas (rótulos, tipos de item,
   padrões oncológicos, período).
 
@@ -137,8 +143,8 @@ vai acessar os dados: [DADOS_CLINICO.md](DADOS_CLINICO.md), [DADOS_CUSTO.md](DAD
 
 | Arquivo | Conteúdo |
 |---|---|
-| `eventos/bucket=BB.parquet` (clinical) | 1 linha por evento clínico, ordenado por paciente e data |
-| `procedimentos/bucket=BB.parquet` (cost) | 1 linha por item cobrado: `custo` (= `vlr_unid_proced`; o requisitante não tem quantidade; vazio sem valor), `oncologico`, `rotulo`, `tipo_atendimento`, `local_atendimento`, `cid`, `especialidade`… |
+| `eventos/bucket=BB.parquet` (clinical) | 1 linha por evento clínico, ordenado por paciente e data; `rotulo` e `categoria` (grupo de grupos do rótulo) |
+| `procedimentos/bucket=BB.parquet` (cost) | 1 linha por item cobrado: `custo` (= `vlr_unid_proced`; o requisitante não tem quantidade; vazio sem valor), `oncologico`, `rotulo`, `categoria` (grupo de grupos do rótulo), `tipo_atendimento`, `local_atendimento`, `cid`, `especialidade`… |
 | `series/diario/`, `series/mensal/`, `series/anual/` (cost) | custo de cada paciente por dia/mês/ano: `custo`, `custo_oncologico`, `n_procedimentos`, `n_sem_valor` (só períodos com procedimento). **Bottom-up:** o diário sai dos procedimentos, o mensal é a soma do diário e o anual a soma do mensal. O procedimento de cada cobrança, com o seu custo e o CID, está em `procedimentos/` |
 | `series/por_cancer_mensal.parquet`, `_anual` (cost) | o mesmo somado por câncer (pulmão, próstata, colorretal e os 3 juntos), com `n_pacientes` |
 | `pacientes.parquet` | 1 linha por paciente: resumo das linhas, cadastro, DRG, CID, comorbidades, `tipo_cancer`, `fonte_cancer` (drg/cid/drg+cid), `sentinela_data`/`_origem`/`_evento`, `grupo`, idades |

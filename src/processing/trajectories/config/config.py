@@ -97,10 +97,14 @@ class Config:
     hospitalization_locations: tuple = rules.HOSPITALIZATION_LOCATIONS     # só o impact
     hospitalization_gap_days: int = rules.HOSPITALIZATION_GAP_DAYS
     hospitalization_window_months: int = rules.HOSPITALIZATION_WINDOW_MONTHS
+    label_categories: dict = field(default_factory=lambda: dict(rules.LABEL_CATEGORIES))
 
     # Regras do impact (fora da assinatura do clinical e do cost: mudar estas não reprocessa os dois).
     IMPACT_FIELDS: ClassVar[tuple] = ("hospitalization_locations", "hospitalization_gap_days",
                                       "hospitalization_window_months")
+    # Categorias dos rótulos (os 3 processamentos): também fora da assinatura. Só reescrevem a coluna
+    # `categoria` (main.py <processamento> categories); o processamento completo já grava a coluna.
+    CATEGORY_FIELDS: ClassVar[tuple] = ("label_categories",)
     # Se algum destes mudou, as linhas gravadas (eventos/procedimentos) deixam de valer: --force.
     ITEM_FIELDS: ClassVar[tuple] = ("view_items", "start_date", "end_date", "n_buckets", "procedure_groups",
                                     "unmatched_by_type", "oncology_pattern", "oncology_exclude", "oncology_specialties", "item_types")
@@ -116,6 +120,7 @@ class Config:
         "cid_any_cancer": "cancer_cid_qualquer", "cid_views": "views_cid",
         "hospitalization_locations": "locais_internacao", "hospitalization_gap_days": "folga_dias_internacao",
         "hospitalization_window_months": "janela_meses_internacao",
+        "label_categories": "categorias_rotulo",
     }
 
     def __post_init__(self):
@@ -153,6 +158,10 @@ class Config:
     def impact_rules(self):
         """Regras do impact, com as chaves gravadas (em português)."""
         return self._saved(self.IMPACT_FIELDS)
+
+    def category_rules(self):
+        """Categorias dos rótulos, com as chaves gravadas (em português)."""
+        return self._saved(self.CATEGORY_FIELDS)
 
     def to_json(self):
         d = self.rules_dict()
