@@ -261,7 +261,7 @@ def _side_columns(suffixes, ratio):
 
 def _cut_table(tab, measures, key, fmt, period_col=None):
     """Uma das tabelas da variabilidade: o procedimento e só as colunas daquela parte."""
-    first = ["cod_prod_med", "procedimento", "rotulo"] + ([period_col] if period_col else [])
+    first = ["cod_prod_med", "procedimento", "rotulo", "categoria"] + ([period_col] if period_col else [])
     cols = [c for c in dict.fromkeys(first + measures) if c in tab]
     paged_table(tab[cols], key, columns, fmt, noun="procedimentos")
 

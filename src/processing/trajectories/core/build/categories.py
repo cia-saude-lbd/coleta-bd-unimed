@@ -50,6 +50,12 @@ def write_categories(paths, categories):
     return counts.astype("int64").sort_values(ascending=False)
 
 
+def manifest_categories(manifest):
+    """As categorias gravadas no processamento (manifesto); processamento antigo: as do código."""
+    from trajectories.config.rules import LABEL_CATEGORIES
+    return manifest.get(MANIFEST_KEY) or LABEL_CATEGORIES
+
+
 def saved_categories(cfg):
     """As categorias do código, como ficam gravadas no manifesto."""
     return json.loads(json.dumps(cfg.category_rules()[MANIFEST_KEY]))

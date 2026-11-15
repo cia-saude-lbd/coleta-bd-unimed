@@ -36,9 +36,10 @@ from trajectories.domains.clinical.interface.dictionary import columns, descript
 from trajectories.domains.clinical.interface.intro import GROUP_HELP, groups_note, intro, sankey_guide  # noqa: E402
 from trajectories.domains.clinical.query.cleaning import EventCleaning  # noqa: E402
 from trajectories.domains.clinical.query.sankey import (DEFAULT_WINDOWS, SENTINEL, SankeyAnalysis,  # noqa: E402
-                                                sankey_presence)
+                                                presence_by_category, sankey_presence, sentinel_by_category)
 from trajectories.config.config import Config  # noqa: E402
-from trajectories.config.rules import in_group_order  # noqa: E402
+from trajectories.config.rules import CATEGORY_COLORS, in_group_order  # noqa: E402
+from trajectories.core.build.categories import label_category, manifest_categories  # noqa: E402
 from trajectories.config.storage import FORMAT_VERSION  # noqa: E402
 from trajectories.core.interface.cards import metric_cards, thousands  # noqa: E402
 from trajectories.core.interface.cleaning import cleaning_tab  # noqa: E402
@@ -72,17 +73,44 @@ def load_presence(folder, version):
     return sankey_presence(load_repo(folder, version))
 
 
+# O Sankey pode ser por rótulo ou por categoria (os 8 grupos de grupos dos rótulos).
+LEVELS = {"rotulo": "rótulo", "categoria": "categoria"}
+
+
+def categories(folder, version):
+    return manifest_categories(load_repo(folder, version).manifest)
+
+
 @st.cache_data
-def sankey_labels(folder, version):
-    return sorted(load_presence(folder, version)["rotulo"].dropna().unique())
+def label_categories(folder, version):
+    """rótulo -> categoria, de todos os rótulos da base do Sankey."""
+    labels = pd.Series(load_presence(folder, version)["rotulo"].dropna().unique())
+    return dict(zip(labels, label_category(labels, categories(folder, version)).fillna("sem categoria")))
+
+
+@st.cache_resource(show_spinner="Juntando os eventos por categoria...")
+def level_presence(folder, version, level):
+    pres = load_presence(folder, version)
+    return pres if level == "rotulo" else presence_by_category(pres, categories(folder, version))
+
+
+@st.cache_data
+def sankey_labels(folder, version, level="rotulo"):
+    return sorted(level_presence(folder, version, level)["rotulo"].dropna().unique())
 
 
 @st.cache_resource(max_entries=8)
-def load_analysis(folder, cancer_type, ignore, version):
+def load_analysis(folder, cancer_type, ignore, version, level="rotulo"):
     repo = load_repo(folder, version)
     pat = repo.patients()
     cohort = pat[pat["id_pessoa"].isin(repo.cohort("cancer_com_sentinela", cancer_type or None))]
-    return SankeyAnalysis.from_presence(load_presence(folder, version), cohort, DEFAULT_WINDOWS, ignore)
+    if level == "categoria":
+        return SankeyAnalysis.from_presence(level_presence(folder, version, level),
+                                            sentinel_by_category(cohort, categories(folder, version)),
+                                            DEFAULT_WINDOWS, ignore, colors=CATEGORY_COLORS)
+    notes = {r: f"categoria: {c}" for r, c in label_categories(folder, version).items()}
+    return SankeyAnalysis.from_presence(load_presence(folder, version), cohort, DEFAULT_WINDOWS, ignore,
+                                        notes=notes)
 
 
 @st.cache_data
@@ -150,27 +178,33 @@ def clear(sentinel_key, period_keys):
 @st.fragment
 def sankey():
     sankey_guide()
-    c1, c2, c3 = st.columns([1, 1, 2])
+    c0, c1, c2, c3 = st.columns([1, 1, 1, 2])
+    level = c0.radio("Mostrar por", list(LEVELS), format_func=LEVELS.get, horizontal=True,
+                     help="**rótulo**: cada tipo de evento (tomografia, hemograma...). **categoria**: os rótulos "
+                          "juntados nos 8 grupos de grupos (consultas ambulatoriais, exames laboratoriais, exames "
+                          "de imagem, procedimentos oncologicos, internacao, cirurgias, outros exames e servicos "
+                          "complementares), cada um com a sua cor. Ao trocar, os filtros são zerados.")
     cancer_type = c1.selectbox("Câncer", ["", "pulmao", "prostata", "colorretal"],
                                format_func=lambda x: x or "todos")
     top_k = c2.slider("Eventos por janela", 3, 15, 8)
-    all_labels = sankey_labels(FOLDER, VERSION) if man["grupos"].get("cancer_com_sentinela") else []
+    all_labels = sankey_labels(FOLDER, VERSION, level) if man["grupos"].get("cancer_com_sentinela") else []
     ignore = tuple(c3.multiselect(
-        "Esconder eventos do Sankey", all_labels, default=[],
-        placeholder="nenhum (ex.: outros: servico complementar, hemograma)",
+        "Esconder eventos do Sankey", all_labels, default=[], key=f"esconder::{level}",
+        placeholder=("nenhum (ex.: outros: servico complementar, hemograma)" if level == "rotulo"
+                     else "nenhuma (ex.: servicos complementares, exames laboratoriais)"),
         help="Tira estes eventos do gráfico, das tabelas e dos filtros de período, como se o paciente "
              "não os tivesse feito. Útil para eventos muito comuns (exames de rotina, \"outros: ...\") "
              "que aparecem como mais frequentes em todo período e escondem o resto. "
              "Ao esconder ou mostrar eventos, os filtros de período são zerados."))
 
-    analysis = load_analysis(FOLDER, cancer_type, ignore, VERSION)
+    analysis = load_analysis(FOLDER, cancer_type, ignore, VERSION, level)
     if not analysis.base:
         st.warning("Nenhum paciente com sentinela nesta coorte "
                    "(precisa de DRG de câncer + evento oncológico). Veja a aba Paciente.")
         return
 
     # Uma caixa por janela (a mais próxima da sentinela primeiro) + uma para o evento sentinela.
-    prefix = f"filtro::{cancer_type}::{ignore}"
+    prefix = f"filtro::{level}::{cancer_type}::{ignore}"
     sentinel_key = f"{prefix}::{SENTINEL}"
     boxes = {w: f"{prefix}::{w}" for w in analysis.nearest_windows}
     chosen_sentinel = st.session_state.get(sentinel_key, ALL)
@@ -211,7 +245,11 @@ def sankey():
                "com os pacientes do filtro atual.")
     rk = analysis.ranking(filters, top=top_k)
     for col, window in zip(st.columns(len(analysis.nearest_windows)), analysis.nearest_windows):
-        tab = rk.loc[rk["janela"].astype(str) == window, ["rotulo", "pacientes", "pct"]]
+        tab = rk.loc[rk["janela"].astype(str) == window, ["rotulo", "pacientes", "pct"]].copy()
+        if level == "categoria":
+            tab = tab.rename(columns={"rotulo": "categoria"})
+        else:
+            tab.insert(1, "categoria", tab["rotulo"].map(label_categories(FOLDER, VERSION)))
         col.markdown(f"**{PERIODS[window]}**")
         if tab.empty:
             col.caption("Nenhum evento neste período.")
@@ -264,15 +302,20 @@ def choose_patient():
 
 
 def chart(t):
-    patient_labels = t.items["rotulo"].value_counts().index.tolist()
-    c1, c2, c3 = st.columns([2, 1, 2])
-    labels = c1.multiselect("Linhas (rótulos)", patient_labels, default=patient_labels[:5],
-                            key=f"rot::{t.id_pessoa}")
+    levels = [lv for lv in LEVELS if lv in t.items]               # processamento antigo: sem categoria
+    c0, c1, c2, c3 = st.columns([1, 2, 1, 2])
+    by = c0.radio("Linhas por", levels, format_func=LEVELS.get, horizontal=True, key=f"nivel::{t.id_pessoa}",
+                  help="rótulo: cada tipo de evento; categoria: os 8 grupos de grupos dos rótulos, cada um "
+                       "com a sua cor")
+    patient_labels = t.items[by].value_counts().index.tolist()
+    labels = c1.multiselect("Linhas (rótulos)" if by == "rotulo" else "Linhas (categorias)", patient_labels,
+                            default=patient_labels[:5] if by == "rotulo" else patient_labels,
+                            key=f"rot::{by}::{t.id_pessoa}")
     auto = t.auto_granularity()
     options = list(t.GRANULARITIES)
     gran = c2.selectbox("Agrupar por", options, index=options.index(auto), key=f"gran::{t.id_pessoa}",
                         format_func=Trajectory.GRANULARITY_LABELS.get)
-    periods = list(t.series(gran, labels=[]).index)
+    periods = list(t.series(gran, labels=[], by=by).index)
     start, end = periods[0], periods[-1]
     if len(periods) > 1:
         fmt = Trajectory.TICK_FORMATS[gran]
@@ -283,13 +326,13 @@ def chart(t):
     com = load_detail(FOLDER, VERSION, "comorbidades", t.id_pessoa)
     com = com.dropna(subset=["data"]) if "data" in com else com.iloc[0:0]
     if OLD_FORMAT or com.empty:
-        st.plotly_chart(t.line_figure(gran, labels, start=start, end=end), width="stretch")
+        st.plotly_chart(t.line_figure(gran, labels, start=start, end=end, by=by), width="stretch")
         # formato antigo: não dá para saber se há comorbidades; não dizer "sem comorbidades"
         st.caption("Comorbidades indisponíveis neste processamento (formato antigo)." if OLD_FORMAT
                    else "Sem comorbidades registradas para este paciente.")
         return
     whole = start == periods[0] and end == periods[-1]          # período inteiro: mostra todas as comorbidades
-    st.plotly_chart(t.figure_with_comorbidities(com, gran, labels, start=start, end=end, expand=whole),
+    st.plotly_chart(t.figure_with_comorbidities(com, gran, labels, start=start, end=end, expand=whole, by=by),
                     width="stretch")
     outside = 0 if whole else int(((com["data"] < start) | (com["data"] > t.period_end(end, gran))).sum())
     st.caption(f"Comorbidades: {thousands(len(com))} registro(s) de {thousands(com['comorbidade'].nunique())} comorbidade(s)"

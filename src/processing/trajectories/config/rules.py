@@ -88,6 +88,17 @@ LABEL_CATEGORIES = {
     "outros exames": ["exame cardiaco", "funcao pulmonar", "ecocardiograma"],
     "servicos complementares": ["outros"],
 }
+# Cor de cada categoria nos apps (as cores que o usuário deu às categorias; só exibição, fora das regras).
+CATEGORY_COLORS = {
+    "consultas ambulatoriais": "#FF0000",        # vermelho
+    "exames laboratoriais": "#00FF00",           # verde claro
+    "exames de imagem": "#4A86E8",               # azul
+    "procedimentos oncologicos": "#FF00FF",      # rosa
+    "internacao": "#6AA84F",                     # verde escuro
+    "cirurgias": "#FF9900",                      # laranja
+    "outros exames": "#A61C00",                  # marrom
+    "servicos complementares": "#000000",        # preto
+}
 
 # ---------------------------------------------------------------- itens oncológicos (ambos)
 # QUANDO: o primeiro evento oncológico (procedimento ou especialidade) é a data sentinela.

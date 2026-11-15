@@ -207,8 +207,9 @@ def test_app_sankey_filter_per_period(repo, monkeypatch):
     titles = [m.value for m in at.markdown if m.value.startswith("**") and "meses antes**" in m.value]
     assert titles == ["**0 a 3 meses antes**", "**3 a 6 meses antes**", "**6 a 12 meses antes**",
                       "**12 a 24 meses antes**"]                          # 1 tabela por período
-    tab = next(d.value for d in at.dataframe if list(d.value.columns) == ["rotulo", "pacientes", "pct"])
+    tab = next(d.value for d in at.dataframe if list(d.value.columns) == ["rotulo", "categoria", "pacientes", "pct"])
     assert tab["rotulo"].tolist() == ["tomografia"]                       # 0 a 3 meses antes
+    assert tab["categoria"].tolist() == ["exames de imagem"]
 
 
 def test_app_sankey_several_filters_in_different_periods(repo, monkeypatch):
@@ -302,3 +303,28 @@ def test_app_old_format_does_not_say_no_comorbidities(repo, monkeypatch):
     assert any("--patients-only" in w.value for w in at.warning)
     assert any("indisponíveis neste processamento" in c.value for c in at.caption)
     assert not any("Sem comorbidades registradas" in c.value for c in at.caption)
+
+
+def test_app_sankey_by_category(repo, monkeypatch):
+    """Mostrar por categoria: filtros, sentinela e tabelas passam a ser as categorias (grupos de grupos)."""
+    at = _open(repo, monkeypatch)
+    next(r for r in at.radio if r.label == "Mostrar por").set_value("categoria").run()
+    assert not at.exception, at.exception
+    box = next(m for m in at.multiselect if m.label == "0 a 3 meses antes")
+    assert box.options == ["exames de imagem"]
+    sent = next(s for s in at.selectbox if s.label == "Evento sentinela")
+    assert set(sent.options) == {"todos", "exames laboratoriais", "procedimentos oncologicos", "CID de câncer"}
+    hide = next(m for m in at.multiselect if m.label == "Esconder eventos do Sankey")
+    assert "exames de imagem" in hide.options and "tomografia" not in hide.options
+    box.set_value(["exames de imagem"]).run()
+    assert any("**1 pacientes** no filtro" in m.value for m in at.markdown)
+    tab = next(d.value for d in at.dataframe if list(d.value.columns) == ["categoria", "pacientes", "pct"])
+    assert tab["categoria"].tolist() == ["exames de imagem"]
+
+
+def test_app_patient_lines_by_category(repo, monkeypatch):
+    at = _open(repo, monkeypatch)
+    next(r for r in at.radio if r.label == "Linhas por").set_value("categoria").run()
+    assert not at.exception, at.exception
+    lines = next(m for m in at.multiselect if m.label == "Linhas (categorias)")
+    assert "exames de imagem" in lines.options and "tomografia" not in lines.options

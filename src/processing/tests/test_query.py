@@ -173,3 +173,24 @@ def test_events_have_category_and_it_can_be_rewritten(repo, base):
     ev = TrajectoryRepository(base.output).patient_items(1).set_index("procedimento")
     assert ev.loc["TOMOGRAFIA DE TORAX", "categoria"] == "so imagem"
     assert pd.isna(ev.loc["CONSULTA EM CONSULTORIO", "categoria"])                     # sem categoria: vazio
+
+
+def test_sankey_by_category(repo):
+    """Presença por categoria: n soma os rótulos da categoria; o sentinela vira a categoria do rótulo."""
+    from trajectories.config.rules import CATEGORY_COLORS, LABEL_CATEGORIES
+    from trajectories.domains.clinical.query.sankey import (presence_by_category, sankey_presence,
+                                                            sentinel_by_category)
+    pres = sankey_presence(repo)
+    by_cat = presence_by_category(pres, LABEL_CATEGORIES)
+    assert by_cat["n"].sum() == pres["n"].sum()
+    assert set(by_cat["rotulo"]) <= set(LABEL_CATEGORIES) | {"sem categoria"}
+    pat = repo.patients()
+    cohort = sentinel_by_category(pat, LABEL_CATEGORIES)
+    sent = cohort.dropna(subset=["sentinela_data"]).set_index("id_pessoa")["sentinela_evento"]
+    assert sent.loc[1] == "exames laboratoriais"                      # biópsia
+    a = SankeyAnalysis.from_presence(by_cat, cohort, colors=CATEGORY_COLORS)
+    nodes, _ = a.flows()
+    assert "exames de imagem" in set(nodes["rotulo"])
+    assert a._colors(nodes["rotulo"])["exames de imagem"] == "rgb(74, 134, 232)"   # a cor da categoria
+    t = repo.trajectory(1)
+    assert t.series("month", by="categoria")["exames de imagem"].sum() == 2        # raio-x + tomografia

@@ -31,7 +31,8 @@ CANCERS = ("pulmao", "prostata", "colorretal")
 
 
 def _names(repo):
-    return repo.procedures().set_index("cod_prod_med")[["procedimento", "rotulo"]]
+    names = repo.procedures().set_index("cod_prod_med")
+    return names[[c for c in ("procedimento", "rotulo", "categoria") if c in names]]   # antigo: sem categoria
 
 
 def cut_comparison(repo, period, view, cancer=ALL_CANCERS, year=None, min_providers=2):
@@ -56,7 +57,8 @@ def cut_comparison(repo, period, view, cancer=ALL_CANCERS, year=None, min_provid
         if f"custo_medio_paciente_{a}" in out and f"custo_medio_paciente_{b}" in out:
             out[name] = out[f"custo_medio_paciente_{a}"] / out[f"custo_medio_paciente_{b}"]
     out = out.reset_index().join(_names(repo), on="cod_prod_med")
-    first = ["cod_prod_med", "procedimento", "rotulo"] + ([] if period == "year" or period == "window" else [col])
+    first = [c for c in ("cod_prod_med", "procedimento", "rotulo", "categoria") if c in out]
+    first += [] if period == "year" or period == "window" else [col]
     out = out[first + [c for c in out.columns if c not in first and c != col]]
     return out.sort_values("custo_total", ascending=False, kind="stable").reset_index(drop=True)
 

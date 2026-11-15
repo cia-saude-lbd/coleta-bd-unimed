@@ -9,6 +9,7 @@ import hashlib
 
 import pandas as pd
 
+from trajectories.core.build.categories import label_category
 from trajectories.core.formatting import PLOTLY_SEPARATORS, thousands
 from trajectories.core.query.repository import DAYS_PER_MONTH
 
@@ -20,6 +21,23 @@ NO_EVENT = "sem evento"
 OTHERS = "demais eventos"
 SENTINEL = "sentinela"
 PRESENCE_COLUMNS = ["id_pessoa", "janela", "rotulo", "n"]
+NO_CATEGORY = "sem categoria"
+
+
+def presence_by_category(presence, categories):
+    """A presença com a categoria no lugar do rótulo (a coluna continua `rotulo`): n = soma dos eventos
+    dos rótulos da categoria. O Sankey e os filtros passam a ser por categoria."""
+    if presence.empty:
+        return presence
+    cat = label_category(presence["rotulo"], categories).fillna(NO_CATEGORY).to_numpy()
+    return (presence.assign(rotulo=cat).groupby(["id_pessoa", "janela", "rotulo"], as_index=False)["n"].sum()
+            [PRESENCE_COLUMNS])
+
+
+def sentinel_by_category(patients, categories):
+    """sentinela_evento trocado pela categoria do rótulo (o que não é rótulo, ex.: "CID de câncer", fica)."""
+    ev = patients["sentinela_evento"].astype("string")
+    return patients.assign(sentinela_evento=label_category(ev, categories).fillna(ev).to_numpy())
 
 
 def presence_per_window(events, patients, windows=DEFAULT_WINDOWS):
@@ -68,16 +86,20 @@ class SankeyAnalysis:
     # rótulos especiais (a subclasse dos prestadores troca: "sem prestador", "demais prestadores")
     NO_EVENT = NO_EVENT
     OTHERS = OTHERS
+    label_colors = {}    # rótulo -> cor fixa (ex.: as cores das categorias)
+    notes = {}           # rótulo -> texto extra na dica do nó (ex.: a categoria do rótulo)
 
     def __init__(self, events, patients, windows=DEFAULT_WINDOWS, ignore=()):
         """Só entram pacientes com sentinela_data. `ignore`: rótulos a descartar."""
         self._start(presence_per_window(events, patients, windows), patients, windows, ignore)
 
     @classmethod
-    def from_presence(cls, presence, patients, windows=DEFAULT_WINDOWS, ignore=()):
-        """Sem ler os eventos de novo. `patients` define a coorte (ex.: só pulmão)."""
+    def from_presence(cls, presence, patients, windows=DEFAULT_WINDOWS, ignore=(), colors=None, notes=None):
+        """Sem ler os eventos de novo. `patients` define a coorte (ex.: só pulmão). `colors`: cor fixa
+        por rótulo; `notes`: texto extra na dica de cada nó."""
         obj = cls.__new__(cls)
         obj._start(presence, patients, windows, ignore)
+        obj.label_colors, obj.notes = dict(colors or {}), dict(notes or {})
         return obj
 
     def _start(self, presence, patients, windows, ignore):
@@ -178,7 +200,7 @@ class SankeyAnalysis:
         """O mesmo evento tem a mesma cor em todas as janelas."""
         from plotly import colors
         palette = colors.qualitative.Plotly + colors.qualitative.D3 + colors.qualitative.Set2
-        fixed = {self.NO_EVENT: "#c8c8c8", self.OTHERS: "#9e9e9e"}
+        fixed = {self.NO_EVENT: "#c8c8c8", self.OTHERS: "#9e9e9e", **self.label_colors}
         free = sorted(r for r in set(labels) if r not in fixed)
         lookup = {r: colors.convert_colors_to_same_type(palette[i % len(palette)], "rgb")[0][0]
                   for i, r in enumerate(free)}
@@ -232,8 +254,9 @@ class SankeyAnalysis:
                 label=nodes["rotulo"], x=nodes["x"], y=nodes["y"],
                 color=node_color, pad=14, thickness=18,
                 line=dict(color="rgba(0,0,0,0.25)", width=0.5),
-                customdata=list(zip(nodes["janela"], pct)),
-                hovertemplate="<b>%{label}</b><br>%{customdata[0]}<br>"
+                customdata=list(zip(nodes["janela"], pct,
+                                    nodes["rotulo"].map(lambda r: f"{self.notes[r]}<br>" if r in self.notes else ""))),
+                hovertemplate="<b>%{label}</b><br>%{customdata[2]}%{customdata[0]}<br>"
                               "%{value} (%{customdata[1]:.1f}%)<extra></extra>",
             ),
             link=dict(

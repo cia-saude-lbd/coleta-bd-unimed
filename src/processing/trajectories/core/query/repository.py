@@ -101,34 +101,39 @@ class Trajectory:
         days = (self.items["data"].max() - self.items["data"].min()).days if len(self.items) else 0
         return "day" if days <= 60 else "week" if days <= 540 else "month"
 
-    def series(self, granularity="month", labels=None, top=5):
+    def series(self, granularity="month", labels=None, top=5, by="rotulo"):
         """Itens por período: coluna `total` + uma por rótulo (padrão: os `top` mais frequentes).
-        Períodos sem itens entram com 0."""
+        by="categoria": uma por categoria (grupo de grupos dos rótulos). Períodos sem itens entram com 0."""
         it = self.items
         if it.empty:
             return pd.DataFrame(columns=["total"])
         freq = self.GRANULARITIES[granularity]
         per = it["data"].dt.to_period(self.PERIODS[granularity]).dt.start_time.dt.normalize()
         if labels is None:
-            labels = it["rotulo"].value_counts().index[:top].tolist()
-        tab = pd.crosstab(per, it["rotulo"]).reindex(columns=list(labels), fill_value=0)
+            labels = it[by].value_counts().index[:top].tolist()
+        tab = pd.crosstab(per, it[by]).reindex(columns=list(labels), fill_value=0)
         tab.insert(0, "total", it.groupby(per).size())
         every = pd.date_range(tab.index.min(), tab.index.max(), freq=freq)
         return tab.reindex(every, fill_value=0).rename_axis("periodo")
 
-    def line_figure(self, granularity="month", labels=None, top=5, start=None, end=None):
+    @staticmethod
+    def _line(name, by):
+        """Total: cinza pontilhado; categoria: a cor da categoria; rótulo: a paleta padrão."""
+        from trajectories.config.rules import CATEGORY_COLORS
+        if name == "total":
+            return dict(width=3, color="#444", dash="dot")
+        return dict(width=1.5, color=CATEGORY_COLORS.get(name) if by == "categoria" else None, dash="solid")
+
+    def line_figure(self, granularity="month", labels=None, top=5, start=None, end=None, by="rotulo"):
         import plotly.graph_objects as go
-        s = self.series(granularity, labels, top)
+        s = self.series(granularity, labels, top, by)
         if start is not None:
             s = s[s.index >= pd.Timestamp(start)]
         if end is not None:
             s = s[s.index <= pd.Timestamp(end)]
         fig = go.Figure()
         for c in s.columns:
-            total = c == "total"
-            fig.add_trace(go.Scatter(x=s.index, y=s[c], name=c, mode="lines+markers",
-                                     line=dict(width=3 if total else 1.5, color="#444" if total else None,
-                                               dash="dot" if total else "solid")))
+            fig.add_trace(go.Scatter(x=s.index, y=s[c], name=c, mode="lines+markers", line=self._line(c, by)))
         if (self.sentinel and not s.empty
                 and s.index.min() <= self.sentinel <= self.period_end(s.index.max(), granularity)):
             fig.add_vline(x=self.sentinel, line_dash="dash", line_color="red")
@@ -143,7 +148,7 @@ class Trajectory:
     MONTHS_BEFORE = 24           # faixa destacada antes do sentinela no gráfico (a mesma do Sankey)
 
     def figure_with_comorbidities(self, comorbidities, granularity="month", labels=None, top=5, start=None,
-                                  end=None, expand=True):
+                                  end=None, expand=True, by="rotulo"):
         """Dois painéis com o eixo do tempo compartilhado: em cima a trajetória (como line_figure), embaixo
         uma raia por comorbidade (a tabela repo.detail("comorbidades", id): data, comorbidade,
         classificacao). O sentinela atravessa os dois painéis e os MONTHS_BEFORE meses antes dele ficam
@@ -152,7 +157,7 @@ class Trajectory:
         from plotly.subplots import make_subplots
 
         label = self.GRANULARITY_LABELS[granularity]
-        s = self.series(granularity, labels, top)
+        s = self.series(granularity, labels, top, by)
         if start is not None:
             s = s[s.index >= pd.Timestamp(start)]
         if end is not None:
@@ -169,10 +174,8 @@ class Trajectory:
                                             "Comorbidades — data de cada registro"))
 
         for c in s.columns:
-            total = c == "total"
             fig.add_trace(go.Scatter(x=s.index, y=s[c], name=c, mode="lines+markers", legend="legend",
-                                     line=dict(width=3 if total else 1.5, color="#444" if total else None,
-                                               dash="dot" if total else "solid")), row=1, col=1)
+                                     line=self._line(c, by)), row=1, col=1)
 
         if len(comorb):
             # raia: linha fina do 1º ao último registro de cada comorbidade
