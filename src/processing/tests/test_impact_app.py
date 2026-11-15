@@ -1,6 +1,7 @@
 """Abas do impacto dos prestadores (PP2) no app de custo, rodado sem tela com AppTest."""
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -40,6 +41,11 @@ def test_impact_tabs(folders, monkeypatch):
     assert labels[pp2 + 1:pp2 + 1 + len(IMPACT_TABS)] == IMPACT_TABS
     assert [l for l in labels if l in IMPACT_TABS] == IMPACT_TABS
     assert labels.index("Limpeza dos dados") > labels.index("Prestador × procedimento")
+    # no topo das duas abas: a diferença entre elas (o mesmo filtro, perguntas diferentes)
+    tops = [m.value for m in at.markdown if "Você está em:" in m.value]
+    assert any("Você está em: Variabilidade entre prestadores" in t for t in tops)
+    assert any("Você está em: Prestador × procedimento" in t for t in tops)
+    assert all("Uma linha por" in t and "Como usar as duas" in t for t in tops)
     expanders = [e.label for e in at.expander]
     assert "Como usar e como ler a variabilidade entre prestadores" in expanders
     assert "Como ler: preço x quantidade" in expanders and "Como usar e como ler o Sankey dos prestadores" in expanders
@@ -95,31 +101,28 @@ def test_impact_tabs_switch_view_and_window(folders, monkeypatch):
 
 
 def test_variability_one_month_at_a_time(folders, monkeypatch):
-    """Mensal: a variabilidade é entre prestadores dentro de UM mês (escolhido), não entre meses."""
-    def month_box():
-        return next(s for s in at.selectbox if (s.key or "").startswith("var::mes::"))
-
+    """Mensal: a caixa "Mês" (mês/ano) fica no lugar do "Ano"; a variabilidade é entre prestadores dentro do
+    mês escolhido, não entre meses."""
     at = _open(monkeypatch, *folders)
     next(s for s in at.selectbox if s.key == "var::periodo").set_value("mês").run()
     next(n for n in at.number_input if n.key == "var::min").set_value(2).run()
     assert not at.exception, at.exception
-    found = []
+    assert not any(s.key == "var::ano" for s in at.selectbox)              # sem o ano: o mês já diz o ano
+    month = next(s for s in at.selectbox if s.key == "var::mes")
+    raw = [f"{o[3:]}-{o[:2]}" for o in month.options]                     # "01/2020" -> "2020-01"
+    assert month.label == "Mês" and month.value == raw[-1]                # padrão: o último mês dos dados
+    assert all(len(o) == 7 and o[2] == "/" for o in month.options)          # mostrado como mês/ano
+    seen = 0
     for view in ("requisitante", "recebedor"):
         next(r for r in at.radio if r.key == "var::visao").set_value(view).run()
-        for year in next(s for s in at.selectbox if s.key == "var::ano").options:
-            next(s for s in at.selectbox if s.key == "var::ano").set_value(int(year)).run()
+        options = next(s for s in at.selectbox if s.key == "var::mes").options
+        for m in [f"{o[3:]}-{o[:2]}" for o in options]:   # cada mês: a tabela só tem aquele mês
+            next(s for s in at.selectbox if s.key == "var::mes").set_value(m).run()
             assert not at.exception, at.exception
-            if any((s.key or "").startswith("var::mes::") for s in at.selectbox):
-                found.append((view, year))
-                break
-        if found:
-            break
-    assert found, "nenhum mês com 2 prestadores no mesmo procedimento"
-    for i in range(len(month_box().options)):              # cada mês: a tabela só tem aquele mês
-        month_box().select_index(i).run()
-        assert not at.exception, at.exception
-        tables = [d.value for d in at.dataframe if "razao_p90_p10" in d.value.columns]   # todos os pacientes
-        assert tables and all(t["mes"].nunique() == 1 for t in tables)
+            tables = [d.value for d in at.dataframe if "razao_p90_p10" in d.value.columns]   # todos os pacientes
+            assert all(pd.to_datetime(t["mes"]).dt.strftime("%Y-%m").eq(m).all() for t in tables)
+            seen += bool(tables)
+    assert seen, "nenhum mês com 2 prestadores no mesmo procedimento"
 
 
 def test_providers_one_month_at_a_time(folders, monkeypatch):
@@ -129,25 +132,20 @@ def test_providers_one_month_at_a_time(folders, monkeypatch):
     next(n for n in at.number_input if n.key == "pp::min").set_value(2).run()
     assert not at.exception, at.exception
 
-    def month_box():
-        return next((s for s in at.selectbox if (s.key or "").startswith("pp::mes::")), None)
-
-    for view in ("requisitante", "recebedor"):           # o 1º ano e visão com 2 prestadores no mesmo mês
+    assert not any(s.key == "pp::ano" for s in at.selectbox)
+    seen = 0
+    for view in ("requisitante", "recebedor"):
         next(r for r in at.radio if r.key == "pp::visao").set_value(view).run()
-        for year in next(s for s in at.selectbox if s.key == "pp::ano").options:
-            next(s for s in at.selectbox if s.key == "pp::ano").set_value(int(year)).run()
+        options = next(s for s in at.selectbox if s.key == "pp::mes").options
+        for m in [f"{o[3:]}-{o[:2]}" for o in options]:   # cada mês: só os prestadores daquele mês
+            next(s for s in at.selectbox if s.key == "pp::mes").set_value(m).run()
             assert not at.exception, at.exception
-            if month_box() is not None:
-                break
-        if month_box() is not None:
-            break
-    assert month_box() is not None
-    next(n for n in at.number_input if n.key == "pp::min_pac").set_value(1).run()   # poucos pacientes no teste
-    for i in range(len(month_box().options)):
-        month_box().select_index(i).run()
-        assert not at.exception, at.exception
-        tables = [d.value for d in at.dataframe if "itens_por_paciente" in d.value.columns]
-        assert tables and all(t["mes"].nunique() == 1 for t in tables)
+            if any(n.key == "pp::min_pac" for n in at.number_input):
+                next(n for n in at.number_input if n.key == "pp::min_pac").set_value(1).run()   # poucos pacientes
+            tables = [d.value for d in at.dataframe if "itens_por_paciente" in d.value.columns]
+            assert all(pd.to_datetime(t["mes"]).dt.strftime("%Y-%m").eq(m).all() for t in tables)
+            seen += bool(tables)
+    assert seen, "nenhum mês com 2 prestadores no mesmo procedimento"
 
 
 def test_cascading_cut_filters(folders, monkeypatch):

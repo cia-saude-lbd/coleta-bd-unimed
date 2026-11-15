@@ -78,6 +78,30 @@ def cut_help(column, labels=SIDE_LABEL):
     return None
 
 
+TAB_NAMES = {"variability": "Variabilidade entre prestadores", "providers": "Prestador × procedimento"}
+
+
+def tab_purpose(tab):
+    """Topo das abas Variabilidade e Prestador × procedimento (sempre aberto): os filtros são os mesmos, mas
+    cada aba responde uma pergunta. `tab`: "variability" ou "providers"."""
+    here, other = TAB_NAMES[tab], TAB_NAMES["providers" if tab == "variability" else "variability"]
+    head = {k: f"**{v}**" + (" (esta aba)" if k == tab else "") for k, v in TAB_NAMES.items()}
+    with st.container(border=True):
+        st.markdown(f"""
+**Você está em: {here}.** Os filtros do topo são os mesmos de **{other}**, mas as duas abas respondem
+perguntas diferentes:
+
+| | {head["variability"]} | {head["providers"]} |
+|---|---|---|
+| **Uma linha por** | **procedimento** | **prestador**, de um procedimento escolhido |
+| **Pergunta** | Em **quais procedimentos** o custo por paciente mais muda de um prestador para outro? | Neste procedimento, **quais prestadores** são mais caros, e é por preço ou por quantidade? |
+| **Mostra** | CV e razão p90/p10 entre os prestadores; paciente internado x não internado; itens na x fora da internação | o ranking dos prestadores, o custo por item x os itens por paciente e a tabela de cada prestador |
+
+**Como usar as duas:** na **Variabilidade**, ache um procedimento com CV alto. Depois, escolha esse
+procedimento em **Prestador × procedimento** para ver quem são os prestadores e de onde vem a diferença.
+""")
+
+
 def variability_guide(window_months):
     with st.expander("Como usar e como ler a variabilidade entre prestadores", expanded=False):
         st.markdown(f"""

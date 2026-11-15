@@ -63,10 +63,12 @@ def cut_comparison(repo, period, view, cancer=ALL_CANCERS, year=None, min_provid
     return out.sort_values("custo_total", ascending=False, kind="stable").reset_index(drop=True)
 
 
-def procedure_options(repo, period, view, cancer=ALL_CANCERS, year=None, min_providers=2):
+def procedure_options(repo, period, view, cancer=ALL_CANCERS, year=None, min_providers=2, month=None):
     """{código: "código · descrição"} dos procedimentos com pelo menos `min_providers` prestadores, do maior
-    custo total para o menor."""
+    custo total para o menor. `month` ("AAAA-MM", só no mensal): só os procedimentos daquele mês."""
     v = repo.variability(period, view, cancer, "geral", min_providers, year)
+    if month is not None and not v.empty:
+        v = v[pd.to_datetime(v[IMPACT_PERIOD_COLUMN["month"]]).dt.strftime("%Y-%m") == month]
     if v.empty:
         return {}
     v = v.groupby("cod_prod_med")["custo_total"].sum().sort_values(ascending=False)

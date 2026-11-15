@@ -13,7 +13,7 @@ from trajectories.core.formatting import PLOTLY_SEPARATORS, br_number, thousands
 from trajectories.core.interface.tables import paged_table, styled
 from trajectories.domains.clinical.interface import dictionary as clinical_dictionary
 from trajectories.domains.cost.build.series import ALL_CANCERS
-from trajectories.domains.impact.interface.intro import (COLUMN_HELP, cut_help, hospitalization_guide,
+from trajectories.domains.impact.interface.intro import (tab_purpose, COLUMN_HELP, cut_help, hospitalization_guide,
                                                          providers_guide, sankey_guide, variability_guide)
 from trajectories.domains.impact.query.analysis import (CANCERS, DEFAULT_RANK, ITEM_FILTER, NODES,
                                                         PATIENT_FILTER, RATIOS, VIEW_LABEL,
@@ -56,8 +56,8 @@ def comparison(folder, version, period, view, cancer, year, min_providers):
 
 
 @st.cache_data(max_entries=32)
-def options(folder, version, period, view, cancer, year, min_providers):
-    return procedure_options(load_impact(folder, version), period, view, cancer, year, min_providers)
+def options(folder, version, period, view, cancer, year, min_providers, month=None):
+    return procedure_options(load_impact(folder, version), period, view, cancer, year, min_providers, month)
 
 
 @st.cache_data(max_entries=32)
@@ -104,16 +104,34 @@ def _period_labels(repo):
     return labels
 
 
+def _months(repo, view):
+    """Os meses com dado da visão, do 1º ao último ("AAAA-MM")."""
+    span = repo.manifest.get("periodo", {}).get(view, {})
+    if not span.get("primeiro_mes"):
+        return []
+    return [str(p) for p in pd.period_range(span["primeiro_mes"], span["ultimo_mes"], freq="M")]
+
+
+def _month_label(month):
+    return f"{month[5:7]}/{month[:4]}"
+
+
 def filters(repo, key, periods=("year", "month", "window")):
-    """Visão, período, ano e câncer. Devolve dict com view, period, year (None na janela) e cancer."""
+    """Visão, período, ano (ou mês/ano, no mensal) e câncer. Devolve dict com view, period, year (None na
+    janela), month ("AAAA-MM" no mensal, senão None) e cancer."""
     c1, c2, c3, c4 = st.columns([2, 2, 1, 1])
     view = c1.radio("Prestador", repo.views, format_func=VIEW_LABEL.get, horizontal=True, key=f"{key}::visao",
                     help="Profissional = quem pediu (requisitante); instituição = quem recebeu o pagamento "
                          "(recebedor).")
     labels = {k: v for k, v in _period_labels(repo).items() if v in periods}
     period = labels[c2.selectbox("Período", list(labels), key=f"{key}::periodo")]
-    year = None
-    if period != "window":
+    year = month = None
+    if period == "month" and _months(repo, view):
+        months = _months(repo, view)
+        month = c3.selectbox("Mês", months, index=len(months) - 1, format_func=_month_label, key=f"{key}::mes",
+                             help="A variabilidade é entre prestadores dentro do mês escolhido.")
+        year = int(month[:4])
+    elif period != "window":
         years = [int(y) for y in repo.manifest["anos"]]
         last = repo.last_month(view)
         default = years[-2] if last is not None and last.month < 12 and len(years) > 1 else years[-1]
@@ -122,7 +140,15 @@ def filters(repo, key, periods=("year", "month", "window")):
             st.warning(f"**{year} é parcial**: os dados vão até {last:%m/%Y}. Compare com cuidado com os outros "
                        "anos (o custo total parece menor só por ter menos meses).")
     cancer = c4.selectbox("Câncer", CANCER_OPTIONS, key=f"{key}::cancer")
-    return {"view": view, "period": period, "year": year, "cancer": cancer}
+    return {"view": view, "period": period, "year": year, "month": month, "cancer": cancer}
+
+
+def only_month(tab, month):
+    """No mensal: só as linhas do mês escolhido ("AAAA-MM")."""
+    col = IMPACT_PERIOD_COLUMN["month"]
+    if month is None or tab.empty:
+        return tab
+    return tab[pd.to_datetime(tab[col]).dt.strftime("%Y-%m") == month].reset_index(drop=True)
 
 
 def cut_filters(period, where_patient, where_item, key):
@@ -175,19 +201,14 @@ def _cut_bars(top, sides, title, caption):
 def variability_tab(folder, version):
     repo = load_impact(folder, version)
     window_months = repo.manifest.get("janela_internacao", {}).get("meses", 12)
+    tab_purpose("variability")
     variability_guide(window_months)
     f = filters(repo, "var")
-    c1, c2 = st.columns([3, 1]) if f["period"] == "month" else (st.container(), None)
-    min_providers = c1.number_input("Mín. de prestadores", 2, 100, 3, key="var::min",
+    min_providers = st.number_input("Mín. de prestadores", 2, 100, 3, key="var::min",
                                     help="Só os procedimentos com pelo menos este nº de prestadores no geral.")
     tab = comparison(folder, version, f["period"], f["view"], f["cancer"], f["year"], int(min_providers))
-    if f["period"] == "month" and not tab.empty:
-        # a variabilidade é ENTRE prestadores dentro de um mês: um mês por vez (o padrão é o último)
-        col = IMPACT_PERIOD_COLUMN["month"]
-        months = sorted(pd.to_datetime(tab[col]).unique())
-        month = c2.selectbox("Mês", months, index=len(months) - 1, format_func=lambda m: f"{pd.Timestamp(m):%m/%Y}",
-                             key=f"var::mes::{f['year']}")
-        tab = tab[pd.to_datetime(tab[col]) == month].reset_index(drop=True)
+    # a variabilidade é ENTRE prestadores dentro de um mês: só o mês escolhido nos filtros
+    tab = only_month(tab, f["month"])
     if tab.empty:
         st.info("Nenhum procedimento com esses filtros.")
         return
@@ -268,26 +289,21 @@ def _cut_table(tab, measures, key, fmt, period_col=None):
 
 def providers_tab(folder, version):
     repo = load_impact(folder, version)
+    tab_purpose("providers")
     providers_guide()
     f = filters(repo, "pp")
     c1, c2, c3, c4 = st.columns([1, 1, 1, 3])
     cut = cut_filters(f["period"], c1, c2, "pp")
     min_providers = c3.number_input("Mín. de prestadores", 2, 100, 3, key="pp::min")
-    opts = options(folder, version, f["period"], f["view"], f["cancer"], f["year"], int(min_providers))
+    opts = options(folder, version, f["period"], f["view"], f["cancer"], f["year"], int(min_providers), f["month"])
     if not opts:
         st.info("Nenhum procedimento com esses filtros.")
         return
     cod = c4.selectbox("Procedimento (do maior custo total para o menor)", list(opts), format_func=opts.get,
                        key="pp::cod")
-    tab = providers_of(folder, version, f["period"], f["view"], cod, f["cancer"], cut, f["year"])
-    if f["period"] == "month" and not tab.empty:
-        # os prestadores do procedimento comparados dentro de um mês (o padrão é o último com o procedimento)
-        col = IMPACT_PERIOD_COLUMN["month"]
-        months = sorted(pd.to_datetime(tab[col]).unique())
-        month = st.columns([1, 3])[0].selectbox(
-            "Mês", months, index=len(months) - 1, format_func=lambda m: f"{pd.Timestamp(m):%m/%Y}",
-            key=f"pp::mes::{f['year']}::{cod}")
-        tab = tab[pd.to_datetime(tab[col]) == month].reset_index(drop=True)
+    # os prestadores do procedimento comparados dentro do mês escolhido nos filtros
+    tab = only_month(providers_of(folder, version, f["period"], f["view"], cod, f["cancer"], cut, f["year"]),
+                     f["month"])
     if tab.empty:
         st.info("Nenhum prestador deste procedimento neste recorte.")
         return
