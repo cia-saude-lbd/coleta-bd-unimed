@@ -4,7 +4,7 @@ Seção PP1 (custo por câncer e paciente):
 - Custo por câncer: custo de todos os pacientes de cada câncer, mês a mês ou ano a ano;
 - Paciente: escolher um paciente; custo por mês ou ano, séries e procedimentos.
 Seção PP2 (impacto dos prestadores; lê o processamento de impacto, IMPACTOS_PASTA): Internações,
-Variabilidade entre prestadores, Sankey de prestadores e Prestador x procedimento.
+Variabilidade entre prestadores, Prestador x procedimento e Sankey de prestadores.
 Aba Limpeza dos dados: o que foi descartado no processamento.
 
 Tudo vem pronto de series/ (gravado no processamento); o app só lê. Cada aba é um fragment e

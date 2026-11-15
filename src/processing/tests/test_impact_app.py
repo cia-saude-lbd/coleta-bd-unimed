@@ -10,7 +10,7 @@ from trajectories.domains.cost.pipeline import CostPipeline
 from trajectories.domains.impact.pipeline import ImpactPipeline
 
 APP = str(Path(__file__).resolve().parents[1] / "trajectories" / "domains" / "cost" / "interface" / "app.py")
-IMPACT_TABS = ["Internações", "Variabilidade entre prestadores", "Sankey de prestadores", "Prestador × procedimento"]
+IMPACT_TABS = ["Internações", "Variabilidade entre prestadores", "Prestador × procedimento", "Sankey de prestadores"]
 
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def test_impact_tabs(folders, monkeypatch):
     pp2 = labels.index("PP2 · Impacto dos prestadores")                # as abas do impacto dentro da PP2
     assert labels[pp2 + 1:pp2 + 1 + len(IMPACT_TABS)] == IMPACT_TABS
     assert [l for l in labels if l in IMPACT_TABS] == IMPACT_TABS
-    assert labels.index("Limpeza dos dados") > labels.index("Prestador × procedimento")
+    assert labels.index("Limpeza dos dados") > labels.index("Sankey de prestadores")
     # no topo das duas abas: a diferença entre elas (o mesmo filtro, perguntas diferentes)
     tops = [m.value for m in at.markdown if "Você está em:" in m.value]
     assert any("Você está em: Variabilidade entre prestadores" in t for t in tops)

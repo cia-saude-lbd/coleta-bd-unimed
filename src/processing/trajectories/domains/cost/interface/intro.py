@@ -95,8 +95,8 @@ As abas de cada pergunta ficam dentro da sua seção: clique em **PP1** ou **PP2
 | | **Paciente** | Escolha um paciente: custo por mês ou por ano (oncológico e demais, com o sentinela), séries e procedimentos |
 | **PP2 · Impacto dos prestadores** | **Internações** | Quantos pacientes foram internados, quantos dias, e o custo nos 12 meses após a 1ª internação |
 | | **Variabilidade entre prestadores** | O custo médio por paciente de cada procedimento comparado entre os prestadores (profissional ou instituição), no geral e separando internação e fora dela |
-| | **Sankey de prestadores** | Por qual prestador os pacientes passam antes, durante e depois da 1ª internação |
 | | **Prestador × procedimento** | Os prestadores de um procedimento: preço (custo por item) × quantidade (itens por paciente) |
+| | **Sankey de prestadores** | Por qual prestador os pacientes passam antes, durante e depois da 1ª internação |
 | (fora das seções) | **Limpeza dos dados** | O que foi descartado entre a view requisitante e os procedimentos finais |
 
 Como usar e como ler cada gráfico: veja o guia no topo das abas **Custo por câncer** e **Paciente**.

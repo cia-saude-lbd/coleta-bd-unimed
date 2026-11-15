@@ -457,7 +457,7 @@ def sankey_tab(folder, version):
 
 
 TABS = {"Internações": hospitalizations_tab, "Variabilidade entre prestadores": variability_tab,
-        "Sankey de prestadores": sankey_tab, "Prestador × procedimento": providers_tab}
+        "Prestador × procedimento": providers_tab, "Sankey de prestadores": sankey_tab}
 
 
 def render(name, cost_folder, code_version):
