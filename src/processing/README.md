@@ -40,7 +40,7 @@ poetry run python src/processing/main.py clinical categories               # o m
 poetry run python src/processing/main.py impact categories                 # o mesmo em procedimentos.parquet do impacto
 poetry run python src/processing/main.py cost quality
 poetry run python src/processing/main.py cost app                          # app de custo (Streamlit)
-poetry run python src/processing/main.py cost embeddings                   # mapa 2D dos procedimentos (teste)
+poetry run python src/processing/main.py cost embeddings                   # grupos de procedimentos (embeddings)
 poetry run pytest                                                           # testes
 ```
 
@@ -53,15 +53,16 @@ poetry run pytest                                                           # te
 - `--force` reprocessa tudo — obrigatório quando mudam as regras das linhas (rótulos, tipos de item,
   padrões oncológicos, período).
 
-## Embeddings dos procedimentos (teste)
+## Embeddings dos procedimentos (aba Grupos de procedimentos)
 
 Sugestão do orientador: cada **código de procedimento** vira um vetor a partir da descrição (embedding),
-os vetores são agrupados e projetados em 2D. O app de custo mostra a aba **Procedimentos (embeddings ·
-teste)** com **dois gráficos dos mesmos pontos**, um embaixo do outro: 1) cor = o grupo que o modelo achou
-(com os seletores de modelo e agrupamento); 2) cor = a categoria das regras dos rótulos. Clicar na
+os vetores são agrupados e projetados em 2D. O app de custo mostra, dentro da seção **PP1**, a aba
+**Grupos de procedimentos** com **dois gráficos dos mesmos pontos**, um embaixo do outro: 1) cor = o
+grupo que o modelo achou (com os seletores de modelo e agrupamento); 2) cor = a categoria das regras dos
+rótulos. Clicar na
 legenda esconde ou mostra um grupo ou uma categoria. Tamanho da bolota = preço unitário, custo total, nº
-de itens ou de pacientes; anel vermelho nos que **destoam** (preço muito acima do dos outros códigos do
-mesmo grupo).
+de itens ou de pacientes. Uma tabela embaixo lista os que **destoam** (preço muito acima do dos outros
+códigos do mesmo grupo).
 
 Cada rodada grava **um mapa por modelo × agrupamento**. Rode quantos modelos e agrupamentos quiser, de
 uma vez (`--model minilm e5 --clustering kmeans bertopic`) ou em rodadas separadas: os mapas se

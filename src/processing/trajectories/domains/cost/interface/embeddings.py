@@ -1,4 +1,4 @@
-"""Aba "Procedimentos (embeddings · teste)" do app de custo: o mapa 2D dos códigos de procedimento a partir
+"""Aba "Grupos de procedimentos" do app de custo: o mapa 2D dos códigos de procedimento a partir
 da descrição (sugestão do orientador). Dois gráficos com os mesmos pontos: 1) cor = o grupo que o modelo
 achou; 2) cor = a categoria das regras dos rótulos. Tamanho da bolota = preço ou custo. Só lê
 embeddings/ do processamento de custo (gerado por `main.py cost embeddings`: um mapa por modelo x
@@ -60,20 +60,20 @@ os pontos ficam parados. Trocar o **modelo** muda o desenho (outros vetores).
   medicamentos vem sem valor: desmarque *Só códigos com preço* para vê-los (sem valor = a menor bolota).
 - **Zoom:** o gráfico abre na nuvem principal; o botão *Autoscale* (canto de cima) mostra todos os pontos.
   Arraste para aproximar; duplo clique volta.
-- **Anel vermelho = preço fora do normal do grupo.** O gráfico desenha um anel vermelho em volta da
-  bolota de um código quando o **preço unitário dele é muito maior que o dos outros códigos do mesmo
-  grupo**. Como é feito:
+- **Preço fora do normal do grupo** (a tabela embaixo dos gráficos; não é marcado no gráfico). Um código
+  entra na tabela quando o **preço unitário dele é muito maior que o dos outros códigos do mesmo grupo**.
+  Como é feito:
   1. em cada grupo, pego o preço unitário dos códigos que têm preço e acho o **preço típico** do grupo (a
      mediana: metade custa menos, metade mais);
   2. vejo o quanto os preços do grupo costumam se afastar do típico, contando em "vezes" (R$ 20 está a 2
      vezes de R$ 10, assim como R$ 2.000 está a 2 vezes de R$ 1.000);
-  3. o código ganha o anel quando está **bem mais longe, para cima**, do que os códigos do grupo
-     costumam ficar (mais de 3 vezes o afastamento normal).
+  3. o código entra quando está **bem mais longe, para cima**, do que os códigos do grupo costumam
+     ficar (mais de 3 vezes o afastamento normal).
 
-  Exemplo: num grupo de fios de sutura que custam de R$ 8 a R$ 15, um fio de R$ 400 ganha o anel; um de
+  Exemplo: num grupo de fios de sutura que custam de R$ 8 a R$ 15, um fio de R$ 400 entra; um de
   R$ 18, não. Só vale em grupos com pelo menos 5 códigos com preço (com menos, não dá para dizer o que é
-  normal), nunca no grupo 0 (sem tópico), e só para cima. A tabela *Os que destoam no preço do grupo* lista
-  cada um, com quantas vezes o preço típico do grupo ele custa. São candidatos a exceção: um preço errado,
+  normal), nunca no grupo 0 (sem tópico), e só para cima. A tabela mostra quantas vezes o preço típico
+  do grupo cada um custa. São candidatos a exceção: um preço errado,
   ou um procedimento que o texto juntou com outros mas é de fato diferente (ex.: a mesma cirurgia por vídeo
   ou aberta).
 
@@ -189,7 +189,7 @@ def _render(folder, runs, found):
                     help="Os códigos que o BERTopic não pôs em nenhum grupo (cinza no gráfico)."
                          + (" Estão escondidos do gráfico." if hide_no_topic else ""))
     m[3].metric("Preço fora do normal do grupo", thousands(int(base["destoa"].sum())),
-                help="Os códigos com anel vermelho (veja 'O que é e como ler').")
+                help="Preço muito acima do típico do grupo: a lista está na tabela embaixo dos gráficos.")
     if hide_no_topic and no_topic:
         st.caption(f"{thousands(no_topic)} códigos sem tópico escondidos dos dois gráficos e das tabelas abaixo.")
     st.caption(f"Modelo {info.get('modelo_completo', info.get('modelo'))} · agrupamento {info.get('agrupamento')} · "
@@ -223,9 +223,9 @@ def _render(folder, runs, found):
     if groups.empty:
         return
     st.subheader("Os que destoam no preço do grupo")
-    st.caption("Os códigos com anel vermelho: o preço unitário é muito maior que o preço típico (a mediana) "
+    st.caption("O preço unitário é muito maior que o preço típico (a mediana) "
                "dos códigos do mesmo grupo do modelo. `× o preço do grupo` = quantas vezes o preço típico ele "
-               "custa; `z` = quantas vezes mais longe do típico do que o grupo costuma ficar (acima de 3 = anel).")
+               "custa; `z` = quantas vezes mais longe do típico do que o grupo costuma ficar (acima de 3 = entra aqui).")
     st.dataframe(outliers(groups), hide_index=True, width="stretch", column_config={
         "preco_unitario": st.column_config.NumberColumn("preço unitário", format="R$ %.2f"),
         "razao_preco_cluster": st.column_config.NumberColumn("× o preço do grupo", format="%.1f"),

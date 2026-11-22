@@ -4,7 +4,6 @@ grupo e a comparação entre os mapas. Só lê."""
 import numpy as np
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
 
 from trajectories.config.storage import NO_TOPIC_CLUSTER
 from trajectories.core.formatting import PLOTLY_SEPARATORS
@@ -13,7 +12,6 @@ from trajectories.core.formatting import PLOTLY_SEPARATORS
 SIZE_BY = {"Preço unitário": "preco_unitario", "Custo total": "custo_total", "Nº de itens": "n_itens",
            "Nº de pacientes": "n_pacientes"}
 NO_CATEGORY = "(sem categoria)"
-OUTLIER_COLOR = "#ff2d2d"
 # cores só deste mapa: claras e bem separadas, visíveis no fundo escuro e no claro (nenhuma preta)
 MAP_CATEGORY_COLORS = {
     "consultas ambulatoriais": "#4c9be8", "exames laboratoriais": "#2cc990", "exames de imagem": "#f2c14e",
@@ -34,9 +32,10 @@ LABELS = {"cod_prod_med": "código", "procedimento": "procedimento", "tipo": "ti
           "n_pacientes": "pacientes", "z_preco_cluster": "z do preço no cluster", "tamanho": "tamanho"}
 
 
-def procedure_map_figure(df, color_by="categoria", size_by="preco_unitario", mark_outliers=True):
+def procedure_map_figure(df, color_by="categoria", size_by="preco_unitario"):
     """Cada ponto é um código de procedimento; perto = descrições parecidas. Área da bolota = `size_by`
-    (sem valor = a menor bolota). Os que destoam no preço do cluster ganham um contorno vermelho."""
+    (sem valor = a menor bolota). Os que destoam no preço do grupo não são marcados no gráfico (eram poucos e
+    ocupavam espaço): ficam na tabela `outliers`."""
     d = df.assign(tamanho=df[size_by].fillna(0).clip(lower=0),
                   categoria=df["categoria"].fillna(NO_CATEGORY))
     cluster_order = d.sort_values("cluster")["cluster_nome"].unique().tolist()
@@ -50,12 +49,6 @@ def procedure_map_figure(df, color_by="categoria", size_by="preco_unitario", mar
     fig = px.scatter(d, x="x", y="y", color=color_by, size="tamanho", size_max=40, opacity=0.7,
                      hover_data={**HOVER, "tamanho": False}, labels=LABELS, render_mode="webgl", **colors)
     fig.update_traces(marker=dict(sizemin=3, line=dict(width=0)))
-    out = d[d["destoa"].fillna(False).astype(bool)]
-    if mark_outliers and len(out):
-        fig.add_trace(go.Scattergl(
-            x=out["x"], y=out["y"], mode="markers", name="preço fora do normal do grupo",
-            marker=dict(size=16, color="rgba(0,0,0,0)", line=dict(color=OUTLIER_COLOR, width=2.5)),
-            text=out["procedimento"], hovertemplate="%{text}<extra>destoa</extra>"))
     # abre na nuvem principal e ocupa toda a largura (os eixos do UMAP não têm unidade: esticar não muda nada)
     fig.update_layout(height=850, separators=PLOTLY_SEPARATORS, legend=dict(itemsizing="constant"),
                       margin=dict(l=0, r=0, t=10, b=0),

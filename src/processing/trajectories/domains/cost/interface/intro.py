@@ -93,6 +93,7 @@ As abas de cada pergunta ficam dentro da sua seção: clique em **PP1** ou **PP2
 |---|---|---|
 | **PP1 · Custo por câncer e paciente** | **Custo por câncer** | Custo de todos os pacientes de cada câncer, mês a mês ou ano a ano, em todo o período |
 | | **Paciente** | Escolha um paciente: custo por mês ou por ano (oncológico e demais, com o sentinela), séries e procedimentos |
+| | **Grupos de procedimentos** | Mapa dos códigos de procedimento pela descrição: os grupos que o modelo achou (KMeans ou BERTopic) ao lado das categorias das regras dos rótulos (precisa de `main.py cost embeddings`) |
 | **PP2 · Impacto dos prestadores** | **Internações** | Quantos pacientes foram internados, quantos dias, e o custo nos 12 meses após a 1ª internação |
 | | **Variabilidade entre prestadores** | O custo médio por paciente de cada procedimento comparado entre os prestadores (profissional ou instituição), no geral e separando internação e fora dela |
 | | **Prestador × procedimento** | Os prestadores de um procedimento: preço (custo por item) × quantidade (itens por paciente) |

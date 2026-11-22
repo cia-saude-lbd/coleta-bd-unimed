@@ -140,7 +140,7 @@ def test_figure_and_tables(cost):
     out, _ = _one(cost)
     out.loc[0, "destoa"] = True
     fig = procedure_map_figure(out, "categoria", "custo_total")
-    assert any(t.name == "preço fora do normal do grupo" for t in fig.data)
+    assert not any(t.name == "preço fora do normal do grupo" for t in fig.data)      # sem anel no gráfico
     assert len(outliers(out)) == 1
     summary = cluster_summary(out)
     assert summary["n_codigos"].sum() == len(out)
@@ -162,7 +162,7 @@ def test_app_tab(cost, monkeypatch):
     monkeypatch.setenv("CUSTOS_PASTA", str(cost.folder))
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception, at.exception
-    assert "Procedimentos (embeddings · teste)" in [t.label for t in at.tabs]
+    assert "Grupos de procedimentos" in [t.label for t in at.tabs]
     assert any("cost embeddings" in i.value for i in at.info)                         # ainda não gerado
     # rodadas separadas se acumulam: kmeans numa, bertopic noutra, e um 2º modelo (cópia com outro nome,
     # para não baixar modelo no teste) só com kmeans
@@ -224,7 +224,7 @@ def test_app_tab(cost, monkeypatch):
     next(c for c in at.checkbox if c.key == "emb::com_preco").uncheck().run()
     assert not at.exception, at.exception
     assert any(s.value == "Grupos × categorias" for s in at.subheader)
-    assert any("Anel vermelho" in m.value for m in at.markdown)
+    assert any("Preço fora do normal do grupo" in m.value for m in at.markdown)
 
 
 def test_default_writes_both_clusterings_and_bertopic_comes_first(cost):
