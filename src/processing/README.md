@@ -56,8 +56,8 @@ poetry run pytest                                                           # te
 ## Embeddings dos procedimentos (aba Grupos de procedimentos)
 
 Sugestão do orientador: cada **código de procedimento** vira um vetor a partir da descrição (embedding),
-os vetores são agrupados e projetados em 2D. O app de custo mostra, dentro da seção **PP1**, a aba
-**Grupos de procedimentos** com **dois gráficos dos mesmos pontos**, um embaixo do outro: 1) cor = o
+os vetores são agrupados e projetados em 2D. O app de custo mostra, fora das seções (ao lado da Limpeza
+dos dados), a aba **Grupos de procedimentos** com **dois gráficos dos mesmos pontos**, um embaixo do outro: 1) cor = o
 grupo que o modelo achou (com os seletores de modelo e agrupamento); 2) cor = a categoria das regras dos
 rótulos. Clicar na
 legenda esconde ou mostra um grupo ou uma categoria. Tamanho da bolota = preço unitário, custo total, nº

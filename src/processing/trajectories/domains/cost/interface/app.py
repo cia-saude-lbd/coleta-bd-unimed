@@ -2,11 +2,11 @@
 Aba Introdução: como o custo é calculado, grupos, cuidados.
 Seção PP1 (custo por câncer e paciente):
 - Custo por câncer: custo de todos os pacientes de cada câncer, mês a mês ou ano a ano;
-- Paciente: escolher um paciente; custo por mês ou ano, séries e procedimentos;
-- Grupos de procedimentos: mapa 2D dos códigos de procedimento pela descrição (grupos do modelo
-  e, embaixo, as categorias das regras), se `main.py cost embeddings` foi rodado.
+- Paciente: escolher um paciente; custo por mês ou ano, séries e procedimentos.
 Seção PP2 (impacto dos prestadores; lê o processamento de impacto, IMPACTOS_PASTA): Internações,
 Variabilidade entre prestadores, Prestador x procedimento e Sankey de prestadores.
+Aba Grupos de procedimentos (fora das seções: serve às duas): mapa 2D dos códigos de procedimento pela
+descrição (grupos do modelo e, embaixo, as categorias das regras), se `main.py cost embeddings` foi rodado.
 Aba Limpeza dos dados: o que foi descartado no processamento.
 
 Tudo vem pronto de series/ (gravado no processamento); o app só lê. Cada aba é um fragment e
@@ -135,13 +135,13 @@ if not repo.has_series:
     st.stop()
 
 # Seções: PP1 (custo por câncer e por paciente) e PP2 (impacto dos prestadores), cada uma com as suas abas;
-# a Introdução e a Limpeza dos dados ficam fora
-EMBEDDINGS_TAB = "Grupos de procedimentos"     # o mapa 2D dos procedimentos (dentro da PP1)
+# a Introdução, os Grupos de procedimentos (servem às duas) e a Limpeza dos dados ficam fora
+EMBEDDINGS_TAB = "Grupos de procedimentos"     # o mapa 2D dos procedimentos
 SECTIONS = {"pp1": "PP1 · Custo por câncer e paciente", "pp2": "PP2 · Impacto dos prestadores"}
-tab_intro, tab_pp1, tab_pp2, tab_cleaning = st.tabs(
-    ["Introdução", SECTIONS["pp1"], SECTIONS["pp2"], "Limpeza dos dados"])
+tab_intro, tab_pp1, tab_pp2, tab_embeddings, tab_cleaning = st.tabs(
+    ["Introdução", SECTIONS["pp1"], SECTIONS["pp2"], EMBEDDINGS_TAB, "Limpeza dos dados"])
 with tab_pp1:
-    tab_cancer, tab_patient, tab_embeddings = st.tabs(["Custo por câncer", "Paciente", EMBEDDINGS_TAB])
+    tab_cancer, tab_patient = st.tabs(["Custo por câncer", "Paciente"])
 with tab_pp2:
     tab_impact = st.tabs(list(impact_tabs.TABS))
 
