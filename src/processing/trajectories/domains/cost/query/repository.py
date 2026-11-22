@@ -1,6 +1,7 @@
 """Consulta do processamento de custo (não recalcula nada): o repositório do core + as séries de custo
 gravadas em series/ (por paciente, por dia, mês e ano, e por câncer, por mês e ano). Os períodos são
 "day", "month" ou "year"; as colunas gravadas são "dia", "mes" e "ano"."""
+import json
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -118,6 +119,15 @@ class CostRepository(TrajectoryRepository):
     @property
     def has_series(self):
         return self.layout.cost_by_cancer("month").exists()
+
+    def procedure_embeddings(self):
+        """(mapa dos procedimentos, manifesto) gravados por `main.py cost embeddings`; (None, None) se não
+        foi gerado."""
+        f = self.layout.procedure_embeddings
+        if not f.exists():
+            return None, None
+        info = json.loads(self.layout.embeddings_manifest.read_text(encoding="utf-8"))
+        return pd.read_parquet(f), info
 
     def series(self, period, id_pessoa):
         """Série gravada (só períodos com procedimento) de 1 paciente."""

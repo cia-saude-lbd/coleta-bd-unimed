@@ -40,6 +40,7 @@ poetry run python src/processing/main.py clinical categories               # o m
 poetry run python src/processing/main.py impact categories                 # o mesmo em procedimentos.parquet do impacto
 poetry run python src/processing/main.py cost quality
 poetry run python src/processing/main.py cost app                          # app de custo (Streamlit)
+poetry run python src/processing/main.py cost embeddings                   # mapa 2D dos procedimentos (teste)
 poetry run pytest                                                           # testes
 ```
 
@@ -51,6 +52,25 @@ poetry run pytest                                                           # te
   `process` completo também grava a coluna.
 - `--force` reprocessa tudo — obrigatório quando mudam as regras das linhas (rótulos, tipos de item,
   padrões oncológicos, período).
+
+## Embeddings dos procedimentos (teste)
+
+Sugestão do orientador: cada **código de procedimento** vira um vetor a partir da descrição (embedding),
+os vetores são agrupados em clusters (KMeans) e projetados em 2D (t-SNE). O app de custo mostra o mapa
+na aba **Procedimentos (embeddings · teste)**: cor = categoria ou cluster, tamanho da bolota = preço
+unitário, custo total ou nº de itens, e contorno vermelho nos que **destoam** (preço muito acima do dos
+outros códigos do mesmo cluster).
+
+```bash
+poetry install --with embeddings                                   # scikit-learn + sentence-transformers
+poetry run python src/processing/main.py cost embeddings           # modelo multilíngue (baixa ~470 MB na 1ª vez)
+poetry run python src/processing/main.py cost embeddings --method tfidf   # sem baixar modelo
+poetry run python src/processing/main.py cost embeddings --clusters 40
+```
+
+- Lê os procedimentos já gravados do custo (não lê as views) e grava `embeddings/procedimentos.parquet`
+  (1 linha por código) e `embeddings/manifesto.json` na pasta de custos. O app só lê.
+- Rode de novo depois de um `cost process`: o mapa não se refaz sozinho.
 
 ## Consultar os dados
 

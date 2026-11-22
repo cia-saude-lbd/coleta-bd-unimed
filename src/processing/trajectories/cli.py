@@ -12,6 +12,7 @@
     python main.py cost quality
     python main.py cost app
     python main.py cost categories                    # refaz só a coluna categoria dos procedimentos
+    python main.py cost embeddings [--method sentence|tfidf] [--clusters 30]   # mapa 2D dos procedimentos
     python main.py impact process [--cost FOLDER]     # depois do cost; retoma a leitura do recebedor
     python main.py impact quality
     python main.py impact categories                  # refaz só a categoria de procedimentos.parquet
@@ -29,6 +30,8 @@ from trajectories.domains.clinical.pipeline import ClinicalPipeline
 from trajectories.config.config import Config
 from trajectories.config.rules import in_group_order
 from trajectories.core.query.repository import TrajectoryRepository
+from trajectories.domains.cost.build.embeddings import (DEFAULT_CLUSTERS, DEFAULT_MODEL, METHODS,
+                                                        write_procedure_embeddings)
 from trajectories.domains.cost.pipeline import CostPipeline
 from trajectories.domains.impact.pipeline import ImpactPipeline
 
@@ -75,6 +78,14 @@ def cmd_quality(a):
     print(pd.Series(q["contagens"], name="n").to_string())
     print("\nremoved columns:", json.dumps(q["colunas_removidas"], ensure_ascii=False) or "none")
     print("groups:", in_group_order(repo.manifest["grupos"]))
+
+
+def cmd_embeddings(a):
+    cfg = _config(a)
+    repo = TrajectoryRepository(cfg.output)
+    _, info = write_procedure_embeddings(repo.layout, repo.n_buckets, list(cfg.drg_cancers), a.method, a.model,
+                                         a.clusters)
+    print(json.dumps(info, indent=2, ensure_ascii=False))
 
 
 def cmd_impact_process(a):
@@ -138,6 +149,15 @@ def main(argv=None):
 
         p = sp.add_parser("app", parents=[common], help="opens the query app (Streamlit)")
         p.set_defaults(f=cmd_app)
+
+        if name == "cost":
+            p = sp.add_parser("embeddings", parents=[common],
+                              help="procedure embeddings: clusters and 2D map (needs poetry install --with embeddings)")
+            p.add_argument("--method", choices=METHODS, default="sentence",
+                           help="sentence (sentence-transformers) or tfidf (no download)")
+            p.add_argument("--model", default=DEFAULT_MODEL, help="sentence-transformers model")
+            p.add_argument("--clusters", type=int, default=DEFAULT_CLUSTERS)
+            p.set_defaults(f=cmd_embeddings)
 
     sp = sub.add_parser("impact", help="cost procedures -> provider impact (PP2)").add_subparsers(
         dest="cmd", required=True)

@@ -67,6 +67,13 @@ SERIES_MEASURES = ["custo", "custo_oncologico", "n_procedimentos", "n_sem_valor"
 SERIES_COLUMNS = {p: ["id_pessoa", c, *SERIES_MEASURES] for p, c in PERIOD_COLUMN.items()}
 COST_BY_CANCER_COLUMNS = {p: ["cancer", PERIOD_COLUMN[p], *SERIES_MEASURES, "n_pacientes"] for p in BY_CANCER_PERIODS}
 
+# Embeddings dos procedimentos (só cost, opcional: `main.py cost embeddings`), em embeddings/: 1 linha por
+# código, com o custo somado em todos os pacientes, o cluster da descrição e a posição no gráfico 2D.
+PROCEDURE_EMBEDDING_COLUMNS = ["cod_prod_med", "procedimento", "tipo", "rotulo", "categoria", "n_itens",
+                               "n_itens_com_valor", "n_pacientes", "custo_total", "custo_total_cancer",
+                               "preco_unitario", "cluster", "cluster_nome", "distancia_centro", "x", "y",
+                               "z_preco_cluster", "razao_preco_cluster", "destoa"]
+
 
 @dataclass(frozen=True)
 class OutputLayout:
@@ -135,6 +142,15 @@ class OutputLayout:
 
     def items_bucket(self, b):
         return self.items_dir / f"bucket={int(b):02d}.parquet"
+
+    # só cost, opcional (main.py cost embeddings): 1 linha por código de procedimento
+    @property
+    def procedure_embeddings(self):
+        return self.root / "embeddings" / "procedimentos.parquet"
+
+    @property
+    def embeddings_manifest(self):
+        return self.root / "embeddings" / "manifesto.json"
 
     def staging_bucket(self, b):
         return self.staging_dir / f"bucket={int(b):02d}"

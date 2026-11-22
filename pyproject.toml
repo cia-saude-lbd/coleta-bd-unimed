@@ -36,6 +36,15 @@ optional = true
 matplotlib = ">=3.8"
 ipykernel = ">=6.29"
 
+# Embeddings dos procedimentos (python main.py cost embeddings).   poetry install --with embeddings
+# O app só lê o resultado gravado: não precisa deste grupo.
+[tool.poetry.group.embeddings]
+optional = true
+
+[tool.poetry.group.embeddings.dependencies]
+scikit-learn = ">=1.4"
+sentence-transformers = ">=3.0"
+
 [tool.pytest.ini_options]
 testpaths = ["src/processing/tests"]
 

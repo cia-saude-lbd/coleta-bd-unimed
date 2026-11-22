@@ -5,6 +5,8 @@ Seção PP1 (custo por câncer e paciente):
 - Paciente: escolher um paciente; custo por mês ou ano, séries e procedimentos.
 Seção PP2 (impacto dos prestadores; lê o processamento de impacto, IMPACTOS_PASTA): Internações,
 Variabilidade entre prestadores, Prestador x procedimento e Sankey de prestadores.
+Aba Procedimentos (embeddings · teste): mapa 2D dos códigos de procedimento pela descrição (clusters;
+cor = categoria ou cluster, tamanho = custo), se `main.py cost embeddings` foi rodado.
 Aba Limpeza dos dados: o que foi descartado no processamento.
 
 Tudo vem pronto de series/ (gravado no processamento); o app só lê. Cada aba é um fragment e
@@ -47,6 +49,7 @@ from trajectories.domains.cost.query.cleaning import ProcedureCleaning  # noqa: 
 from trajectories.domains.cost.query.repository import PERIOD_LABEL, CostRepository, cost_by_cancer_figure  # noqa: E402
 from trajectories.config.storage import BY_CANCER_PERIODS, PERIOD_COLUMN  # noqa: E402
 from trajectories.domains.impact.interface import tabs as impact_tabs  # noqa: E402
+from trajectories.domains.cost.interface import embeddings as embeddings_tab  # noqa: E402
 
 st.set_page_config(page_title="Custo", layout="wide")
 LIST_LIMIT = 1000          # a lista de seleção mostra só os N pacientes de maior custo
@@ -133,9 +136,10 @@ if not repo.has_series:
 
 # Seções: PP1 (custo por câncer e por paciente) e PP2 (impacto dos prestadores), cada uma com as suas abas;
 # a Introdução e a Limpeza dos dados ficam fora
+EMBEDDINGS_TAB = "Procedimentos (embeddings · teste)"     # o mapa 2D dos procedimentos
 SECTIONS = {"pp1": "PP1 · Custo por câncer e paciente", "pp2": "PP2 · Impacto dos prestadores"}
-tab_intro, tab_pp1, tab_pp2, tab_cleaning = st.tabs(
-    ["Introdução", SECTIONS["pp1"], SECTIONS["pp2"], "Limpeza dos dados"])
+tab_intro, tab_pp1, tab_pp2, tab_embeddings, tab_cleaning = st.tabs(
+    ["Introdução", SECTIONS["pp1"], SECTIONS["pp2"], EMBEDDINGS_TAB, "Limpeza dos dados"])
 with tab_pp1:
     tab_cancer, tab_patient = st.tabs(["Custo por câncer", "Paciente"])
 with tab_pp2:
@@ -327,6 +331,9 @@ with tab_patient:
 for _tab, _name in zip(tab_impact, impact_tabs.TABS):
     with _tab:
         impact_tabs.render(_name, FOLDER, CODE_VERSION)
+
+with tab_embeddings:
+    embeddings_tab.render(FOLDER, CODE_VERSION)
 
 with tab_cleaning:
     no_value = int(repo.quality().get("contagens", {}).get("procedimentos_sem_valor", 0))
