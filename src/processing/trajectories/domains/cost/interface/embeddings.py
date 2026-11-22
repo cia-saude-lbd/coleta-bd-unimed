@@ -3,11 +3,10 @@ da descrição (sugestão do orientador). Cor = categoria ou cluster, tamanho da
 embeddings/ do processamento de custo (gerado por `main.py cost embeddings`). Textos em português."""
 import streamlit as st
 
-from trajectories.config.rules import CATEGORY_COLORS
 from trajectories.core.formatting import thousands
-from trajectories.domains.cost.query.embeddings import (COLOR_BY, NO_CATEGORY, SIZE_BY, category_by_cluster,
-                                                        cluster_summary, outliers, procedure_map_figure,
-                                                        with_value_share)
+from trajectories.domains.cost.query.embeddings import (COLOR_BY, MAP_CATEGORY_COLORS, NO_CATEGORY, SIZE_BY,
+                                                        category_by_cluster, cluster_summary, outliers,
+                                                        procedure_map_figure, with_value_share)
 from trajectories.domains.cost.query.repository import CostRepository
 
 GUIDE = """
@@ -15,13 +14,20 @@ GUIDE = """
 PLAQUETAS") vira um vetor numérico (o *embedding*), de modo que descrições parecidas ficam com vetores
 parecidos. Os vetores são agrupados em **clusters** (KMeans) e projetados em 2D (t-SNE) só para o gráfico.
 
+**Só pacientes com câncer.** Entram só os códigos usados nos pacientes com câncer (pulmão, próstata ou
+colorretal), e o preço, o custo, os itens e os pacientes de cada código vêm só dos itens deles.
+
 **Como ler o gráfico.**
 - **Perto = descrição parecida.** A posição não tem unidade: os eixos não significam nada sozinhos.
 - **Cor:** a **categoria** que as regras dos rótulos dão ao código, ou o **cluster** que saiu do texto.
   Pintando pela categoria, um grupo de pontos de uma cor só mostra que o texto concorda com as regras; uma
   cor no meio de outra mostra um código que as regras talvez classifiquem mal.
-- **Tamanho da bolota:** o custo escolhido. Sem valor (a maioria dos materiais e medicamentos vem sem
-  valor) = a menor bolota.
+- **Tamanho da bolota:** o **preço unitário** (quanto custa 1 item do código, o valor de tabela), o **custo
+  total** (preço × quantas vezes o código foi usado: o peso no gasto), o nº de itens ou o nº de pacientes.
+  Um exame barato e muito pedido é pequeno no preço e grande no custo total. Sem valor (a maioria dos
+  materiais e medicamentos vem sem valor) = a menor bolota.
+- **Zoom:** o gráfico abre na nuvem principal; o botão *Autoscale* (canto de cima) mostra todos os pontos.
+  Arraste para aproximar; duplo clique volta.
 - **Contorno vermelho = destoa:** o preço unitário do código está muito acima do preço dos outros códigos
   do mesmo cluster (z robusto do log do preço > 3; só em clusters com pelo menos 5 códigos com preço). São
   as **bolotas grandes no meio de bolotas pequenas**: candidatos a exceção.
@@ -39,10 +45,13 @@ def _load(folder, version):
 
 def _render(folder, version):
     df, info = _load(folder, version)
+    if not info.get("so_pacientes_cancer"):
+        st.warning("Este mapa foi gerado na versão antiga, com os códigos de **todos** os pacientes. Rode "
+                   "`python main.py cost embeddings` de novo para ficar só com os pacientes com câncer.")
     with st.expander("O que é e como ler o mapa dos procedimentos", expanded=False):
         st.markdown(GUIDE)
     c = st.columns(4)
-    c[0].metric("Códigos", thousands(len(df)))
+    c[0].metric("Códigos (pacientes com câncer)", thousands(len(df)))
     c[1].metric("Clusters", info["n_clusters"])
     c[2].metric("Destoam no preço do cluster", thousands(int(df["destoa"].sum())))
     c[3].metric("Com preço", f"{100 * with_value_share(df):.0f}%")
@@ -53,7 +62,7 @@ def _render(folder, version):
     color = c1.radio("Cor", list(COLOR_BY), key="emb::cor")
     size = c2.radio("Tamanho da bolota", list(SIZE_BY), key="emb::tamanho")
     category = df["categoria"].fillna(NO_CATEGORY)
-    cats = [c for c in [*CATEGORY_COLORS, NO_CATEGORY] if c in set(category)]
+    cats = [c for c in MAP_CATEGORY_COLORS if c in set(category)]
     chosen = c3.multiselect("Categorias", cats, default=cats, key="emb::categorias")
     only_priced = c3.checkbox("Só códigos com preço", value=False, key="emb::com_preco")
     view = df[category.isin(chosen)]

@@ -5,20 +5,30 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
-from trajectories.config.rules import CATEGORY_COLORS
 from trajectories.core.formatting import PLOTLY_SEPARATORS
 
 COLOR_BY = {"Categoria (regras dos rótulos)": "categoria", "Cluster (embeddings)": "cluster_nome"}
-SIZE_BY = {"Preço unitário": "preco_unitario", "Custo total (todos os pacientes)": "custo_total",
-           "Custo total (pacientes com câncer)": "custo_total_cancer", "Nº de itens": "n_itens"}
+# tudo só dos pacientes com câncer (o mapa é gerado só com os itens deles)
+SIZE_BY = {"Preço unitário": "preco_unitario", "Custo total": "custo_total", "Nº de itens": "n_itens",
+           "Nº de pacientes": "n_pacientes"}
 NO_CATEGORY = "(sem categoria)"
-OUTLIER_COLOR = "#d62728"
+OUTLIER_COLOR = "#ff2d2d"
+# cores só deste mapa: claras e bem separadas, visíveis no fundo escuro e no claro (nenhuma preta)
+MAP_CATEGORY_COLORS = {
+    "consultas ambulatoriais": "#4c9be8", "exames laboratoriais": "#2cc990", "exames de imagem": "#f2c14e",
+    "procedimentos oncologicos": "#d63af9", "internacao": "#b5e550", "cirurgias": "#f28c38",
+    "outros exames": "#5dd6e0", "servicos complementares": "#a8a8a8", NO_CATEGORY: "#7a7a7a",
+}
+CLUSTER_COLORS = px.colors.qualitative.Light24 + px.colors.qualitative.Pastel
+# o gráfico abre na nuvem principal: os 1% de pontos mais afastados em cada eixo ficam fora da tela (o
+# botão "Autoscale" do gráfico mostra todos)
+ZOOM_QUANTILES = (0.01, 0.99)
 HOVER = {"cod_prod_med": True, "procedimento": True, "tipo": True, "rotulo": True, "categoria": True,
          "cluster_nome": True, "preco_unitario": ":,.2f", "custo_total": ":,.2f", "n_itens": ":,", "n_pacientes": ":,",
          "z_preco_cluster": ":.1f", "x": False, "y": False}
 LABELS = {"cod_prod_med": "código", "procedimento": "procedimento", "tipo": "tipo", "rotulo": "rótulo",
           "categoria": "categoria", "cluster_nome": "cluster", "preco_unitario": "preço unitário (R$)",
-          "custo_total": "custo total (R$)", "custo_total_cancer": "custo total, câncer (R$)", "n_itens": "itens",
+          "custo_total": "custo total (R$)", "n_itens": "itens",
           "n_pacientes": "pacientes", "z_preco_cluster": "z do preço no cluster", "tamanho": "tamanho"}
 
 
@@ -29,23 +39,35 @@ def procedure_map_figure(df, color_by="categoria", size_by="preco_unitario", mar
                   categoria=df["categoria"].fillna(NO_CATEGORY))
     cluster_order = d.sort_values("cluster")["cluster_nome"].unique().tolist()
     if color_by == "categoria":
-        colors = {"color_discrete_map": {**CATEGORY_COLORS, NO_CATEGORY: "#bbbbbb"},
-                  "category_orders": {"categoria": [*CATEGORY_COLORS, NO_CATEGORY]}}
+        colors = {"color_discrete_map": MAP_CATEGORY_COLORS,
+                  "category_orders": {"categoria": list(MAP_CATEGORY_COLORS)}}
     else:
-        colors = {"color_discrete_sequence": px.colors.qualitative.Light24 + px.colors.qualitative.Dark24,
-                  "category_orders": {"cluster_nome": cluster_order}}
-    fig = px.scatter(d, x="x", y="y", color=color_by, size="tamanho", size_max=45, opacity=0.6,
+        colors = {"color_discrete_sequence": CLUSTER_COLORS, "category_orders": {"cluster_nome": cluster_order}}
+    fig = px.scatter(d, x="x", y="y", color=color_by, size="tamanho", size_max=40, opacity=0.7,
                      hover_data={**HOVER, "tamanho": False}, labels=LABELS, render_mode="webgl", **colors)
     fig.update_traces(marker=dict(sizemin=3, line=dict(width=0)))
     out = d[d["destoa"].fillna(False).astype(bool)]
     if mark_outliers and len(out):
         fig.add_trace(go.Scattergl(
             x=out["x"], y=out["y"], mode="markers", name="destoa no preço do cluster",
-            marker=dict(size=16, color="rgba(0,0,0,0)", line=dict(color=OUTLIER_COLOR, width=2)),
+            marker=dict(size=16, color="rgba(0,0,0,0)", line=dict(color=OUTLIER_COLOR, width=2.5)),
             text=out["procedimento"], hovertemplate="%{text}<extra>destoa</extra>"))
-    fig.update_layout(height=700, separators=PLOTLY_SEPARATORS, legend=dict(itemsizing="constant"),
-                      xaxis=dict(visible=False), yaxis=dict(visible=False, scaleanchor="x"))
+    # abre na nuvem principal e ocupa toda a largura (os eixos do t-SNE não têm unidade: esticar não muda nada)
+    fig.update_layout(height=850, separators=PLOTLY_SEPARATORS, legend=dict(itemsizing="constant"),
+                      margin=dict(l=0, r=0, t=10, b=0),
+                      xaxis=dict(visible=False, range=zoom_range(d["x"])),
+                      yaxis=dict(visible=False, range=zoom_range(d["y"])))
     return fig
+
+
+def zoom_range(values, pad=0.05):
+    """Faixa do eixo entre os quantis ZOOM_QUANTILES, com uma folga; None (automático) sem pontos."""
+    v = pd.to_numeric(values, errors="coerce").dropna()
+    if v.empty:
+        return None
+    lo, hi = v.quantile(ZOOM_QUANTILES[0]), v.quantile(ZOOM_QUANTILES[1])
+    span = (hi - lo) or 1.0
+    return [float(lo - pad * span), float(hi + pad * span)]
 
 
 def outliers(df):
@@ -77,7 +99,7 @@ def category_by_cluster(df):
     d = df.assign(categoria=df["categoria"].fillna(NO_CATEGORY))
     tab = pd.crosstab(d["cluster_nome"], d["categoria"])
     order = d.sort_values("cluster")["cluster_nome"].unique()
-    cols = [c for c in [*CATEGORY_COLORS, NO_CATEGORY] if c in tab.columns]
+    cols = [c for c in MAP_CATEGORY_COLORS if c in tab.columns]
     return tab.reindex(index=order, columns=cols).fillna(0).astype(int)
 
 

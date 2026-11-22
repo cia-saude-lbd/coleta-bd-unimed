@@ -68,8 +68,12 @@ poetry run python src/processing/main.py cost embeddings --method tfidf   # sem 
 poetry run python src/processing/main.py cost embeddings --clusters 40
 ```
 
+- **Só pacientes com câncer:** entram só os códigos usados nos pacientes com câncer, e o preço, o custo,
+  os itens e os pacientes de cada código vêm só dos itens deles.
 - Lê os procedimentos já gravados do custo (não lê as views) e grava `embeddings/procedimentos.parquet`
   (1 linha por código) e `embeddings/manifesto.json` na pasta de custos. O app só lê.
+- O nome de cada cluster é o número (1 = o maior) e a descrição do código mais perto do centro dele (um
+  exemplo do cluster, não um rótulo).
 - Rode de novo depois de um `cost process`: o mapa não se refaz sozinho.
 
 ## Consultar os dados

@@ -68,9 +68,10 @@ SERIES_COLUMNS = {p: ["id_pessoa", c, *SERIES_MEASURES] for p, c in PERIOD_COLUM
 COST_BY_CANCER_COLUMNS = {p: ["cancer", PERIOD_COLUMN[p], *SERIES_MEASURES, "n_pacientes"] for p in BY_CANCER_PERIODS}
 
 # Embeddings dos procedimentos (só cost, opcional: `main.py cost embeddings`), em embeddings/: 1 linha por
-# código, com o custo somado em todos os pacientes, o cluster da descrição e a posição no gráfico 2D.
+# código usado nos pacientes com câncer, com o custo somado nesses pacientes, o cluster da descrição e a
+# posição no gráfico 2D.
 PROCEDURE_EMBEDDING_COLUMNS = ["cod_prod_med", "procedimento", "tipo", "rotulo", "categoria", "n_itens",
-                               "n_itens_com_valor", "n_pacientes", "custo_total", "custo_total_cancer",
+                               "n_itens_com_valor", "n_pacientes", "custo_total",
                                "preco_unitario", "cluster", "cluster_nome", "distancia_centro", "x", "y",
                                "z_preco_cluster", "razao_preco_cluster", "destoa"]
 

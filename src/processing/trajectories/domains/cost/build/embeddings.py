@@ -3,6 +3,9 @@ a partir da sua descrição; os vetores são agrupados (clusters) e projetados e
 (cor = categoria ou cluster, tamanho = custo). Lê os procedimentos já gravados do custo (não lê as views)
 e grava embeddings/procedimentos.parquet e embeddings/manifesto.json; o app só lê.
 
+- **Só os pacientes com câncer**: os códigos, o preço, o custo, os itens e os pacientes vêm só dos itens
+  dos pacientes com um dos cânceres (`cancer_types`).
+
 - O texto é só a descrição (`procedimento`): o tipo, o rótulo e a categoria ficam de fora, para que os
   clusters venham do texto e possam ser comparados com as categorias.
 - Destoa: o preço do código bem acima do preço dos outros códigos do mesmo cluster (z robusto do log do
@@ -38,10 +41,10 @@ def _weighted_median(values, weights):
 
 
 class ProcedureCatalog:
-    """1 linha por código de procedimento, somando os buckets de procedimentos/. Cada paciente está num
-    bucket só, então os pacientes de cada bucket se somam."""
+    """1 linha por código de procedimento usado nos pacientes com câncer, somando os buckets de
+    procedimentos/. Cada paciente está num bucket só, então os pacientes de cada bucket se somam."""
 
-    def __init__(self, layout, n_buckets, cancer_patients=()):
+    def __init__(self, layout, n_buckets, cancer_patients):
         self.layout = layout
         self.n_buckets = int(n_buckets)
         self.cancer_patients = set(cancer_patients)
@@ -56,19 +59,21 @@ class ProcedureCatalog:
             if not f.exists():
                 continue
             d = pd.read_parquet(f, columns=READ_COLUMNS)
-            d = d[d["procedimento"].notna() & d["cod_prod_med"].notna()]
-            d = d.assign(cod_prod_med=d["cod_prod_med"].astype(str),
-                         custo_cancer=d["custo"].where(d["id_pessoa"].isin(self.cancer_patients)))
+            d = d[d["procedimento"].notna() & d["cod_prod_med"].notna()
+                  & d["id_pessoa"].isin(self.cancer_patients).to_numpy()]      # só os pacientes com câncer
+            if d.empty:
+                continue
+            d = d.assign(cod_prod_med=d["cod_prod_med"].astype(str))
             g = d.groupby("cod_prod_med")
             sums.append(pd.DataFrame({"n_itens": g.size(), "n_itens_com_valor": g["custo"].count(),
-                                      "custo_total": g["custo"].sum(), "custo_total_cancer": g["custo_cancer"].sum(),
-                                      "n_pacientes": g["id_pessoa"].nunique()}))
+                                      "custo_total": g["custo"].sum(), "n_pacientes": g["id_pessoa"].nunique()}))
             for col in TEXT_COLUMNS:
                 texts.append(d.groupby(["cod_prod_med", col]).size().rename("n").reset_index()
                              .rename(columns={col: "valor"}).assign(coluna=col))
             prices.append(d.dropna(subset=["custo"]).groupby(["cod_prod_med", "custo"]).size().rename("n").reset_index())
         if not sums:
-            raise RuntimeError(f"No procedures in {self.layout.items_dir}: run `cost process` first.")
+            raise RuntimeError(f"No procedures of cancer patients in {self.layout.items_dir}: "
+                               "run `cost process` first.")
         log("embeddings: juntando os buckets (1 linha por código)")
         out = pd.concat(sums).groupby(level=0).sum()
         # a descrição, o tipo, o rótulo e a categoria mais frequentes de cada código
@@ -173,13 +178,14 @@ class ProcedureEmbeddingBuilder:
 
 def write_procedure_embeddings(layout, n_buckets, cancer_types, method="sentence", model=DEFAULT_MODEL,
                                n_clusters=DEFAULT_CLUSTERS, seed=SEED):
-    """Monta o catálogo de códigos, calcula os embeddings e grava embeddings/ no processamento de custo.
-    `custo_total_cancer` soma só os pacientes com um dos `cancer_types`."""
+    """Monta o catálogo de códigos (só os itens dos pacientes com um dos `cancer_types`), calcula os
+    embeddings e grava embeddings/ no processamento de custo."""
     log(f"embeddings: início ({method}); lendo os pacientes com câncer")
     manifest = json.loads(layout.manifest.read_text(encoding="utf-8"))
     cancer_cols = [f"cancer_{t}" for t in cancer_types]
     patients = pd.read_parquet(layout.patients, columns=["id_pessoa", *cancer_cols])
     cancer = patients.loc[patients[cancer_cols].fillna(False).astype(bool).any(axis=1), "id_pessoa"]
+    log(f"embeddings: {len(cancer)} pacientes com câncer")
     catalog = ProcedureCatalog(layout, n_buckets, cancer).build()
     out = ProcedureEmbeddingBuilder(method, model, n_clusters, seed).build(catalog)
     layout.procedure_embeddings.parent.mkdir(parents=True, exist_ok=True)
@@ -189,6 +195,7 @@ def write_procedure_embeddings(layout, n_buckets, cancer_types, method="sentence
         "metodo": method, "modelo": model if method == "sentence" else "tf-idf (3 a 5 caracteres) + SVD",
         "n_clusters": int(out["cluster"].nunique()), "n_codigos": int(len(out)),
         "n_destoam": int(out["destoa"].sum()), "z_destoa": OUTLIER_Z, "semente": seed,
+        "so_pacientes_cancer": True, "canceres": list(cancer_types), "n_pacientes_cancer": int(len(cancer)),
         "custos": {"gerado_em": manifest.get("gerado_em"), "assinatura": manifest["config"]["assinatura"]},
     }
     layout.embeddings_manifest.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")

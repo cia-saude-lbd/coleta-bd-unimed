@@ -30,17 +30,22 @@ def _write(cost, n_clusters=3):
                                       method="tfidf", n_clusters=n_clusters)
 
 
-def test_one_row_per_code_with_the_cost_of_every_item(cost):
+def test_one_row_per_code_only_with_the_items_of_cancer_patients(cost):
     out, info = _write(cost)
     assert out.columns.tolist() == PROCEDURE_EMBEDDING_COLUMNS
     assert out["cod_prod_med"].is_unique
+    patients = pd.read_parquet(cost.layout.patients)
+    cols = [f"cancer_{t}" for t in ("pulmao", "prostata", "colorretal")]
+    cancer = patients.loc[patients[cols].fillna(False).astype(bool).any(axis=1), "id_pessoa"]
     items = pd.concat(pd.read_parquet(f) for f in sorted(cost.layout.items_dir.glob("*.parquet")))
     items = items[items["procedimento"].notna()]
+    assert (~items["id_pessoa"].isin(cancer)).any()                               # há quem fica de fora
+    items = items[items["id_pessoa"].isin(cancer)]
     assert set(out["cod_prod_med"]) == set(items["cod_prod_med"].astype(str))
     assert out["n_itens"].sum() == len(items)
     assert out["custo_total"].sum() == pytest.approx(items["custo"].sum())          # sem valor conta 0
-    assert (out["custo_total_cancer"] <= out["custo_total"] + 1e-9).all()
     assert info["metodo"] == "tfidf" and info["n_codigos"] == len(out)
+    assert info["so_pacientes_cancer"] and info["n_pacientes_cancer"] == len(cancer)
     again, manifest = cost.procedure_embeddings()
     assert len(again) == len(out) and manifest["n_clusters"] == out["cluster"].nunique()
     assert out[["x", "y"]].notna().all().all()
@@ -63,6 +68,9 @@ def test_figure_and_tables(cost):
     summary = cluster_summary(out)
     assert summary["n_codigos"].sum() == len(out)
     assert (summary["pct_categoria_principal"] <= 100).all()
+    # abre na nuvem principal: a faixa do eixo fica dentro da dos pontos, com folga
+    lo, hi = fig.layout.xaxis.range
+    assert out["x"].min() - (hi - lo) <= lo < hi <= out["x"].max() + (hi - lo)
 
 
 def test_app_tab(cost, monkeypatch):
@@ -74,7 +82,7 @@ def test_app_tab(cost, monkeypatch):
     _write(cost)
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception, at.exception
-    for key, value in (("emb::cor", "Cluster (embeddings)"), ("emb::tamanho", "Nº de itens")):
+    for key, value in (("emb::cor", "Cluster (embeddings)"), ("emb::tamanho", "Nº de pacientes")):
         next(r for r in at.radio if r.key == key).set_value(value).run()
         assert not at.exception, at.exception
     assert any(s.value == "Clusters × categorias" for s in at.subheader)
