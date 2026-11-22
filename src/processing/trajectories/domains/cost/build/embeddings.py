@@ -48,7 +48,10 @@ class ProcedureCatalog:
 
     def build(self):
         sums, texts, prices = [], [], []
+        step = max(1, self.n_buckets // 10)
         for b in range(self.n_buckets):
+            if b % step == 0:
+                log(f"embeddings: lendo procedimentos, bucket {b + 1}/{self.n_buckets}")
             f = self.layout.items_bucket(b)
             if not f.exists():
                 continue
@@ -66,6 +69,7 @@ class ProcedureCatalog:
             prices.append(d.dropna(subset=["custo"]).groupby(["cod_prod_med", "custo"]).size().rename("n").reset_index())
         if not sums:
             raise RuntimeError(f"No procedures in {self.layout.items_dir}: run `cost process` first.")
+        log("embeddings: juntando os buckets (1 linha por código)")
         out = pd.concat(sums).groupby(level=0).sum()
         # a descrição, o tipo, o rótulo e a categoria mais frequentes de cada código
         t = pd.concat(texts).groupby(["coluna", "cod_prod_med", "valor"])["n"].sum().reset_index()
@@ -99,8 +103,10 @@ class ProcedureEmbeddingBuilder:
         """1 vetor por texto, de norma 1 (a distância euclidiana fica equivalente à do cosseno)."""
         from sklearn.preprocessing import normalize
         if self.method == "sentence":
+            log(f"embeddings: carregando o modelo {self.model} (na 1ª vez baixa ~470 MB)")
             from sentence_transformers import SentenceTransformer
             encoder = SentenceTransformer(self.model)
+            log(f"embeddings: calculando os vetores de {len(texts)} descrições")
             return encoder.encode(texts, batch_size=256, normalize_embeddings=True, show_progress_bar=True)
         from sklearn.decomposition import TruncatedSVD
         from sklearn.feature_extraction.text import TfidfVectorizer
@@ -151,9 +157,11 @@ class ProcedureEmbeddingBuilder:
         out = catalog.reset_index(drop=True).copy()
         log(f"embeddings: {len(out)} códigos ({self.method})")
         X = np.asarray(self.vectors(self.texts(out)), dtype=float)
+        log(f"embeddings: vetores ok ({X.shape[1]} dimensões); agrupando em {self.n_clusters} clusters (KMeans)")
         out["cluster"], out["distancia_centro"] = self.clusters(X)
         log("embeddings: clusters ok; projetando em 2D")
         xy = self.project(X)
+        log("embeddings: projeção 2D ok; marcando os que destoam no preço")
         out["x"], out["y"] = xy[:, 0], xy[:, 1]
         # o nome do cluster: a descrição do código mais perto do centro
         rep = out.loc[out.groupby("cluster")["distancia_centro"].idxmin(), ["cluster", "procedimento"]]
@@ -167,6 +175,7 @@ def write_procedure_embeddings(layout, n_buckets, cancer_types, method="sentence
                                n_clusters=DEFAULT_CLUSTERS, seed=SEED):
     """Monta o catálogo de códigos, calcula os embeddings e grava embeddings/ no processamento de custo.
     `custo_total_cancer` soma só os pacientes com um dos `cancer_types`."""
+    log(f"embeddings: início ({method}); lendo os pacientes com câncer")
     manifest = json.loads(layout.manifest.read_text(encoding="utf-8"))
     cancer_cols = [f"cancer_{t}" for t in cancer_types]
     patients = pd.read_parquet(layout.patients, columns=["id_pessoa", *cancer_cols])
