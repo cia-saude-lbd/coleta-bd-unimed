@@ -46,17 +46,27 @@ def glossary(cfg):
 
 def intro(man):
     cfg = man["config"]
-    st.header("Custo dos pacientes — como ler este app")
+    st.header("Custo dos pacientes com câncer — como ler este app")
     st.markdown(f"""
-Este app mostra **quanto custou cada paciente**, a partir de **todos os itens executados** (consultas,
-exames, honorários, materiais, medicamentos, taxas, diárias...) da view **requisitante** — a mesma dos
-eventos do app clínico, só que com **todos os itens** e o custo de cada um — entre
-**{cfg['data_inicio'][:4]} e {cfg['data_fim'][:4]}**. Ao todo, **{thousands(man.get('n_pacientes', 0))} pacientes**
-e **{thousands(man.get('n_procedimentos', 0))} procedimentos**.
+Este app reúne o que sabemos sobre o **custo dos pacientes com câncer de pulmão, próstata e
+colorretal** nos dados da Unimed, entre **{cfg['data_inicio'][:4]} e {cfg['data_fim'][:4]}**. Ele tem três
+partes, cada uma ligada a uma pergunta:
 
-O foco é o **câncer de pulmão, próstata e colorretal**. Os pacientes e os grupos são identificados
-**como no app clínico** (DRG ou CID de câncer; sentinela = o que vier primeiro entre o 1º CID e o
-1º evento oncológico).
+| Parte | O que responde | De onde vêm os dados |
+|---|---|---|
+| **PP1 · Custo por câncer e paciente** | Quanto custou cada câncer e cada paciente, mês a mês e ano a ano, antes e depois do diagnóstico | processamento de **custo**: os itens da view **requisitante**, com o valor de cada um |
+| **PP2 · Impacto dos prestadores** | Quanto o custo muda de um prestador para outro (o **profissional** que pediu e a **instituição** que recebeu), na **internação** e no ano | processamento de **impacto**: o custo acima por prestador, mais a view **recebedor** (as instituições), e as internações de cada paciente |
+| **Grupos de procedimentos** | Como os códigos de procedimento se agrupam pela descrição (embeddings), comparado com as categorias das regras dos rótulos | os códigos usados nos pacientes com câncer (`main.py cost embeddings`) |
+
+**Quem são os pacientes.** O processamento de custo tem **{thousands(man.get('n_pacientes', 0))} pacientes**
+e **{thousands(man.get('n_procedimentos', 0))} procedimentos** (toda a base). Os pacientes com câncer e os
+grupos são identificados **como no app clínico**: DRG ou CID de câncer, e o sentinela (a data tratada
+como diagnóstico) é o que vier primeiro entre o 1º CID e o 1º evento oncológico.
+
+**De onde vem o custo.** De **todos os itens executados** (consultas, exames, honorários, materiais,
+medicamentos, taxas, diárias...): a mesma view dos eventos do app clínico, só que com todos os itens e o
+valor de cada um. As seções abaixo explicam cada medida, como ela é contada e os cuidados ao ler. Cada
+aba também tem o seu guia no topo.
 """)
 
     st.subheader("1. O que é cada custo")
@@ -68,6 +78,11 @@ O foco é o **câncer de pulmão, próstata e colorretal**. Os pacientes e os gr
   linha idêntica repetida na view é descartada.
 - **Por mês e por ano**: soma do custo dos procedimentos do paciente com data de atendimento naquele
   mês/ano. Mês sem procedimento = 0.
+- **Na PP2**, o custo é o mesmo, agrupado **por prestador**: o profissional que pediu (view requisitante)
+  ou a instituição que recebeu (view recebedor; nela o custo é valor × quantidade, e o estorno entra com
+  o sinal negativo). Só entram itens com valor e com prestador. A **internação** é montada a partir dos
+  itens com local de atendimento *internação em hospital*; o recorte *na internação* usa só os itens com
+  data dentro de uma internação do paciente.
 """)
 
     st.subheader("3. Os grupos de pacientes")
@@ -83,6 +98,12 @@ O foco é o **câncer de pulmão, próstata e colorretal**. Os pacientes e os gr
   cada paciente conta uma vez só. Entra **todo o custo** do paciente, não só o do câncer, e em
   **qualquer data** (antes e depois do sentinela).
 - **Datas** são as do atendimento, não as do faturamento.
+- **Na PP2, as duas visões não somam o mesmo total.** O recebedor não traz o honorário pago direto ao
+  médico cooperado: cobre só cerca de um quarto do custo do requisitante. Compare prestadores **dentro**
+  da mesma visão, nunca uma visão com a outra.
+- **O preço de cada código é fixo** (o mesmo em todo mês e todo prestador): quando um prestador custa
+  mais, é porque fez **mais itens** (mais pacientes ou mais procedimentos por paciente), não porque cobra
+  mais caro pelo mesmo item.
 """)
 
     st.subheader("5. As abas")
