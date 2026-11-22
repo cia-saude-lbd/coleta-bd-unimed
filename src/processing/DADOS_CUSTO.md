@@ -182,4 +182,4 @@ proc = pd.read_parquet(f"{CUSTOS}/procedimentos/bucket={pid % 16:02d}.parquet",
 por_cancer = pd.read_parquet(f"{CUSTOS}/series/por_cancer_mensal.parquet")
 ```
 
-O passo a passo para preparar a previsão está em [TUTORIAL_CONSULTA.md](TUTORIAL_CONSULTA.md).
+O passo a passo para preparar a previsão está em [TUTORIAL_CONSULTA_SERIES_TEMPORAIS_1.md](TUTORIAL_CONSULTA_SERIES_TEMPORAIS_1.md).

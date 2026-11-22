@@ -58,7 +58,7 @@ Na sumatra, em `/data/predicao-custo/custos/`.
 > Cuidado ao somar 2025: o "custo anual" de 2025 é só meio ano e parece muito menor do que os outros.
 
 **Primeiro entendam este documento inteiro** (o desenho e os passos). O
-[TUTORIAL_CONSULTA.md](TUTORIAL_CONSULTA.md) vem **depois**: ele é o manual de como fazer cada passo
+[TUTORIAL_CONSULTA_SERIES_TEMPORAIS_1.md](TUTORIAL_CONSULTA_SERIES_TEMPORAIS_1.md) vem **depois**: ele é o manual de como fazer cada passo
 (consultar os dados, montar as séries, treinar os modelos), e cada passo abaixo diz qual seção dele
 usar.
 
@@ -422,7 +422,7 @@ combinações da grade) com **esta grade**, sem mudar os valores:
 
 **Sigam estes passos na ordem.** Cada passo diz o que fazer, como fazer, o que salvar e quando ele
 está pronto. Leiam os passos todos antes de começar; depois, ao executar cada um, abram a seção do
-[TUTORIAL_CONSULTA.md](TUTORIAL_CONSULTA.md) indicada nele, onde está o código para consultar os
+[TUTORIAL_CONSULTA_SERIES_TEMPORAIS_1.md](TUTORIAL_CONSULTA_SERIES_TEMPORAIS_1.md) indicada nele, onde está o código para consultar os
 dados e treinar os modelos.
 
 **Bibliotecas:** o ambiente da tarefa anterior já tem o principal (pandas, scikit-learn, XGBoost,

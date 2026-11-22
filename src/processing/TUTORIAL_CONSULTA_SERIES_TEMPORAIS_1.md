@@ -1,4 +1,4 @@
-# Tutorial: consultar os dados processados e prepará-los para previsão
+# Tutorial 1 (tarefa 1): consultar os dados processados e prepará-los para previsão
 
 Este tutorial mostra como **ler** os dois processamentos (clínico e custo) e como **montar os dados
 de treino e teste** para a previsão do custo mensal de cada paciente (mês → ano → câncer). Todo o código usa só
@@ -90,9 +90,9 @@ estão ordenados por paciente: ler 1 paciente com `filters` é instantâneo.
 SERVICO COMPLEMENTAR, MATERIAL, MEDICAMENTO, TAXA, DIARIA, GABARITO), `custo`, `oncologico`,
 `rotulo` (grupo do procedimento), `cid`, `especialidade`, `tipo_atendimento`,
 `local_atendimento`, `id_prestador`... O `custo` dos itens sem valor é vazio (`NaN`). A previsão
-da tarefa 1 não usa os procedimentos, só o custo mensal; a tarefa 2 usa o `rotulo` para contar os
-procedimentos de cada paciente em cada mês (tutorial próprio:
-[TUTORIAL_PREVISAO_PACIENTE_PROCEDIMENTO.md](TUTORIAL_PREVISAO_PACIENTE_PROCEDIMENTO.md)).
+da tarefa 1 não usa os procedimentos, só o custo mensal; a tarefa 2 soma o `custo` dos itens de
+cada grupo de procedimento (`categoria`) por paciente e mês, e usa as variáveis do paciente (tutorial
+próprio: [TUTORIAL_CONSULTA_SERIES_TEMPORAIS_2.md](TUTORIAL_CONSULTA_SERIES_TEMPORAIS_2.md)).
 
 > **Limitação importante:** material, medicamento, taxa, diária e gabarito vêm **sem valor** na view
 > (só ~41% das cobranças têm valor). O `custo` é, portanto, o custo **conhecido** (sobretudo
@@ -108,7 +108,7 @@ procedimentos de cada paciente em cada mês (tutorial próprio:
 | `grupo` | `cancer_com_sentinela`, `cancer_sem_sentinela`, `onco_sem_diagnostico`, `sem_sinal_cancer` |
 | `sexo`, `data_nascimento`, `idade_no_sentinela` | cadastro |
 | `data_inclusao`, `data_exclusao` | entrada e saída do plano |
-| `n_comorbidades`, `comorbidades`, `cid_outro_cancer`, `n_internacoes_drg`... | outras características |
+| `n_comorbidades`, `comorbidades`, `cid_outro_cancer`, `n_internacoes_drg`... | outras características (resumem o período inteiro; na tarefa 2, as comorbidades vêm de `detalhes/comorbidades/`, filtradas pela data de corte) |
 | `custo_total`, `n_procedimentos`, `primeiro_procedimento`, `ultimo_procedimento` | **resumo do período inteiro**: não entram como variável (seção 4.5) |
 
 O significado de todas as colunas está na dica do cabeçalho das tabelas dos apps e, no repositório
@@ -716,8 +716,10 @@ e torch 2.4+): a mesma ideia, as séries entram e o horizonte sai. Tamanhos: `mi
 `-28M`, `-123M` e `-209M` (licença MIT modificada); roda em CPU, e mais rápido com GPU. Ele recebe
 as séries numa matriz (pacientes × 1 × meses), com `NaN` nos meses que faltam: as séries mais curtas
 começam com `NaN`. Ele devolve 21 quantis, e não a média; a média é aproximada pelos quantis (como no
-TimesFM, a mediana de meses com muitos zeros é 0, e a soma sairia errada). Na tarefa 2 ele também
-recebe as contagens de procedimentos (tutorial da tarefa 2, seção 4).
+TimesFM, a mediana de meses com muitos zeros é 0, e a soma sairia errada). Na parte 2 da tarefa 2
+(paciente × grupo), ele e o TimesFM também recebem o grupo da série, o sexo, o câncer, a idade e os
+meses desde o diagnóstico, como covariáveis conhecidas no futuro
+([TUTORIAL_CONSULTA_SERIES_TEMPORAIS_2.md](TUTORIAL_CONSULTA_SERIES_TEMPORAIS_2.md), seção 5).
 
 ```python
 from timestral import TimestralForecaster
@@ -734,15 +736,20 @@ def quantile_mean(forecast):
     return (q * weights).sum(axis=-1)[:, 0, :]
 
 
-def timestral_all(train, end, model=timestral, past=None, batch=256):
-    """Previsão de cada paciente, em lotes. `past` (só na tarefa 2): as contagens de cada paciente,
-    (pacientes, rótulos, meses), nos mesmos pacientes e meses de `train` (tutorial da tarefa 2)."""
+def timestral_all(train, end, model=timestral, known=None, past=None, batch=256):
+    """Previsão de cada série, em lotes. Só na tarefa 2: `known` = covariáveis conhecidas também no
+    futuro, (séries, canais, meses de `train` + meses previstos); `past` = covariáveis só do passado,
+    (séries, canais, meses de `train`). As séries na ordem de `train` (tutorial 2)."""
     m = train["custo"].unstack("mes").sort_index(axis=1)               # pacientes x meses, NaN antes do início
     months = pd.date_range(m.columns[-1] + pd.offsets.MonthBegin(1), end, freq="MS")
     x = m.to_numpy(dtype=np.float32)[:, None, :]
     means = []
     for i in range(0, len(x), batch):
-        extra = {} if past is None else {"past_covariates": past[i:i + batch]}
+        extra = {}
+        if known is not None:
+            extra["known_covariates"] = known[i:i + batch]
+        if past is not None:
+            extra["past_covariates"] = past[i:i + batch]
         means.append(quantile_mean(model.forecast(x[i:i + batch], prediction_length=len(months), **extra)))
     pred = pd.DataFrame(np.vstack(means).clip(min=0), index=m.index, columns=months)
     return pred.rename_axis(columns="mes").stack().rename("previsto").reset_index()

@@ -54,7 +54,7 @@ poetry run pytest                                                           # te
 
 ## Consultar os dados
 
-Passo a passo em Python: [TUTORIAL_CONSULTA.md](TUTORIAL_CONSULTA.md) ou, pronto para rodar, o
+Passo a passo em Python: [TUTORIAL_CONSULTA_SERIES_TEMPORAIS_1.md](TUTORIAL_CONSULTA_SERIES_TEMPORAIS_1.md) ou, pronto para rodar, o
 notebook [`src/analysis/04_consulta_trajetorias.ipynb`](../analysis/04_consulta_trajetorias.ipynb).
 
 ## Rodando no servidor (sumatra)
