@@ -183,6 +183,7 @@ def test_app_tab(cost, monkeypatch):
         next(s for s in at.selectbox if s.key == "emb::modelo").set_value(model).run()
         assert not at.exception, at.exception
         assert len(next(s for s in at.selectbox if s.key == "emb::agrupamento").options) == len(runs)
+    codes = {}
     for run in ("tfidf_kmeans", "tfidf_bertopic"):
         next(s for s in at.selectbox if s.key == "emb::agrupamento").set_value(run).run()
         assert not at.exception, at.exception
@@ -198,9 +199,15 @@ def test_app_tab(cost, monkeypatch):
         assert any(m.label == "Categorias" for m in at.metric)
         next(r for r in at.radio if r.key == "emb::tamanho").set_value("Nº de pacientes").run()
         assert not at.exception, at.exception
-    next(m for m in at.multiselect if m.key == "emb::categorias").set_value([]).run()
+        codes[run] = next(m.value for m in at.metric if m.label.startswith("Códigos ("))
+    # esconder os sem tópico tira do gráfico, mas o total de códigos é o mesmo do kmeans
+    next(c for c in at.checkbox if c.key == "emb::sem_topico").check().run()
     assert not at.exception, at.exception
-    assert _maps(at) == {"emb::mapa_grupos"}                                          # o dos grupos continua
+    assert next(m.value for m in at.metric if m.label.startswith("Códigos (")) == codes["tfidf_kmeans"]
+    next(c for c in at.checkbox if c.key == "emb::sem_topico").uncheck().run()      # volta a mostrar todos
+    assert not at.exception, at.exception
+    # sem filtro de categorias: esconder uma categoria é na legenda do gráfico
+    assert not any(m.key == "emb::categorias" for m in at.multiselect)
     cancer = next(s for s in at.selectbox if s.key == "emb::cancer")
     labels = {"Os 3 cânceres": "3 cânceres", "Pulmão": "pulmao", "Próstata": "prostata",
               "Colorretal": "colorretal"}
@@ -220,3 +227,12 @@ def test_default_writes_both_clusterings_and_bertopic_comes_first(cost):
                                          n_clusters=3, min_topic_size=2)
     assert set(results) == {"tfidf_kmeans", "tfidf_bertopic"}
     assert next(iter(cost.embedding_runs())) == "tfidf_bertopic"
+
+
+def test_same_drawing_for_both_clusterings_of_a_model(cost):
+    """Mesmo modelo = mesmos vetores = mesma posição 2D: trocar o agrupamento só muda as cores."""
+    results = _write(cost, clusterings=("kmeans", "bertopic"), min_topic_size=2)
+    km = results["tfidf_kmeans"][0].set_index("cod_prod_med")
+    bt = results["tfidf_bertopic"][0].set_index("cod_prod_med").loc[km.index]
+    assert np.allclose(km[["x", "y"]], bt[["x", "y"]])
+    assert results["tfidf_kmeans"][1]["projecao_2d"] == results["tfidf_bertopic"][1]["projecao_2d"]

@@ -12,10 +12,12 @@ e manifesto.json); o app só lê e deixa escolher o mapa.
   (pedaços de 3 a 5 letras, sem modelo). Todos multilíngues (entendem português), nenhum médico.
 - **Agrupamento** (`CLUSTERINGS`):
   - `kmeans`: o número de grupos é dado (`n_clusters`); todo código cai num grupo; o nome do grupo é a
-    descrição do código mais perto do centro; mapa 2D por t-SNE;
+    descrição do código mais perto do centro;
   - `bertopic`: UMAP (5 dimensões) + HDBSCAN acham os grupos sozinhos (o número sai dos dados; quem não
-    se encaixa fica no grupo 0, "sem tópico"); o nome são as palavras típicas do grupo (c-TF-IDF); mapa
-    2D por UMAP. `min_topic_size` é o menor grupo; `n_topics` (opcional) junta os grupos até esse número.
+    se encaixa fica no grupo 0, "sem tópico"); o nome são as palavras típicas do grupo (c-TF-IDF).
+    `min_topic_size` é o menor grupo; `n_topics` (opcional) junta os grupos até esse número.
+- **Desenho 2D**: um só por modelo (UMAP dos vetores, `project_2d`), o mesmo nos dois agrupamentos: trocar
+  o agrupamento só muda as cores, os pontos ficam parados.
 - O texto é só a descrição (`procedimento`): o tipo, o rótulo e a categoria ficam de fora, para que os
   grupos venham do texto e possam ser comparados com as categorias.
 - Destoa: o preço do código bem acima do preço dos outros códigos do mesmo grupo (z robusto do log do
@@ -193,19 +195,6 @@ class ProcedureEmbeddingBuilder:
         self.min_topic_size, self.n_topics = int(min_topic_size), n_topics
 
     # ---------------------------------------------------------------- kmeans
-    def project(self, X):
-        """Posição 2D do kmeans: t-SNE (depois de reduzir a 50 dimensões com PCA, o usual). Com muito
-        poucos códigos, só o PCA."""
-        from sklearn.decomposition import PCA
-        from sklearn.manifold import TSNE
-        n = len(X)
-        if n < 10:
-            return PCA(2, random_state=self.seed).fit_transform(X) if n > 2 else np.zeros((n, 2))
-        if X.shape[1] > 50:
-            X = PCA(50, random_state=self.seed).fit_transform(X)
-        perplexity = float(min(30, (n - 1) / 3))
-        return TSNE(2, init="pca", perplexity=perplexity, random_state=self.seed).fit_transform(X)
-
     def clusters(self, X):
         """KMeans nos vetores. Os grupos são numerados do maior (1) para o menor."""
         from sklearn.cluster import KMeans
@@ -219,12 +208,10 @@ class ProcedureEmbeddingBuilder:
     def _kmeans(self, out, X):
         log(f"embeddings: agrupando em {self.n_clusters} grupos (KMeans)")
         out["cluster"], out["distancia_centro"] = self.clusters(X)
-        log("embeddings: grupos ok; projetando em 2D (t-SNE)")
-        xy = self.project(X)
         # o nome do grupo: a descrição do código mais perto do centro
         rep = out.loc[out.groupby("cluster")["distancia_centro"].idxmin(), ["cluster", "procedimento"]]
         names = {c: f"{c}: {str(p)[:45]}" for c, p in zip(rep["cluster"], rep["procedimento"])}
-        return xy, out["cluster"].map(names)
+        return out["cluster"].map(names)
 
     # ---------------------------------------------------------------- bertopic
     def topics(self, X, texts):
@@ -256,15 +243,6 @@ class ProcedureEmbeddingBuilder:
                 words[r] = [w for w, _ in top if w][:4]
         return np.array([rank[t] for t in raw]), words
 
-    def umap_2d(self, X):
-        """Posição 2D do bertopic: UMAP (a mesma família da redução que acha os grupos)."""
-        from umap import UMAP
-        n = len(X)
-        if n < 4:
-            return np.zeros((n, 2))
-        return UMAP(n_components=2, n_neighbors=min(15, n - 1), min_dist=0.1, metric="cosine",
-                    random_state=self.seed, n_jobs=1, compatibility_layout=True).fit_transform(X)
-
     def _bertopic(self, out, X, texts):
         log(f"embeddings: BERTopic (menor grupo = {self.min_topic_size} códigos"
             f"{f', juntando até {self.n_topics} grupos' if self.n_topics else ''})")
@@ -278,9 +256,8 @@ class ProcedureEmbeddingBuilder:
                .drop_duplicates("cluster").set_index("cluster")["procedimento"])
         names = {c: f"{c}: {' · '.join(w) if w else str(rep.get(c, ''))[:45]}" for c, w in words.items()}
         names[NO_TOPIC_CLUSTER] = f"{NO_TOPIC_CLUSTER}: sem tópico (não se encaixa)"
-        log(f"embeddings: {len(words)} grupos, {int((cluster == NO_TOPIC_CLUSTER).sum())} códigos sem tópico; "
-            "projetando em 2D (UMAP)")
-        return self.umap_2d(X), out["cluster"].map(names)
+        log(f"embeddings: {len(words)} grupos, {int((cluster == NO_TOPIC_CLUSTER).sum())} códigos sem tópico")
+        return out["cluster"].map(names)
 
     # ---------------------------------------------------------------- comum
     @staticmethod
@@ -300,17 +277,27 @@ class ProcedureEmbeddingBuilder:
         out["destoa"] = z.gt(OUTLIER_Z)
         return out
 
-    def build(self, catalog, X, texts):
-        """catalog: 1 linha por código; X: os vetores (mesma ordem); texts: as descrições."""
+    def build(self, catalog, X, texts, xy=None):
+        """catalog: 1 linha por código; X: os vetores (mesma ordem); texts: as descrições; xy: a posição 2D
+        (project_2d, a mesma para todos os agrupamentos do modelo; calculada aqui se não vier)."""
         out = catalog.reset_index(drop=True).copy()
-        if self.clustering == "kmeans":
-            xy, names = self._kmeans(out, X)
-        else:
-            xy, names = self._bertopic(out, X, texts)
+        xy = project_2d(X, self.seed) if xy is None else xy
+        names = self._kmeans(out, X) if self.clustering == "kmeans" else self._bertopic(out, X, texts)
         out["cluster_nome"] = names
         out["x"], out["y"] = xy[:, 0], xy[:, 1]
         log("embeddings: marcando os que destoam no preço")
         return self.flag_outliers(out)[PROCEDURE_EMBEDDING_COLUMNS]
+
+
+def project_2d(X, seed=SEED):
+    """A posição 2D dos códigos para o gráfico: UMAP dos vetores. Uma só por modelo: os agrupamentos (kmeans,
+    bertopic) usam a mesma, e trocar o agrupamento só muda as cores."""
+    from umap import UMAP
+    n = len(X)
+    if n < 4:
+        return np.zeros((n, 2))
+    return UMAP(n_components=2, n_neighbors=min(15, n - 1), min_dist=0.1, metric="cosine", random_state=seed,
+                n_jobs=1, compatibility_layout=True).fit_transform(X)
 
 
 def cancer_groups(layout, cancer_types):
@@ -343,18 +330,19 @@ def write_procedure_embeddings(layout, n_buckets, cancer_types, models=(DEFAULT_
     results = {}
     for model in models:
         X = np.asarray(ProcedureVectors(model, seed).vectors(texts), dtype=float)
-        log(f"embeddings: vetores de {model_key(model)} ok ({X.shape[1]} dimensões)")
+        log(f"embeddings: vetores de {model_key(model)} ok ({X.shape[1]} dimensões); projetando em 2D (UMAP)")
+        xy = project_2d(X, seed)                      # o mesmo desenho para todos os agrupamentos
         for clustering in clusterings:
             name = run_name(model, clustering)
             out = ProcedureEmbeddingBuilder(clustering, n_clusters, min_topic_size, n_topics, seed).build(
-                catalog, X, texts)
+                catalog, X, texts, xy)
             layout.procedure_embeddings(name).parent.mkdir(parents=True, exist_ok=True)
             out.to_parquet(layout.procedure_embeddings(name), index=False)
             builder.by_cancer.to_parquet(layout.procedure_embeddings_by_cancer(name), index=False)
             info = {
                 "mapa": name, "gerado_em": datetime.now().isoformat(timespec="seconds"),
                 "modelo": model_key(model), "modelo_completo": ProcedureVectors.full_name(model),
-                "agrupamento": clustering,
+                "agrupamento": clustering, "projecao_2d": "UMAP (a mesma em todos os agrupamentos do modelo)",
                 "n_clusters": int(out.loc[out["cluster"] != NO_TOPIC_CLUSTER, "cluster"].nunique()),
                 "n_sem_topico": int((out["cluster"] == NO_TOPIC_CLUSTER).sum()),
                 "parametros": ({"n_clusters": n_clusters} if clustering == "kmeans" else

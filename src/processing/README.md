@@ -58,9 +58,10 @@ poetry run pytest                                                           # te
 Sugestão do orientador: cada **código de procedimento** vira um vetor a partir da descrição (embedding),
 os vetores são agrupados e projetados em 2D. O app de custo mostra a aba **Procedimentos (embeddings ·
 teste)** com **dois gráficos dos mesmos pontos**, um embaixo do outro: 1) cor = o grupo que o modelo achou
-(com os seletores de modelo e agrupamento); 2) cor = a categoria das regras dos rótulos (com o filtro das
-categorias). Tamanho da bolota = preço unitário, custo total, nº de itens ou de pacientes; anel vermelho
-nos que **destoam** (preço muito acima do dos outros códigos do mesmo grupo).
+(com os seletores de modelo e agrupamento); 2) cor = a categoria das regras dos rótulos. Clicar na
+legenda esconde ou mostra um grupo ou uma categoria. Tamanho da bolota = preço unitário, custo total, nº
+de itens ou de pacientes; anel vermelho nos que **destoam** (preço muito acima do dos outros códigos do
+mesmo grupo).
 
 Cada rodada grava **um mapa por modelo × agrupamento**. Rode quantos modelos e agrupamentos quiser, de
 uma vez (`--model minilm e5 --clustering kmeans bertopic`) ou em rodadas separadas: os mapas se
@@ -79,10 +80,13 @@ app, os seletores **Modelo de embedding** e **Agrupamento** mostram só o que fo
 
 Todos são multilíngues (entendem português); nenhum é médico.
 
-| `--clustering` | como agrupa | nome do grupo | mapa 2D |
-|---|---|---|---|
-| `kmeans` | número de grupos fixo (`--clusters`, 30); todo código cai num grupo | a descrição do código mais perto do centro (um exemplo) | t-SNE |
-| `bertopic` (o principal) | **acha os grupos sozinho** (UMAP + HDBSCAN); quem não se encaixa fica no grupo 0, "sem tópico" | as palavras típicas do grupo (c-TF-IDF) | UMAP |
+| `--clustering` | como agrupa | nome do grupo |
+|---|---|---|
+| `kmeans` | número de grupos fixo (`--clusters`, 30); todo código cai num grupo | a descrição do código mais perto do centro (um exemplo) |
+| `bertopic` (o principal) | **acha os grupos sozinho** (UMAP + HDBSCAN); quem não se encaixa fica no grupo 0, "sem tópico" | as palavras típicas do grupo (c-TF-IDF) |
+
+O **desenho 2D é um só por modelo** (UMAP dos vetores) e serve aos dois agrupamentos: trocar KMeans por
+BERTopic só muda as cores; os pontos ficam parados.
 
 No `bertopic`: `--min-topic-size` (30) é o menor grupo (maior = menos grupos e mais "sem tópico");
 `--topics N` junta os grupos parecidos até N.

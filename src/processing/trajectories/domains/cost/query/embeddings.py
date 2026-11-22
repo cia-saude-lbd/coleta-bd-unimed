@@ -56,7 +56,7 @@ def procedure_map_figure(df, color_by="categoria", size_by="preco_unitario", mar
             x=out["x"], y=out["y"], mode="markers", name="preço fora do normal do grupo",
             marker=dict(size=16, color="rgba(0,0,0,0)", line=dict(color=OUTLIER_COLOR, width=2.5)),
             text=out["procedimento"], hovertemplate="%{text}<extra>destoa</extra>"))
-    # abre na nuvem principal e ocupa toda a largura (os eixos do t-SNE não têm unidade: esticar não muda nada)
+    # abre na nuvem principal e ocupa toda a largura (os eixos do UMAP não têm unidade: esticar não muda nada)
     fig.update_layout(height=850, separators=PLOTLY_SEPARATORS, legend=dict(itemsizing="constant"),
                       margin=dict(l=0, r=0, t=10, b=0),
                       xaxis=dict(visible=False, range=zoom_range(d["x"])),

@@ -7,7 +7,7 @@ import streamlit as st
 
 from trajectories.config.storage import NO_TOPIC_CLUSTER
 from trajectories.core.formatting import thousands
-from trajectories.domains.cost.query.embeddings import (MAP_CATEGORY_COLORS, NO_CATEGORY, SIZE_BY,
+from trajectories.domains.cost.query.embeddings import (NO_CATEGORY, SIZE_BY,
                                                         category_by_cluster, cluster_summary, compare_runs,
                                                         for_cancer, outliers, procedure_map_figure,
                                                         with_value_share)
@@ -27,8 +27,9 @@ itens e os pacientes passam a ser só dele. Os grupos e a posição dos pontos n
 **Os dois gráficos.** Os mesmos pontos, na mesma posição:
 1. **Grupos que o modelo achou** (cor = o grupo que saiu do texto). Em cima dele, escolha o **modelo de
    embedding** e o **agrupamento** (aparecem só os que foram rodados);
-2. **Categorias das regras dos rótulos** (cor = a categoria; os 8 grupos de grupos). Tem o filtro das
-   categorias.
+2. **Categorias das regras dos rótulos** (cor = a categoria; os 8 grupos de grupos).
+
+Nos dois, clique num item da legenda para escondê-lo ou mostrá-lo; duplo clique deixa só ele.
 
 Um grupo do gráfico 1 que fica com uma cor só no gráfico 2 mostra que o texto concorda com as regras; uma
 cor no meio de outra mostra um código que as regras talvez classifiquem mal.
@@ -37,10 +38,14 @@ cor no meio de outra mostra um código que as regras talvez classifiquem mal.
 - modelos: `minilm`, `mpnet`, `e5`, `bge-m3` (redes multilíngues do sentence-transformers, nenhuma médica)
   ou `tfidf` (pedaços de 3 a 5 letras da descrição, sem rede);
 - `kmeans`: o número de grupos é escolhido antes (30) e todo código cai num grupo. O nome do grupo é a
-  descrição do código mais perto do centro (um exemplo do grupo). Mapa 2D por t-SNE;
+  descrição do código mais perto do centro (um exemplo do grupo);
 - `bertopic`: **acha os grupos sozinho** (UMAP + HDBSCAN: o número sai dos dados). Quem não se encaixa em
   nenhum grupo fica no **grupo 0, "sem tópico"** (cinza). O nome do grupo são as **palavras típicas** dele
-  (c-TF-IDF). Mapa 2D por UMAP.
+  (c-TF-IDF).
+
+**O desenho é o mesmo nos dois agrupamentos.** Com o mesmo modelo, os vetores são os mesmos e a posição
+2D também (UMAP dos vetores, calculado uma vez por modelo): trocar KMeans por BERTopic só muda as cores,
+os pontos ficam parados. Trocar o **modelo** muda o desenho (outros vetores).
 
 **Como ler o gráfico.**
 - **Perto = descrição parecida.** A posição não tem unidade: os eixos não significam nada sozinhos.
@@ -167,18 +172,26 @@ def _render(folder, runs, found):
                                   help="Os códigos que o BERTopic não pôs em nenhum grupo (cinza).") if bertopic else False
     if len(runs) > 1:
         _compare(folder, runs)
-    groups = _priced(df, only_priced)
-    if hide_no_topic:
-        groups = groups[groups["cluster"] != NO_TOPIC_CLUSTER]
+    # os números contam antes de esconder os sem tópico (o mesmo total do kmeans, com os mesmos filtros)
+    base = _priced(df, only_priced)
+    no_topic = int((base["cluster"] == NO_TOPIC_CLUSTER).sum())
+    groups = base[base["cluster"] != NO_TOPIC_CLUSTER] if hide_no_topic else base
     m = st.columns(4)
-    m[0].metric(f"Códigos ({CANCER_LABELS.get(cancer, cancer).lower()})", thousands(len(groups)),
-                help="Com os filtros de cima (câncer e preço).")
-    m[1].metric("Grupos do modelo", thousands(int(groups.loc[groups["cluster"] != NO_TOPIC_CLUSTER,
-                                                             "cluster"].nunique())))
+    m[0].metric(f"Códigos ({CANCER_LABELS.get(cancer, cancer).lower()})", thousands(len(base)),
+                help="Com os filtros de cima (câncer e preço). É o mesmo número em todos os mapas: muda só o "
+                     "grupo de cada código.")
+    m[1].metric("Grupos do modelo", thousands(int(base.loc[base["cluster"] != NO_TOPIC_CLUSTER,
+                                                           "cluster"].nunique())))
     if bertopic:
-        m[2].metric("Sem tópico (grupo 0)", thousands(int((groups["cluster"] == NO_TOPIC_CLUSTER).sum())))
-    m[3].metric("Preço fora do normal do grupo", thousands(int(groups["destoa"].sum())),
+        m[2].metric("Sem tópico (grupo 0)", thousands(no_topic),
+                    delta=f"{100 * no_topic / len(base):.0f}% dos códigos" if len(base) else None,
+                    delta_color="off",
+                    help="Os códigos que o BERTopic não pôs em nenhum grupo (cinza no gráfico)."
+                         + (" Estão escondidos do gráfico." if hide_no_topic else ""))
+    m[3].metric("Preço fora do normal do grupo", thousands(int(base["destoa"].sum())),
                 help="Os códigos com anel vermelho (veja 'O que é e como ler').")
+    if hide_no_topic and no_topic:
+        st.caption(f"{thousands(no_topic)} códigos sem tópico escondidos do gráfico e das tabelas abaixo.")
     st.caption(f"Modelo {info.get('modelo_completo', info.get('modelo'))} · agrupamento {info.get('agrupamento')} · "
                f"gerado em {info['gerado_em']} · semente {info['semente']} · "
                f"{100 * with_value_share(df):.0f}% dos códigos deste câncer têm preço")
@@ -192,11 +205,9 @@ def _render(folder, runs, found):
     st.subheader("2. Categorias das regras dos rótulos")
     st.caption("Os mesmos pontos, na mesma posição do gráfico 1 (o mapa do modelo escolhido acima); só muda a "
                "cor, que agora é a categoria das regras dos rótulos. Compare os dois: um grupo do gráfico 1 com "
-               "uma cor só aqui = o texto concorda com as regras.")
-    category = df["categoria"].fillna(NO_CATEGORY)
-    cats = [x for x in MAP_CATEGORY_COLORS if x in set(category)]
-    chosen = st.multiselect("Categorias", cats, default=cats, key="emb::categorias")
-    rules = _priced(df[category.isin(chosen)], only_priced)
+               "uma cor só aqui = o texto concorda com as regras. Clique numa categoria da legenda para "
+               "escondê-la ou mostrá-la; duplo clique deixa só ela.")
+    rules = _priced(df, only_priced)
     m = st.columns(4)
     m[0].metric("Códigos", thousands(len(rules)))
     m[1].metric("Categorias", len(set(rules["categoria"].fillna(NO_CATEGORY))))
