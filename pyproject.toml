@@ -35,6 +35,11 @@ optional = true
 [tool.poetry.group.analysis.dependencies]
 matplotlib = ">=3.8"
 ipykernel = ">=6.29"
+# previsão da PP2 com árvores (notebooks 06 e 07); o xgboost 3.1+ exige Python 3.12
+scikit-learn = ">=1.4"
+lightgbm = ">=4.3"
+xgboost = ">=2.0,<3.1"
+catboost = ">=1.2"
 
 # Embeddings dos procedimentos (python main.py cost embeddings).   poetry install --with embeddings
 # O app só lê o resultado gravado: não precisa deste grupo.
