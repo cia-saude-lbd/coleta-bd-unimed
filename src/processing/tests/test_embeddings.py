@@ -204,6 +204,11 @@ def test_app_tab(cost, monkeypatch):
     next(c for c in at.checkbox if c.key == "emb::sem_topico").check().run()
     assert not at.exception, at.exception
     assert next(m.value for m in at.metric if m.label.startswith("Códigos (")) == codes["tfidf_kmeans"]
+    # ... e o gráfico de baixo (categorias) fica com os mesmos pontos do de cima: sem os sem tópico
+    metric = {m.label: int(m.value.replace(".", "")) for m in at.metric
+              if m.label in ("Códigos", "Sem tópico (grupo 0)") or m.label.startswith("Códigos (")}
+    total = next(v for k, v in metric.items() if k.startswith("Códigos ("))
+    assert metric["Códigos"] == total - metric["Sem tópico (grupo 0)"]
     next(c for c in at.checkbox if c.key == "emb::sem_topico").uncheck().run()      # volta a mostrar todos
     assert not at.exception, at.exception
     # sem filtro de categorias: esconder uma categoria é na legenda do gráfico

@@ -191,7 +191,7 @@ def _render(folder, runs, found):
     m[3].metric("Preço fora do normal do grupo", thousands(int(base["destoa"].sum())),
                 help="Os códigos com anel vermelho (veja 'O que é e como ler').")
     if hide_no_topic and no_topic:
-        st.caption(f"{thousands(no_topic)} códigos sem tópico escondidos do gráfico e das tabelas abaixo.")
+        st.caption(f"{thousands(no_topic)} códigos sem tópico escondidos dos dois gráficos e das tabelas abaixo.")
     st.caption(f"Modelo {info.get('modelo_completo', info.get('modelo'))} · agrupamento {info.get('agrupamento')} · "
                f"gerado em {info['gerado_em']} · semente {info['semente']} · "
                f"{100 * with_value_share(df):.0f}% dos códigos deste câncer têm preço")
@@ -207,9 +207,11 @@ def _render(folder, runs, found):
                "cor, que agora é a categoria das regras dos rótulos. Compare os dois: um grupo do gráfico 1 com "
                "uma cor só aqui = o texto concorda com as regras. Clique numa categoria da legenda para "
                "escondê-la ou mostrá-la; duplo clique deixa só ela.")
-    rules = _priced(df, only_priced)
+    rules = groups                    # os mesmos pontos do gráfico 1 (sem os sem tópico, se escondidos lá)
     m = st.columns(4)
-    m[0].metric("Códigos", thousands(len(rules)))
+    m[0].metric("Códigos", thousands(len(rules)),
+                help="Os mesmos do gráfico 1" + (f", sem os {thousands(no_topic)} sem tópico escondidos lá."
+                                                 if hide_no_topic and no_topic else "."))
     m[1].metric("Categorias", len(set(rules["categoria"].fillna(NO_CATEGORY))))
     if rules.empty:
         st.info("Nenhum código com esse filtro.")
