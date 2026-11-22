@@ -56,10 +56,11 @@ poetry run pytest                                                           # te
 ## Embeddings dos procedimentos (teste)
 
 Sugestão do orientador: cada **código de procedimento** vira um vetor a partir da descrição (embedding),
-os vetores são agrupados e projetados em 2D. O app de custo mostra o mapa na aba **Procedimentos
-(embeddings · teste)**: cor = categoria ou grupo, tamanho da bolota = preço unitário, custo total, nº de
-itens ou de pacientes, e contorno vermelho nos que **destoam** (preço muito acima do dos outros códigos do
-mesmo grupo).
+os vetores são agrupados e projetados em 2D. O app de custo mostra a aba **Procedimentos (embeddings ·
+teste)** com **dois gráficos dos mesmos pontos**, um embaixo do outro: 1) cor = o grupo que o modelo achou
+(com os seletores de modelo e agrupamento); 2) cor = a categoria das regras dos rótulos (com o filtro das
+categorias). Tamanho da bolota = preço unitário, custo total, nº de itens ou de pacientes; anel vermelho
+nos que **destoam** (preço muito acima do dos outros códigos do mesmo grupo).
 
 Cada rodada grava **um mapa por modelo × agrupamento**. Rode quantos modelos e agrupamentos quiser, de
 uma vez (`--model minilm e5 --clustering kmeans bertopic`) ou em rodadas separadas: os mapas se

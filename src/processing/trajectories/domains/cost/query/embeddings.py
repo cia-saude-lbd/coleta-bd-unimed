@@ -9,7 +9,6 @@ import plotly.graph_objects as go
 from trajectories.config.storage import NO_TOPIC_CLUSTER
 from trajectories.core.formatting import PLOTLY_SEPARATORS
 
-COLOR_BY = {"Categoria (regras dos rótulos)": "categoria", "Grupo (embeddings)": "cluster_nome"}
 # tudo só dos pacientes com câncer (o mapa é gerado só com os itens deles)
 SIZE_BY = {"Preço unitário": "preco_unitario", "Custo total": "custo_total", "Nº de itens": "n_itens",
            "Nº de pacientes": "n_pacientes"}

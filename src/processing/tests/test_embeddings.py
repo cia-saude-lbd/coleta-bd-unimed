@@ -154,6 +154,10 @@ def test_figure_and_tables(cost):
     assert next(t for t in fig.data if t.name.startswith("0: sem tópico")).marker.color == "#5f5f5f"
 
 
+def _maps(at):
+    return {c.key for c in at.get("plotly_chart") if (c.key or "").startswith("emb::")}
+
+
 def test_app_tab(cost, monkeypatch):
     monkeypatch.setenv("CUSTOS_PASTA", str(cost.folder))
     at = AppTest.from_file(APP, default_timeout=60).run()
@@ -182,9 +186,21 @@ def test_app_tab(cost, monkeypatch):
     for run in ("tfidf_kmeans", "tfidf_bertopic"):
         next(s for s in at.selectbox if s.key == "emb::agrupamento").set_value(run).run()
         assert not at.exception, at.exception
-        for key, value in (("emb::cor", "Grupo (embeddings)"), ("emb::tamanho", "Nº de pacientes")):
-            next(r for r in at.radio if r.key == key).set_value(value).run()
-            assert not at.exception, at.exception
+        # 2 gráficos: o dos grupos do modelo e, embaixo, o das categorias das regras
+        titles = [s.value for s in at.subheader]
+        assert titles.index("1. Grupos que o modelo achou na descrição (embeddings)") < titles.index(
+            "2. Categorias das regras dos rótulos")
+        assert _maps(at) == {"emb::mapa_grupos", "emb::mapa_categorias"}
+        # "esconder os sem tópico" só existe no bertopic
+        has_hide = any(c.key == "emb::sem_topico" for c in at.checkbox)
+        assert has_hide == run.endswith("bertopic")
+        assert any(m.label == "Sem tópico (grupo 0)" for m in at.metric) == run.endswith("bertopic")
+        assert any(m.label == "Categorias" for m in at.metric)
+        next(r for r in at.radio if r.key == "emb::tamanho").set_value("Nº de pacientes").run()
+        assert not at.exception, at.exception
+    next(m for m in at.multiselect if m.key == "emb::categorias").set_value([]).run()
+    assert not at.exception, at.exception
+    assert _maps(at) == {"emb::mapa_grupos"}                                          # o dos grupos continua
     cancer = next(s for s in at.selectbox if s.key == "emb::cancer")
     labels = {"Os 3 cânceres": "3 cânceres", "Pulmão": "pulmao", "Próstata": "prostata",
               "Colorretal": "colorretal"}
