@@ -49,6 +49,10 @@ optional = true
 [tool.poetry.group.embeddings.dependencies]
 scikit-learn = ">=1.4"
 sentence-transformers = ">=3.0"
+# --clustering bertopic: UMAP + HDBSCAN (acha o número de grupos) + nomes por c-TF-IDF
+bertopic = ">=0.16"
+umap-learn = ">=0.5"
+hdbscan = ">=0.8.33"
 
 [tool.pytest.ini_options]
 testpaths = ["src/processing/tests"]

@@ -1,13 +1,15 @@
-"""Consulta do mapa de embeddings dos procedimentos (gravado por `main.py cost embeddings`): o gráfico 2D
-(cor = categoria ou cluster, tamanho = custo), os que destoam e o resumo de cada cluster. Só lê."""
+"""Consulta dos mapas de embeddings dos procedimentos (gravados por `main.py cost embeddings`, um por modelo
+x agrupamento): o gráfico 2D (cor = categoria ou grupo, tamanho = custo), os que destoam, o resumo de cada
+grupo e a comparação entre os mapas. Só lê."""
 import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
+from trajectories.config.storage import NO_TOPIC_CLUSTER
 from trajectories.core.formatting import PLOTLY_SEPARATORS
 
-COLOR_BY = {"Categoria (regras dos rótulos)": "categoria", "Cluster (embeddings)": "cluster_nome"}
+COLOR_BY = {"Categoria (regras dos rótulos)": "categoria", "Grupo (embeddings)": "cluster_nome"}
 # tudo só dos pacientes com câncer (o mapa é gerado só com os itens deles)
 SIZE_BY = {"Preço unitário": "preco_unitario", "Custo total": "custo_total", "Nº de itens": "n_itens",
            "Nº de pacientes": "n_pacientes"}
@@ -20,6 +22,7 @@ MAP_CATEGORY_COLORS = {
     "outros exames": "#5dd6e0", "servicos complementares": "#a8a8a8", NO_CATEGORY: "#7a7a7a",
 }
 CLUSTER_COLORS = px.colors.qualitative.Light24 + px.colors.qualitative.Pastel
+NO_TOPIC_COLOR = "#5f5f5f"       # grupo 0 do bertopic: os códigos que não se encaixam em nenhum grupo
 # o gráfico abre na nuvem principal: os 1% de pontos mais afastados em cada eixo ficam fora da tela (o
 # botão "Autoscale" do gráfico mostra todos)
 ZOOM_QUANTILES = (0.01, 0.99)
@@ -27,7 +30,7 @@ HOVER = {"cod_prod_med": True, "procedimento": True, "tipo": True, "rotulo": Tru
          "cluster_nome": True, "preco_unitario": ":,.2f", "custo_total": ":,.2f", "n_itens": ":,", "n_pacientes": ":,",
          "z_preco_cluster": ":.1f", "x": False, "y": False}
 LABELS = {"cod_prod_med": "código", "procedimento": "procedimento", "tipo": "tipo", "rotulo": "rótulo",
-          "categoria": "categoria", "cluster_nome": "cluster", "preco_unitario": "preço unitário (R$)",
+          "categoria": "categoria", "cluster_nome": "grupo", "preco_unitario": "preço unitário (R$)",
           "custo_total": "custo total (R$)", "n_itens": "itens",
           "n_pacientes": "pacientes", "z_preco_cluster": "z do preço no cluster", "tamanho": "tamanho"}
 
@@ -42,14 +45,16 @@ def procedure_map_figure(df, color_by="categoria", size_by="preco_unitario", mar
         colors = {"color_discrete_map": MAP_CATEGORY_COLORS,
                   "category_orders": {"categoria": list(MAP_CATEGORY_COLORS)}}
     else:
-        colors = {"color_discrete_sequence": CLUSTER_COLORS, "category_orders": {"cluster_nome": cluster_order}}
+        no_topic = d.loc[d["cluster"] == NO_TOPIC_CLUSTER, "cluster_nome"].unique()
+        colors = {"color_discrete_sequence": CLUSTER_COLORS, "category_orders": {"cluster_nome": cluster_order},
+                  "color_discrete_map": {n: NO_TOPIC_COLOR for n in no_topic}}
     fig = px.scatter(d, x="x", y="y", color=color_by, size="tamanho", size_max=40, opacity=0.7,
                      hover_data={**HOVER, "tamanho": False}, labels=LABELS, render_mode="webgl", **colors)
     fig.update_traces(marker=dict(sizemin=3, line=dict(width=0)))
     out = d[d["destoa"].fillna(False).astype(bool)]
     if mark_outliers and len(out):
         fig.add_trace(go.Scattergl(
-            x=out["x"], y=out["y"], mode="markers", name="destoa no preço do cluster",
+            x=out["x"], y=out["y"], mode="markers", name="preço fora do normal do grupo",
             marker=dict(size=16, color="rgba(0,0,0,0)", line=dict(color=OUTLIER_COLOR, width=2.5)),
             text=out["procedimento"], hovertemplate="%{text}<extra>destoa</extra>"))
     # abre na nuvem principal e ocupa toda a largura (os eixos do t-SNE não têm unidade: esticar não muda nada)
@@ -106,3 +111,36 @@ def category_by_cluster(df):
 def with_value_share(df):
     """% dos códigos com preço (os sem valor, como material e medicamento, ficam na menor bolota)."""
     return float(np.mean(df["preco_unitario"].notna())) if len(df) else 0.0
+
+
+def for_cancer(df, by_cancer, cancer):
+    """O mapa só com os códigos usados no `cancer`, com os itens, os pacientes e o custo total dele (o
+    preço unitário, o grupo e a posição não mudam). Sem `by_cancer` (ou com os 3 juntos), o mapa inteiro."""
+    if by_cancer is None or cancer is None:
+        return df
+    numbers = by_cancer[by_cancer["cancer"] == cancer].drop(columns="cancer")
+    keep = df.drop(columns=[c for c in numbers.columns if c != "cod_prod_med"])
+    return keep.merge(numbers, on="cod_prod_med", how="inner")[df.columns]
+
+
+def purity(df):
+    """Concordância com as regras dos rótulos: a parte dos códigos (fora do grupo 0) cuja categoria é a mais
+    comum do seu grupo. Sobe sozinha com mais grupos (grupos pequenos são mais puros)."""
+    d = df[df["cluster"] != NO_TOPIC_CLUSTER].assign(categoria=lambda x: x["categoria"].fillna(NO_CATEGORY))
+    if d.empty:
+        return np.nan
+    return float(d.groupby(["cluster", "categoria"]).size().groupby(level=0).max().sum() / len(d))
+
+
+def compare_runs(runs):
+    """1 linha por mapa ({pasta: (mapa, manifesto)}): modelo, agrupamento, quantos grupos, quantos sem
+    tópico, a concordância com as categorias e quantos destoam."""
+    rows = []
+    for name, (df, info) in runs.items():
+        rows.append({"mapa": name, "modelo": info.get("modelo"), "agrupamento": info.get("agrupamento"),
+                     "n_grupos": int(df.loc[df["cluster"] != NO_TOPIC_CLUSTER, "cluster"].nunique()),
+                     "pct_sem_topico": 100 * float((df["cluster"] == NO_TOPIC_CLUSTER).mean()),
+                     "pct_concordancia_categoria": 100 * purity(df),
+                     "n_destoam": int(df["destoa"].fillna(False).astype(bool).sum()),
+                     "gerado_em": info.get("gerado_em")})
+    return pd.DataFrame(rows)

@@ -120,14 +120,30 @@ class CostRepository(TrajectoryRepository):
     def has_series(self):
         return self.layout.cost_by_cancer("month").exists()
 
-    def procedure_embeddings(self):
-        """(mapa dos procedimentos, manifesto) gravados por `main.py cost embeddings`; (None, None) se não
-        foi gerado."""
-        f = self.layout.procedure_embeddings
+    def embedding_runs(self):
+        """{pasta: manifesto} dos mapas dos procedimentos gravados por `main.py cost embeddings` (um por
+        modelo x agrupamento), do mais novo ao mais antigo; {} se nenhum foi gerado."""
+        runs = {}
+        for f in self.layout.embeddings_dir.glob("*/manifesto.json"):
+            if self.layout.procedure_embeddings(f.parent.name).exists():
+                runs[f.parent.name] = json.loads(f.read_text(encoding="utf-8"))
+        # do mais novo ao mais antigo; na mesma rodada, o bertopic antes do kmeans
+        return dict(sorted(runs.items(), key=lambda kv: (kv[1].get("gerado_em", ""), kv[1].get("agrupamento") == "bertopic"),
+                           reverse=True))
+
+    def procedure_embeddings(self, run):
+        """(mapa dos procedimentos, manifesto) de um mapa (`run` = a pasta: <modelo>_<agrupamento>); (None,
+        None) se não foi gerado."""
+        f = self.layout.procedure_embeddings(run)
         if not f.exists():
             return None, None
-        info = json.loads(self.layout.embeddings_manifest.read_text(encoding="utf-8"))
+        info = json.loads(self.layout.embeddings_manifest(run).read_text(encoding="utf-8"))
         return pd.read_parquet(f), info
+
+    def procedure_embeddings_by_cancer(self, run):
+        """Os números de cada código em cada câncer (PROCEDURE_BY_CANCER_COLUMNS) de um mapa; None se não há."""
+        f = self.layout.procedure_embeddings_by_cancer(run)
+        return pd.read_parquet(f) if f.exists() else None
 
     def series(self, period, id_pessoa):
         """Série gravada (só períodos com procedimento) de 1 paciente."""

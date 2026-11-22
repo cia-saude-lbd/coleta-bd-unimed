@@ -56,25 +56,54 @@ poetry run pytest                                                           # te
 ## Embeddings dos procedimentos (teste)
 
 Sugestão do orientador: cada **código de procedimento** vira um vetor a partir da descrição (embedding),
-os vetores são agrupados em clusters (KMeans) e projetados em 2D (t-SNE). O app de custo mostra o mapa
-na aba **Procedimentos (embeddings · teste)**: cor = categoria ou cluster, tamanho da bolota = preço
-unitário, custo total ou nº de itens, e contorno vermelho nos que **destoam** (preço muito acima do dos
-outros códigos do mesmo cluster).
+os vetores são agrupados e projetados em 2D. O app de custo mostra o mapa na aba **Procedimentos
+(embeddings · teste)**: cor = categoria ou grupo, tamanho da bolota = preço unitário, custo total, nº de
+itens ou de pacientes, e contorno vermelho nos que **destoam** (preço muito acima do dos outros códigos do
+mesmo grupo).
+
+Cada rodada grava **um mapa por modelo × agrupamento**. Rode quantos modelos e agrupamentos quiser, de
+uma vez (`--model minilm e5 --clustering kmeans bertopic`) ou em rodadas separadas: os mapas se
+acumulam (rodar de novo a mesma combinação só substitui a dela). Sem `--clustering`, grava os dois. No
+app, os seletores **Modelo de embedding** e **Agrupamento** mostram só o que foi rodado, e a caixa
+*Comparar os mapas* põe todos lado a lado.
+
+| `--model` | o que é | baixa na 1ª vez |
+|---|---|---|
+| `minilm` (padrão) | `paraphrase-multilingual-MiniLM-L12-v2` (sentence-transformers) | ~470 MB |
+| `mpnet` | `paraphrase-multilingual-mpnet-base-v2`, a versão maior do mesmo | ~1,1 GB |
+| `e5` | `intfloat/multilingual-e5-base` | ~1,1 GB |
+| `bge-m3` | `BAAI/bge-m3` (o mais forte e o mais lento em CPU) | ~2,3 GB |
+| `tfidf` | pedaços de 3 a 5 letras da descrição, sem rede | nada |
+| outro nome | qualquer modelo do sentence-transformers (ex.: `neuralmind/...`) | depende |
+
+Todos são multilíngues (entendem português); nenhum é médico.
+
+| `--clustering` | como agrupa | nome do grupo | mapa 2D |
+|---|---|---|---|
+| `kmeans` | número de grupos fixo (`--clusters`, 30); todo código cai num grupo | a descrição do código mais perto do centro (um exemplo) | t-SNE |
+| `bertopic` (o principal) | **acha os grupos sozinho** (UMAP + HDBSCAN); quem não se encaixa fica no grupo 0, "sem tópico" | as palavras típicas do grupo (c-TF-IDF) | UMAP |
+
+No `bertopic`: `--min-topic-size` (30) é o menor grupo (maior = menos grupos e mais "sem tópico");
+`--topics N` junta os grupos parecidos até N.
 
 ```bash
-poetry install --with embeddings                                   # scikit-learn + sentence-transformers
-poetry run python src/processing/main.py cost embeddings           # modelo multilíngue (baixa ~470 MB na 1ª vez)
-poetry run python src/processing/main.py cost embeddings --method tfidf   # sem baixar modelo
-poetry run python src/processing/main.py cost embeddings --clusters 40
+poetry install --with embeddings                     # scikit-learn, sentence-transformers, bertopic
+poetry run python src/processing/main.py cost embeddings                  # minilm, os dois agrupamentos
+poetry run python src/processing/main.py cost embeddings --model minilm e5 --clustering kmeans bertopic
+poetry run python src/processing/main.py cost embeddings --model bge-m3 --clustering bertopic --min-topic-size 50
+poetry run python src/processing/main.py cost embeddings --model tfidf                    # sem baixar modelo
 ```
 
 - **Só pacientes com câncer:** entram só os códigos usados nos pacientes com câncer, e o preço, o custo,
-  os itens e os pacientes de cada código vêm só dos itens deles.
-- Lê os procedimentos já gravados do custo (não lê as views) e grava `embeddings/procedimentos.parquet`
-  (1 linha por código) e `embeddings/manifesto.json` na pasta de custos. O app só lê.
-- O nome de cada cluster é o número (1 = o maior) e a descrição do código mais perto do centro dele (um
-  exemplo do cluster, não um rótulo).
-- Rode de novo depois de um `cost process`: o mapa não se refaz sozinho.
+  os itens e os pacientes de cada código vêm só dos itens deles. No app, **Câncer** escolhe os 3 juntos
+  ou um só (pulmão, próstata, colorretal): ficam os códigos daquele câncer, com o custo, os itens e os
+  pacientes dele. Os grupos são feitos com os 3 juntos (a descrição de um código não muda com o câncer).
+- O mapa abre só com os **códigos com preço** (a caixa *Só códigos com preço* mostra os outros).
+- Lê os procedimentos já gravados do custo (não lê as views) e grava
+  `embeddings/<modelo>_<agrupamento>/procedimentos.parquet` (1 linha por código), `por_cancer.parquet`
+  (os números de cada código em cada câncer) e `manifesto.json` na pasta de custos. Os vetores de cada modelo são calculados uma vez e servem aos dois agrupamentos. Rodar
+  de novo a mesma combinação substitui o mapa dela; as outras ficam. O app só lê.
+- Rode de novo depois de um `cost process`: os mapas não se refazem sozinhos.
 
 ## Consultar os dados
 

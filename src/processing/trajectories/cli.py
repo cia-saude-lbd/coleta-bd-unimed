@@ -12,7 +12,9 @@
     python main.py cost quality
     python main.py cost app
     python main.py cost categories                    # refaz só a coluna categoria dos procedimentos
-    python main.py cost embeddings [--method sentence|tfidf] [--clusters 30]   # mapa 2D dos procedimentos
+    python main.py cost embeddings [--model minilm mpnet e5 bge-m3 tfidf] [--clustering kmeans bertopic]  # padrão: os dois
+                                   [--clusters 30] [--min-topic-size 30] [--topics N]
+                                      # mapas 2D dos procedimentos (1 por modelo x agrupamento)
     python main.py impact process [--cost FOLDER]     # depois do cost; retoma a leitura do recebedor
     python main.py impact quality
     python main.py impact categories                  # refaz só a categoria de procedimentos.parquet
@@ -30,8 +32,9 @@ from trajectories.domains.clinical.pipeline import ClinicalPipeline
 from trajectories.config.config import Config
 from trajectories.config.rules import in_group_order
 from trajectories.core.query.repository import TrajectoryRepository
-from trajectories.domains.cost.build.embeddings import (DEFAULT_CLUSTERS, DEFAULT_MODEL, METHODS,
-                                                        write_procedure_embeddings)
+from trajectories.domains.cost.build.embeddings import (CLUSTERINGS, DEFAULT_CLUSTERINGS, DEFAULT_CLUSTERS,
+                                                        DEFAULT_MIN_TOPIC_SIZE, DEFAULT_MODEL, EMBEDDING_MODELS,
+                                                        TFIDF, write_procedure_embeddings)
 from trajectories.domains.cost.pipeline import CostPipeline
 from trajectories.domains.impact.pipeline import ImpactPipeline
 
@@ -83,9 +86,11 @@ def cmd_quality(a):
 def cmd_embeddings(a):
     cfg = _config(a)
     repo = TrajectoryRepository(cfg.output)
-    _, info = write_procedure_embeddings(repo.layout, repo.n_buckets, list(cfg.drg_cancers), a.method, a.model,
-                                         a.clusters)
-    print(json.dumps(info, indent=2, ensure_ascii=False))
+    results = write_procedure_embeddings(repo.layout, repo.n_buckets, list(cfg.drg_cancers), a.model,
+                                         a.clustering, a.clusters, a.min_topic_size, a.topics)
+    for name, (_, info) in results.items():
+        print(name, json.dumps({k: info[k] for k in ("n_codigos", "n_clusters", "n_sem_topico", "n_destoam")},
+                               ensure_ascii=False))
 
 
 def cmd_impact_process(a):
@@ -153,10 +158,16 @@ def main(argv=None):
         if name == "cost":
             p = sp.add_parser("embeddings", parents=[common],
                               help="procedure embeddings: clusters and 2D map (needs poetry install --with embeddings)")
-            p.add_argument("--method", choices=METHODS, default="sentence",
-                           help="sentence (sentence-transformers) or tfidf (no download)")
-            p.add_argument("--model", default=DEFAULT_MODEL, help="sentence-transformers model")
-            p.add_argument("--clusters", type=int, default=DEFAULT_CLUSTERS)
+            p.add_argument("--model", nargs="+", default=[DEFAULT_MODEL],
+                           help=f"one or more: {', '.join([*EMBEDDING_MODELS, TFIDF])} or any "
+                                "sentence-transformers model name")
+            p.add_argument("--clustering", nargs="+", choices=CLUSTERINGS, default=list(DEFAULT_CLUSTERINGS),
+                           help="kmeans (fixed number of clusters) and/or bertopic (finds the clusters); default: both")
+            p.add_argument("--min-topic-size", type=int, default=DEFAULT_MIN_TOPIC_SIZE,
+                           help="bertopic: smallest cluster")
+            p.add_argument("--topics", type=int, default=None,
+                           help="bertopic: merge clusters down to this number (default: as found)")
+            p.add_argument("--clusters", type=int, default=DEFAULT_CLUSTERS, help="kmeans: number of clusters")
             p.set_defaults(f=cmd_embeddings)
 
     sp = sub.add_parser("impact", help="cost procedures -> provider impact (PP2)").add_subparsers(
