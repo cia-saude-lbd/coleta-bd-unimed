@@ -184,10 +184,14 @@ def _render(folder, runs, found):
     m[0].metric(f"Códigos ({CANCER_LABELS.get(cancer, cancer).lower()})", thousands(len(base)),
                 help="Com os filtros de cima (câncer e preço). É o mesmo número em todos os mapas: muda só o "
                      f"grupo de cada código. {in_map}")
-    m[1].metric("Grupos do modelo", thousands(int(base.loc[base["cluster"] != NO_TOPIC_CLUSTER,
-                                                           "cluster"].nunique())),
-                help="Os grupos que têm algum código com os filtros de cima (muitos grupos só têm códigos sem "
-                     f"preço). {in_map}")
+    m[1].metric("Grupos de procedimentos no gráfico", thousands(int(base.loc[base["cluster"] != NO_TOPIC_CLUSTER,
+                                                                             "cluster"].nunique())),
+                help="Quantos grupos de procedimentos o agrupamento formou (cada grupo = códigos com descrição "
+                     "parecida, ex.: fio · sutura · nylon) e aparecem no gráfico, ou seja, que têm algum código "
+                     "com os filtros de cima. Muitos grupos só têm códigos sem preço e somem com 'Só códigos com "
+                     "preço'. Os sem tópico (grupo 0) não contam. O número na frente de cada grupo na legenda é o "
+                     "nome dele (1 = o maior no mapa inteiro), não uma contagem: os números que faltam na legenda "
+                     f"são os grupos que sumiram com os filtros. {in_map}")
     if bertopic:
         m[2].metric("Sem tópico (grupo 0)", thousands(no_topic),
                     delta=f"{100 * no_topic / len(base):.0f}% dos códigos" if len(base) else None,
