@@ -101,10 +101,11 @@ def _load_by_cancer(folder, run, version):
 
 
 def _clustering_label(info):
-    groups = f"{info.get('n_clusters', '?')} grupos"
+    """Como o agrupamento funciona, sem contagens: elas dependem dos filtros e ficam nos números embaixo."""
     if info.get("agrupamento") == "bertopic":
-        groups += f", {thousands(info.get('n_sem_topico', 0))} sem tópico"
-    return f"{info.get('agrupamento', '?')} ({groups})"
+        return "bertopic (acha os grupos sozinho)"
+    n = (info.get("parametros") or {}).get("n_clusters", info.get("n_clusters", "?"))
+    return f"{info.get('agrupamento', '?')} ({n} grupos, número fixo)"
 
 
 def _compare(folder, runs):
@@ -177,17 +178,24 @@ def _render(folder, runs, found):
     no_topic = int((base["cluster"] == NO_TOPIC_CLUSTER).sum())
     groups = base[base["cluster"] != NO_TOPIC_CLUSTER] if hide_no_topic else base
     m = st.columns(4)
+    in_map = (f"No mapa inteiro (todos os códigos, com e sem preço, os 3 cânceres): "
+              f"{thousands(info.get('n_codigos', 0))} códigos, {thousands(info.get('n_clusters', 0))} grupos"
+              + (f", {thousands(info.get('n_sem_topico', 0))} sem tópico." if bertopic else "."))
     m[0].metric(f"Códigos ({CANCER_LABELS.get(cancer, cancer).lower()})", thousands(len(base)),
                 help="Com os filtros de cima (câncer e preço). É o mesmo número em todos os mapas: muda só o "
-                     "grupo de cada código.")
+                     f"grupo de cada código. {in_map}")
     m[1].metric("Grupos do modelo", thousands(int(base.loc[base["cluster"] != NO_TOPIC_CLUSTER,
-                                                           "cluster"].nunique())))
+                                                           "cluster"].nunique())),
+                help="Os grupos que têm algum código com os filtros de cima (muitos grupos só têm códigos sem "
+                     f"preço). {in_map}")
     if bertopic:
         m[2].metric("Sem tópico (grupo 0)", thousands(no_topic),
                     delta=f"{100 * no_topic / len(base):.0f}% dos códigos" if len(base) else None,
                     delta_color="off",
-                    help="Os códigos que o BERTopic não pôs em nenhum grupo (cinza no gráfico)."
-                         + (" Estão escondidos do gráfico." if hide_no_topic else ""))
+                    help="Os códigos que o BERTopic não pôs em nenhum grupo (cinza no gráfico), com os filtros "
+                         f"de cima. {in_map}" + (" Estão escondidos do gráfico." if hide_no_topic else ""))
+    st.caption("Os números contam com os filtros de cima (câncer e só códigos com preço). "
+               + in_map)
     m[3].metric("Preço fora do normal do grupo", thousands(int(base["destoa"].sum())),
                 help="Preço muito acima do típico do grupo: a lista está na tabela embaixo dos gráficos.")
     if hide_no_topic and no_topic:
