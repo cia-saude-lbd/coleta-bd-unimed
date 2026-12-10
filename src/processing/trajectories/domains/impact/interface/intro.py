@@ -13,7 +13,8 @@ VIEWS_TEXT = """
 
 As duas visões **não somam o mesmo total**: o recebedor não traz os honorários pagos direto ao médico
 cooperado (cobre ~1/4 do custo do requisitante) e tem quantidade (custo = valor x quantidade; estorno
-desconta).
+desconta). Nas duas, o custo é **corrigido pela inflação** do mês do atendimento (IPCA, fator 1 em
+jan/2015), como nas outras abas.
 """
 
 COLUMN_HELP = {
@@ -28,7 +29,7 @@ COLUMN_HELP = {
     "posicao": "Posição do prestador no ranking do custo médio por paciente no procedimento: 1 = o mais caro",
     "n_prestadores": "Nº de prestadores que fizeram o procedimento (no período, câncer e recorte)",
     "n_pacientes": "Nº de pacientes com câncer que fizeram o procedimento",
-    "custo_total": "Soma do custo do procedimento, em R$",
+    "custo_total": "Soma do custo do procedimento (corrigido pela inflação), em R$",
     "custo_medio_paciente": "Custo total ÷ nº de pacientes: quanto, em média, o procedimento custou por "
                             "paciente",
     "desvio_padrao_paciente": "Desvio padrão do custo entre os pacientes do prestador (vazio com 1 paciente)",
@@ -195,10 +196,13 @@ pacientes (o valor está escrito em cada uma). Elas dividem o gráfico em 4 part
 | acima da linha horizontal | cobra **mais por item** que a maioria |
 | à direita e acima | as duas coisas |
 
-Em procedimento de **valor de tabela** (ex.: a consulta do profissional, R$ 113,04 em 2024), o preço é o
+Em procedimento de **valor de tabela** (ex.: a consulta do profissional, R$ 113,04 na tabela), o preço é o
 mesmo para todos e a diferença entre os prestadores é só de **quantidade**. Aí, no lugar do preço x
 quantidade, aparece **uma barra por prestador** (na mesma faixa dos mais caros), com o comprimento = itens
 por paciente. Na **instituição** (recebedor) o preço costuma variar, porque cada uma tem o seu contrato.
+Como o custo é corrigido pela inflação, no **mês** o preço de tabela é igual para todos; no **ano** e na
+**janela** ele muda um pouco conforme o mês em que cada prestador fez os itens (por isso, aí, as barras
+aparecem menos: o preço por item já não é exatamente o mesmo).
 
 Um procedimento comum (ex.: consulta) tem milhares de prestadores, e o gráfico vira uma nuvem. Por isso ele
 mostra uma **faixa do ranking** do custo médio por paciente: por padrão os **50 mais caros**. Mova a faixa

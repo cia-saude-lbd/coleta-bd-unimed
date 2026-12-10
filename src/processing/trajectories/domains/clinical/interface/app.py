@@ -73,7 +73,7 @@ def load_presence(folder, version):
     return sankey_presence(load_repo(folder, version))
 
 
-# O Sankey pode ser por rótulo ou por categoria (os 8 grupos de grupos dos rótulos).
+# O Sankey pode ser por rótulo ou por categoria (os 10 grupos de grupos dos rótulos).
 LEVELS = {"rotulo": "rótulo", "categoria": "categoria"}
 
 
@@ -181,9 +181,10 @@ def sankey():
     c0, c1, c2, c3 = st.columns([1, 1, 1, 2])
     level = c0.radio("Mostrar por", list(LEVELS), format_func=LEVELS.get, horizontal=True,
                      help="**rótulo**: cada tipo de evento (tomografia, hemograma...). **categoria**: os rótulos "
-                          "juntados nos 8 grupos de grupos (consultas ambulatoriais, exames laboratoriais, exames "
-                          "de imagem, procedimentos oncologicos, internacao, cirurgias, outros exames e servicos "
-                          "complementares), cada um com a sua cor. Ao trocar, os filtros são zerados.")
+                          "juntados nos 10 grupos de grupos (consultas ambulatoriais, exames laboratoriais, exames "
+                          "de imagem, procedimentos oncologicos, internacao, cirurgias, outros exames, servicos "
+                          "complementares, medicamentos e materiais), cada um com a sua cor. Ao trocar, os filtros "
+                          "são zerados.")
     cancer_type = c1.selectbox("Câncer", ["", "pulmao", "prostata", "colorretal"],
                                format_func=lambda x: x or "todos")
     top_k = c2.slider("Eventos por janela", 3, 15, 8)
@@ -305,7 +306,7 @@ def chart(t):
     levels = [lv for lv in LEVELS if lv in t.items]               # processamento antigo: sem categoria
     c0, c1, c2, c3 = st.columns([1, 2, 1, 2])
     by = c0.radio("Linhas por", levels, format_func=LEVELS.get, horizontal=True, key=f"nivel::{t.id_pessoa}",
-                  help="rótulo: cada tipo de evento; categoria: os 8 grupos de grupos dos rótulos, cada um "
+                  help="rótulo: cada tipo de evento; categoria: os 10 grupos de grupos dos rótulos, cada um "
                        "com a sua cor")
     patient_labels = t.items[by].value_counts().index.tolist()
     labels = c1.multiselect("Linhas (rótulos)" if by == "rotulo" else "Linhas (categorias)", patient_labels,

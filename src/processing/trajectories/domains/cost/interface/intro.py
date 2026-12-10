@@ -25,7 +25,7 @@ def glossary(cfg):
     st.markdown(f"""
 | Medida | O que é | Exemplo |
 |---|---|---|
-| **Custo** (de um item) | o **valor** do item (`vlr_unid_proced`), como veio da view requisitante — a mesma dos eventos do app clínico. Cada linha é 1 item (a view não tem quantidade) | um hemograma: R$ 7,22 |
+| **Custo** (de um item) | o **valor de tabela** do item (`vlr_unid_proced`, da view requisitante — a mesma dos eventos do app clínico) **corrigido pela inflação** do mês (IPCA). Cada linha é 1 item (a view não tem quantidade) | um hemograma de R$ 7,22 na tabela, feito em jan/2024: R$ 7,22 × 1,655 = R$ 11,95 |
 | **Custo total** | {MEASURE_HELP["Custo total"]} | no mês: consulta R$ 100 + biópsia de pulmão R$ 150 = **R$ 250** |
 | **Custo oncológico** | {MEASURE_HELP["Custo oncológico"]} | no mesmo mês: só a biópsia = **R$ 150** |
 | **Demais** | custo total − custo oncológico: tudo que não é oncológico (consultas comuns, exames de rotina...) | R$ 250 − R$ 150 = **R$ 100** (a consulta) |
@@ -65,8 +65,8 @@ como diagnóstico) é o que vier primeiro entre o 1º CID e o 1º evento oncoló
 
 **De onde vem o custo.** De **todos os itens executados** (consultas, exames, honorários, materiais,
 medicamentos, taxas, diárias...): a mesma view dos eventos do app clínico, só que com todos os itens e o
-valor de cada um. As seções abaixo explicam cada medida, como ela é contada e os cuidados ao ler. Cada
-aba também tem o seu guia no topo.
+valor de cada um, corrigido pela inflação (seção 2). As seções abaixo explicam cada medida, como ela é
+contada e os cuidados ao ler. Cada aba também tem o seu guia no topo.
 """)
 
     st.subheader("1. O que é cada custo")
@@ -76,11 +76,15 @@ aba também tem o seu guia no topo.
     st.markdown("""
 - **Cada cobrança conta**: não colapsamos repetições nem refaturamentos (no app clínico, sim). Só a
   linha idêntica repetida na view é descartada.
+- **Corrigido pela inflação**: o valor da view é de tabela, o mesmo de 2015 a 2025 (a tabela não foi
+  corrigida, mas o pagamento sim). Todo custo do app é o valor de tabela × o **fator do mês** do
+  atendimento: o IPCA geral do IBGE acumulado desde **jan/2015** (fator 1). Em média, 1,05 em 2015, 1,31
+  em 2020 e 1,69 em 2024. O valor da view fica na coluna `custo_tabela` dos procedimentos.
 - **Por mês e por ano**: soma do custo dos procedimentos do paciente com data de atendimento naquele
   mês/ano. Mês sem procedimento = 0.
 - **Na PP2**, o custo é o mesmo, agrupado **por prestador**: o profissional que pediu (view requisitante)
-  ou a instituição que recebeu (view recebedor; nela o custo é valor × quantidade, e o estorno entra com
-  o sinal negativo). Só entram itens com valor e com prestador. A **internação** é montada a partir dos
+  ou a instituição que recebeu (view recebedor; nela o custo é valor × quantidade × o mesmo fator do mês,
+  e o estorno entra com o sinal negativo). Só entram itens com valor e com prestador. A **internação** é montada a partir dos
   itens com local de atendimento *internação em hospital*; o recorte *na internação* usa só os itens com
   data dentro de uma internação do paciente.
 """)

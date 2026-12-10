@@ -280,6 +280,26 @@ def test_institution_view_uses_the_hospitalizations(impact):
     assert impact.provider_procedure("year", cod=GLUCOSE)["visao"].unique().tolist() == ["requisitante"]
 
 
+def test_cost_corrected_by_inflation_in_both_views(base_cost, tmp_path):
+    """Com a inflação, as duas visões somam o custo corrigido: o do requisitante vem dos procedimentos; o do
+    recebedor fica de tabela em _linhas/ e é corrigido na leitura, com a tabela do custo."""
+    from dataclasses import replace
+    from trajectories.domains.cost.build.inflation import inflation_table
+    cost_cfg = replace(base_cost, inflation_index="ipca")
+    CostPipeline(cost_cfg).run()
+    cfg = Config("impact", views_base=base_cost.views_base, output=tmp_path / "saida_impacto")
+    ImpactPipeline(cfg, cost_output=base_cost.output).run()
+    impact = ImpactRepository(cfg.output)
+    f = inflation_table("ipca", cost_cfg.inflation_base_month).set_index("mes").loc["2020-01-01", "fator"]
+    pp = impact.provider_procedure("month", view=INSTITUTION, cod=BLOOD_COUNT).set_index("id_prestador")
+    assert pp.loc[600, "custo_total"] == pytest.approx(7 * f) and pp.loc[700, "custo_total"] == pytest.approx(10 * f)
+    inside = impact.provider_procedure("month", cut="internado_na_internacao", cod=BIOPSY)
+    assert inside["custo_total"].tolist() == [pytest.approx(20 * f)]
+    assert impact.manifest["custos"]["inflacao"] == {"indice": "ipca", "mes_base": cost_cfg.inflation_base_month}
+    rows = pd.concat(pd.read_parquet(p) for p in (cfg.output / "_linhas" / INSTITUTION).glob("bucket=*/*.parquet"))
+    assert rows.loc[rows["id_prestador"] == 700, "custo"].sum() == 10          # _linhas/: de tabela
+
+
 def test_institution_rows_are_kept_between_runs(base_cost, tmp_path):
     """Rodar de novo não relê o recebedor (_linhas/ fica); o custo reprocessado faz reler (_linhas/ é refeita)."""
     CostPipeline(base_cost).run()

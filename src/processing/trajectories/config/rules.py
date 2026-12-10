@@ -167,11 +167,12 @@ CLINICAL_ITEM_TYPES = ("CONSULTA", "SERVICO COMPLEMENTAR", "HONORARIO")
 COST_ITEM_TYPES = ()
 
 # ---------------------------------------------------------------- inflação (só cost)
-# O preço da view é de tabela, o mesmo de 2015 a 2025: o custo não cresce com a inflação. As séries de
-# custo ganham `custo_corrigido` = custo × fator do mês, com fator = índice do mês ÷ índice do mês-base.
+# O preço da view é de tabela, o mesmo de 2015 a 2025: não cresce com a inflação. O `custo` de cada
+# procedimento (e tudo o que sai dele: pacientes, séries, impacto) é o corrigido: custo_tabela × fator do
+# mês, com fator = índice do mês ÷ índice do mês-base; o preço da view fica em `custo_tabela`.
 # O índice mensal (IBGE) fica em config/ipca_mensal.csv; a conta, em domains/cost/build/inflation.py.
-# Fora da assinatura das regras: mudar aqui não exige --force, basta `main.py cost series`.
-INFLATION_INDEX = "ipca"              # uma coluna de ipca_mensal.csv (ipca = o índice geral)
+# Fora da assinatura das regras: mudar aqui não exige --force, basta `main.py cost inflation`.
+INFLATION_INDEX = "ipca"              # uma coluna de ipca_mensal.csv (ipca = o índice geral); None = sem correção
 # O mês a que o preço de tabela se refere (fator 1): jan/2015, o 1º mês dos dados. Segundo a Unimed, a
 # tabela não foi corrigida, mas o pagamento foi: o custo corrigido cresce a partir do preço de tabela.
 INFLATION_BASE_MONTH = "2015-01"

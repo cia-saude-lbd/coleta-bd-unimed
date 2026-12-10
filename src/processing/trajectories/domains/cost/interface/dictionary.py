@@ -12,16 +12,17 @@ DESCRIPTIONS = {
     "rotulo": "Categoria do item pelas regras do processamento (as mesmas do clínico); "
               "sem regra = outros: <tipo> (honorário sem regra = cirurgia e procedimentos)",
     "oncologico": "Procedimento ou especialidade oncológica (a mesma regra do clínico)",
-    "custo": "Valor do item em R$ (vlr_unid_proced; o requisitante não tem quantidade: cada linha é 1 item). "
-             "Vazio quando a view traz -1 (sem valor: sempre em material, medicamento, taxa, diária e gabarito)",
+    "custo": "Custo do item em R$, corrigido pela inflação: custo_tabela × fator do mês (IPCA do IBGE, fator 1 "
+             "em jan/2015; ver inflacao.parquet). Vazio quando a view traz -1 (sem valor: sempre em material, "
+             "medicamento, taxa, diária e gabarito)",
+    "custo_tabela": "Valor de tabela do item em R$, como veio da view (vlr_unid_proced, o mesmo de 2015 a 2025; o "
+                    "requisitante não tem quantidade: cada linha é 1 item). Vazio quando a view traz -1",
     "cid": "CID informado na linha (id_diag_cid), sem ponto",
     "competencia_mes": "Mês de faturamento (competência) da linha",
 
     # --- séries de custo
     "mes": "Mês do atendimento",
     "ano": "Ano do atendimento",
-    "custo_corrigido": "O custo com a inflação: custo × fator do mês (IPCA do IBGE; fator 1 no mês-base, ver "
-                       "series/inflacao.parquet), em R$",
     "custo_oncologico": "Parte do custo que vem de procedimentos oncológicos, em R$",
     "n_procedimentos": "Nº de procedimentos (linhas) no período",
     "n_sem_valor": "Nº de procedimentos sem valor no período (não entram no custo)",
@@ -32,7 +33,7 @@ DESCRIPTIONS = {
     "n_dias_com_procedimento": "Nº de dias diferentes com algum procedimento",
     "primeiro_procedimento": "Data do primeiro procedimento",
     "ultimo_procedimento": "Data do último procedimento",
-    "custo_total": "Soma do custo conhecido de todos os procedimentos, em R$",
+    "custo_total": "Soma do custo conhecido (corrigido pela inflação) de todos os procedimentos, em R$",
     "primeiro_onco_data": "Data do primeiro procedimento oncológico",
     "primeiro_onco_evento": "Rótulo do primeiro procedimento oncológico",
 }

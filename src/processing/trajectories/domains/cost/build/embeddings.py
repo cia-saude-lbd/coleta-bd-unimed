@@ -59,7 +59,7 @@ OUTLIER_Z = 3.0
 MIN_PRICED_IN_CLUSTER = 5        # com menos códigos com preço no grupo, não dá para dizer quem destoa
 MAD_FLOOR = 0.1                  # piso do desvio (log10): grupo de preços iguais não marca qualquer diferença
 SEED = 42
-READ_COLUMNS = ["id_pessoa", "cod_prod_med", "procedimento", "tipo", "rotulo", "categoria", "custo"]
+READ_COLUMNS = ["id_pessoa", "cod_prod_med", "procedimento", "tipo", "rotulo", "categoria", "custo", "custo_tabela"]
 TEXT_COLUMNS = ["procedimento", "tipo", "rotulo", "categoria"]
 
 
@@ -123,7 +123,8 @@ class ProcedureCatalog:
             for col in TEXT_COLUMNS:
                 texts.append(d.groupby(["cod_prod_med", col]).size().rename("n").reset_index()
                              .rename(columns={col: "valor"}).assign(coluna=col))
-            prices.append(d.dropna(subset=["custo"]).groupby(["cod_prod_med", "custo"]).size().rename("n").reset_index())
+            prices.append(d.dropna(subset=["custo_tabela"]).groupby(["cod_prod_med", "custo_tabela"]).size()
+                          .rename("n").reset_index())
         if not sums:
             raise RuntimeError(f"No procedures of cancer patients in {self.layout.items_dir}: "
                                "run `cost process` first.")
@@ -134,11 +135,12 @@ class ProcedureCatalog:
         t = t.sort_values(["coluna", "cod_prod_med", "n", "valor"], ascending=[True, True, False, True])
         top = t.drop_duplicates(["coluna", "cod_prod_med"]).pivot(index="cod_prod_med", columns="coluna", values="valor")
         out = out.join(top.reindex(columns=TEXT_COLUMNS))
-        # preço unitário: a mediana do custo dos itens com valor (é uma tabela fixa por código)
-        p = pd.concat(prices).groupby(["cod_prod_med", "custo"])["n"].sum().reset_index() if prices else None
+        # preço unitário: a mediana do preço de tabela dos itens com valor (fixo por código, sem a inflação;
+        # o custo_total é o corrigido)
+        p = pd.concat(prices).groupby(["cod_prod_med", "custo_tabela"])["n"].sum().reset_index() if prices else None
         if p is not None and len(p):
             out["preco_unitario"] = p.groupby("cod_prod_med").apply(
-                lambda g: _weighted_median(g["custo"], g["n"]), include_groups=False)
+                lambda g: _weighted_median(g["custo_tabela"], g["n"]), include_groups=False)
         else:
             out["preco_unitario"] = np.nan
         out["n_pacientes"] = out["n_pacientes"].astype(int)

@@ -98,7 +98,8 @@ class Config:
     hospitalization_gap_days: int = rules.HOSPITALIZATION_GAP_DAYS
     hospitalization_window_months: int = rules.HOSPITALIZATION_WINDOW_MONTHS
     label_categories: dict = field(default_factory=lambda: dict(rules.LABEL_CATEGORIES))
-    # Inflação do custo (só cost): fora da assinatura; gravada em series/inflacao.parquet (`main.py cost series`).
+    # Inflação do custo (só cost): fora da assinatura; gravada em inflacao.parquet e no manifesto
+    # (`main.py cost inflation`). inflation_index=None: sem correção (custo = preço de tabela).
     inflation_index: str = rules.INFLATION_INDEX
     inflation_base_month: str = rules.INFLATION_BASE_MONTH
 
@@ -108,6 +109,8 @@ class Config:
     # Categorias dos rótulos (os 3 processamentos): também fora da assinatura. Só reescrevem a coluna
     # `categoria` (main.py <processamento> categories); o processamento completo já grava a coluna.
     CATEGORY_FIELDS: ClassVar[tuple] = ("label_categories",)
+    # Inflação do custo: também fora da assinatura. Só refaz o custo corrigido (main.py cost inflation).
+    INFLATION_FIELDS: ClassVar[tuple] = ("inflation_index", "inflation_base_month")
     # Se algum destes mudou, as linhas gravadas (eventos/procedimentos) deixam de valer: --force.
     ITEM_FIELDS: ClassVar[tuple] = ("view_items", "start_date", "end_date", "n_buckets", "procedure_groups",
                                     "unmatched_by_type", "oncology_pattern", "oncology_exclude", "oncology_specialties", "item_types")
@@ -124,6 +127,7 @@ class Config:
         "hospitalization_locations": "locais_internacao", "hospitalization_gap_days": "folga_dias_internacao",
         "hospitalization_window_months": "janela_meses_internacao",
         "label_categories": "categorias_rotulo",
+        "inflation_index": "indice", "inflation_base_month": "mes_base",
     }
 
     def __post_init__(self):
@@ -165,6 +169,10 @@ class Config:
     def category_rules(self):
         """Categorias dos rótulos, com as chaves gravadas (em português)."""
         return self._saved(self.CATEGORY_FIELDS)
+
+    def inflation_rules(self):
+        """Inflação do custo, com as chaves gravadas (em português)."""
+        return self._saved(self.INFLATION_FIELDS)
 
     def to_json(self):
         d = self.rules_dict()

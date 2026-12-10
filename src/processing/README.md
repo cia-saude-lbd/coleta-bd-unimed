@@ -9,7 +9,8 @@ cada um com sua interface:
 | **cost** | view `requisitante` (todos os itens) | `procedimentos/` e `series/` em `CUSTOS_PASTA` (sumatra: `/data/predicao-custo/custos`) | **custo por câncer** ao longo do tempo, custo de cada paciente por dia, mês e ano |
 
 Os dois leem a **mesma view (requisitante)**. O clínico fica só com os itens clínicos e oncológicos e
-colapsa repetições; o custo fica com **todos os itens**, cada cobrança contando, e o custo de cada um.
+colapsa repetições; o custo fica com **todos os itens**, cada cobrança contando, e o custo de cada um,
+**corrigido pela inflação** (IPCA geral, base 01/2015; o valor da view fica em `custo_tabela`).
 A view executante só é lida para achar o CID de câncer.
 
 > Os nomes no código (pastas, módulos, classes, funções, variáveis, comandos) são em inglês. Ficam em
@@ -51,9 +52,10 @@ poetry run pytest                                                           # te
 - `categories` (clinical, cost e impact) refaz só a coluna `categoria` (os 10 grupos de grupos dos
   rótulos, `LABEL_CATEGORIES` em `rules.py`). Basta quando mudam as categorias: não lê as views. O
   `process` completo também grava a coluna.
-- `cost series` refaz só as séries de custo a partir dos procedimentos e pacientes já gravados, com o
-  `custo_corrigido` (a inflação, `INFLATION_INDEX` e `INFLATION_BASE_MONTH` em `rules.py`). Basta quando
-  muda a inflação: não lê as views. O `process` completo e o `--patients-only` também gravam as séries.
+- `cost inflation` refaz só o custo corrigido pela inflação (`INFLATION_INDEX` e `INFLATION_BASE_MONTH`
+  em `rules.py`): o `custo` dos procedimentos (= `custo_tabela` × fator do mês), o `custo_total` dos
+  pacientes e as séries. Basta quando muda a inflação: não lê as views. Depois, rode o `impact process`
+  de novo. O `process` completo também grava o custo corrigido.
 - `--force` reprocessa tudo — obrigatório quando mudam as regras das linhas (rótulos, tipos de item,
   padrões oncológicos, período).
 
@@ -180,7 +182,7 @@ src/processing/
 │       │   └── interface/           app.py, intro.py, dictionary.py
 │       └── cost/                    requisitante -> procedimentos e custo
 │           ├── pipeline.py          CostPipeline (grava as séries depois dos pacientes)
-│           ├── build/               procedures.py (todos os itens, custo), series.py (custo por dia/mês/ano/câncer)
+│           ├── build/               procedures.py (todos os itens, custo), inflation.py (custo corrigido), series.py (custo por dia/mês/ano/câncer)
 │           ├── query/               repository.py (CostRepository, CostTrajectory), cleaning.py
 │           └── interface/           app.py, intro.py, dictionary.py
 └── tests/                           base sintética (conftest) + testes de cada parte e dos dois apps
@@ -207,7 +209,7 @@ vai acessar os dados: [DADOS_CLINICO.md](DADOS_CLINICO.md), [DADOS_CUSTO.md](DAD
 | Arquivo | Conteúdo |
 |---|---|
 | `eventos/bucket=BB.parquet` (clinical) | 1 linha por evento clínico, ordenado por paciente e data; `rotulo` e `categoria` (grupo de grupos do rótulo) |
-| `procedimentos/bucket=BB.parquet` (cost) | 1 linha por item cobrado: `custo` (= `vlr_unid_proced`; o requisitante não tem quantidade; vazio sem valor), `oncologico`, `rotulo`, `categoria` (grupo de grupos do rótulo), `tipo_atendimento`, `local_atendimento`, `cid`, `especialidade`… |
+| `procedimentos/bucket=BB.parquet` (cost) | 1 linha por item cobrado: `custo` (= `custo_tabela` × o fator da inflação do mês), `custo_tabela` (= `vlr_unid_proced`; o requisitante não tem quantidade; vazio sem valor), `oncologico`, `rotulo`, `categoria` (grupo de grupos do rótulo), `tipo_atendimento`, `local_atendimento`, `cid`, `especialidade`… |
 | `series/diario/`, `series/mensal/`, `series/anual/` (cost) | custo de cada paciente por dia/mês/ano: `custo`, `custo_oncologico`, `n_procedimentos`, `n_sem_valor` (só períodos com procedimento). **Bottom-up:** o diário sai dos procedimentos, o mensal é a soma do diário e o anual a soma do mensal. O procedimento de cada cobrança, com o seu custo e o CID, está em `procedimentos/` |
 | `series/por_cancer_mensal.parquet`, `_anual` (cost) | o mesmo somado por câncer (pulmão, próstata, colorretal e os 3 juntos), com `n_pacientes` |
 | `pacientes.parquet` | 1 linha por paciente: resumo das linhas, cadastro, DRG, CID, comorbidades, `tipo_cancer`, `fonte_cancer` (drg/cid/drg+cid), `sentinela_data`/`_origem`/`_evento`, `grupo`, idades |

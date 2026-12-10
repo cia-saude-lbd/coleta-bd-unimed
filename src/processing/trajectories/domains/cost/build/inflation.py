@@ -1,13 +1,13 @@
 """Inflação do custo. O preço da view é de tabela, o mesmo em todo o período (a consulta 10101012 vale
-R$ 113,04 de 2015 a 2025), então o custo não cresce com os anos. As séries ganham `custo_corrigido` =
-custo × fator do mês:
+R$ 113,04 de 2015 a 2025), então não cresce com os anos. O `custo` de cada procedimento é o corrigido:
 
-    fator(mês) = índice(mês) ÷ índice(mês-base)
+    custo = custo_tabela × fator do mês        fator(mês) = índice(mês) ÷ índice(mês-base)
 
+e o preço da view fica em `custo_tabela`. Pacientes, séries e impacto somam o `custo`: todos corrigidos.
 O índice é a variação mensal do IBGE acumulada (config/ipca_mensal.csv). O mês-base
-(rules.INFLATION_BASE_MONTH) é o mês a que o preço de tabela se refere: nele o fator é 1, antes dele é
-menor que 1. Trocar o mês-base só multiplica tudo por uma constante: o crescimento de um mês para o
-outro é sempre o do índice. A tabela aplicada fica em series/inflacao.parquet, 1 linha por mês.
+(rules.INFLATION_BASE_MONTH) é o mês a que o preço de tabela se refere: nele o fator é 1. Trocar o
+mês-base só multiplica tudo por uma constante: o crescimento de um mês para o outro é sempre o do
+índice. A tabela aplicada fica em <processamento>/inflacao.parquet, 1 linha por mês.
 
 Fonte de config/ipca_mensal.csv (variação mensal, em %): IBGE, SIDRA, tabelas 1419 (2015 a 2019) e 7060
 (2020 em diante), variável 63. O índice geral é a mesma série 433 do Banco Central (SGS). Para estender:
@@ -26,29 +26,42 @@ INDICES = {
     "ipca_lab_hospitalar": "IPCA, 6202. Serviços laboratoriais e hospitalares (7690)",
     "ipca_farmaceuticos": "IPCA, 6101. Produtos farmacêuticos (7662)",
 }
+NO_INDEX = "nenhum"                    # index=None: sem correção (fator 1 em todo mês)
 TABLE_COLUMNS = ["mes", "indice", "variacao_mensal", "fator"]
+TABLE_PRICE = "custo_tabela"           # o preço da view, sem a inflação
 
 
 def inflation_table(index, base_month, path=INDEX_FILE):
     """1 linha por mês de ipca_mensal.csv: mes (1º dia), indice (a coluna usada), variacao_mensal (%) e
-    fator (1 no mês-base)."""
+    fator (1 no mês-base). index=None: sem correção (variação 0, fator 1 em todo mês)."""
     monthly = pd.read_csv(path, dtype={"mes": "string"})
-    if index not in INDICES or index not in monthly:
+    if index is not None and (index not in INDICES or index not in monthly):
         raise ValueError(f"Unknown inflation index '{index}': use one of {', '.join(INDICES)}.")
-    level = (1 + monthly[index] / 100).cumprod()              # o índice acumulado, do 1º mês em diante
+    rate = monthly[index] if index is not None else pd.Series(0.0, index=monthly.index)
+    level = (1 + rate / 100).cumprod()              # o índice acumulado, do 1º mês em diante
     base = level[monthly["mes"] == base_month]
     if base.empty:
         raise ValueError(f"Base month {base_month} is not in {path.name} "
                          f"({monthly['mes'].iloc[0]} to {monthly['mes'].iloc[-1]}).")
-    return pd.DataFrame({"mes": pd.to_datetime(monthly["mes"]), "indice": index,
-                         "variacao_mensal": monthly[index], "fator": level / base.iloc[0]})[TABLE_COLUMNS]
+    return pd.DataFrame({"mes": pd.to_datetime(monthly["mes"]), "indice": index or NO_INDEX,
+                         "variacao_mensal": rate, "fator": level / base.iloc[0]})[TABLE_COLUMNS]
 
 
 def month_factor(dates, table):
     """O fator do mês de cada data. Um mês fora da tabela é erro: o custo corrigido não pode ficar vazio."""
-    months = pd.to_datetime(dates).dt.to_period("M").dt.start_time
+    months = pd.to_datetime(pd.Series(dates)).dt.to_period("M").dt.start_time
     factor = months.map(table.set_index("mes")["fator"])
     missing = sorted(months[factor.isna()].dt.strftime("%Y-%m").unique())
     if missing:
         raise ValueError(f"Months without inflation in {INDEX_FILE.name}: {', '.join(missing)}.")
-    return factor
+    return factor.to_numpy(dtype="float64")
+
+
+def add_inflation(items, table):
+    """Grava (ou refaz) o custo corrigido: `custo` = custo_tabela × fator do mês (`table`, de
+    inflation_table) e `custo_tabela` logo depois de `custo`. Sem custo_tabela, o `custo` é o da tabela."""
+    price = items[TABLE_PRICE] if TABLE_PRICE in items.columns else items["custo"]
+    items = items.drop(columns=TABLE_PRICE, errors="ignore")
+    items["custo"] = price.to_numpy() * month_factor(items["data"], table)
+    items.insert(items.columns.get_loc("custo") + 1, TABLE_PRICE, price.to_numpy())
+    return items

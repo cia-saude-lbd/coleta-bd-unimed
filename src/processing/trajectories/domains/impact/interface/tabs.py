@@ -335,7 +335,7 @@ def providers_tab(folder, version):
         fig, shown, price = quantity_bars(tab, f"{opts[cod]} — itens por paciente de cada prestador",
                                           min_patients, rank)
         st.info(f"Neste procedimento o **preço por item é o mesmo** para todos os prestadores "
-                f"({br_number(price, 2, 'R$ ')}, valor de tabela). A diferença de custo entre eles é só de "
+                f"({br_number(price, 2, 'R$ ')}: o valor de tabela corrigido pela inflação). A diferença de custo entre eles é só de "
                 "**quantidade**, então em vez do preço x quantidade o gráfico mostra quantos itens por "
                 "paciente cada prestador faz.")
         st.plotly_chart(fig, width="stretch")

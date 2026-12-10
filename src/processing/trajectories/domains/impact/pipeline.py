@@ -9,7 +9,10 @@ instituição: lida da view, mês a mês). Etapas:
   2. soma dos buckets (mês e ano: ano a ano): prestador_procedimento/ e variabilidade/
   3. pacientes.parquet (todos), prestadores.parquet, procedimentos.parquet, qualidade.json, manifesto.json
 Fora a etapa 0, sempre refaz tudo. Se o custo for reprocessado, rode de novo (o manifesto guarda a
-assinatura do custo usado; as linhas do recebedor são relidas)."""
+assinatura do custo usado; as linhas do recebedor são relidas).
+O custo é o corrigido pela inflação nas duas visões: o do requisitante já vem corrigido dos procedimentos;
+o do recebedor fica de tabela em _linhas/ e é corrigido na leitura, com a mesma tabela do custo
+(CUSTOS_PASTA/inflacao.parquet). Depois de `cost inflation`, rode de novo (_linhas/ é mantida)."""
 import hashlib
 import json
 import shutil
@@ -26,6 +29,7 @@ from trajectories.core.build.categories import save_categories, write_categories
 from trajectories.core.build.quality import QualityReport
 from trajectories.core.build.source import ParquetSource
 from trajectories.core.log import log
+from trajectories.domains.cost.build.inflation import month_factor
 from trajectories.domains.cost.build.series import ALL_CANCERS, CostSeriesBuilder
 from trajectories.domains.impact.build.hospitalizations import HospitalizationBuilder
 from trajectories.domains.impact.build.institutions import SOURCE_COLUMNS, InstitutionRowBuilder
@@ -57,12 +61,19 @@ class ImpactPipeline:
         self.cost_dir = Path(cost_output) if cost_output else Config("cost", views_base=self.cfg.views_base).output
         self.cost = OutputLayout(self.cost_dir, "procedimentos")
         self.layout = ImpactLayout(self.cfg.output)
+        self.inflation = None                  # a tabela do custo (run): corrige o custo do recebedor
 
     # ---- entrada e saída
     def _cost_manifest(self):
         if not self.cost.manifest.exists():
             raise RuntimeError(f"No cost processing in {self.cost_dir}: run 'cost process' first.")
         return json.loads(self.cost.manifest.read_text(encoding="utf-8"))
+
+    def _cost_inflation(self):
+        """A inflação aplicada nos procedimentos do custo (a mesma vale para o recebedor)."""
+        if not self.cost.inflation.exists():
+            raise RuntimeError(f"No inflation table in {self.cost_dir}: run 'cost inflation' first.")
+        return pd.read_parquet(self.cost.inflation)
 
     @staticmethod
     def _read_json(path):
@@ -158,9 +169,13 @@ class ImpactPipeline:
         return months
 
     def _institution_rows(self, b):
+        """As linhas do recebedor do bucket, com o custo corrigido pela inflação (em _linhas/, de tabela)."""
         files = sorted(self.layout.rows_bucket(INSTITUTION_VIEW, b).glob("*.parquet"))
         parts = [d for d in (pd.read_parquet(f) for f in files) if len(d)]
-        return pd.concat(parts, ignore_index=True) if parts else empty_items()
+        if not parts:
+            return empty_items()
+        rows = pd.concat(parts, ignore_index=True)
+        return rows.assign(custo=rows["custo"] * month_factor(rows["data"], self.inflation))
 
     def _institution_dimensions(self, months):
         """As contagens das dimensões gravadas mês a mês (todos os pacientes)."""
@@ -295,6 +310,7 @@ class ImpactPipeline:
         """clean_rows=True apaga _linhas/ no fim (economiza disco; a próxima execução relê o recebedor)."""
         cost_manifest = self._cost_manifest()
         n_buckets = int(cost_manifest["config"]["n_buckets"])
+        self.inflation = self._cost_inflation()
         self._prepare_output(self._rows_rules(cost_manifest))
         log(f"cost: {self.cost_dir} (rules {cost_manifest['config']['assinatura']})")
         log(f"output: {self.cfg.output}")
@@ -349,7 +365,7 @@ class ImpactPipeline:
                        "periodos_sankey": [w[0] for w in windows_up_to(self.cfg.hospitalization_window_months)],
                        "canceres": list(groups), "saida": str(self.cfg.output), "assinatura": signature},
             "custos": {"pasta": str(self.cost_dir), "assinatura": cost_manifest["config"]["assinatura"],
-                       "gerado_em": cost_manifest.get("gerado_em")},
+                       "gerado_em": cost_manifest.get("gerado_em"), "inflacao": cost_manifest.get("inflacao")},
             "n_pacientes": int(len(out)),
             "n_pacientes_internados": int(out["paciente_internado"].sum()),
             "n_internacoes": int(out["n_internacoes"].sum()),

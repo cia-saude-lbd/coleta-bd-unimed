@@ -23,11 +23,12 @@ itens e os pacientes de cada código vêm só dos itens deles. Em **Câncer**, e
 (pulmão, próstata ou colorretal): o mapa fica só com os códigos usados naquele câncer, e o custo total, os
 itens e os pacientes passam a ser só dele. Os grupos e a posição dos pontos não mudam (foram feitos com os
 3 juntos: a descrição de um código é a mesma em qualquer câncer), nem o preço unitário (é preço de tabela).
+O preço unitário é o da **tabela** (sem a inflação); o custo total é o **corrigido pela inflação**.
 
 **Os dois gráficos.** Os mesmos pontos, na mesma posição:
 1. **Grupos que o modelo achou** (cor = o grupo que saiu do texto). Em cima dele, escolha o **modelo de
    embedding** e o **agrupamento** (aparecem só os que foram rodados);
-2. **Categorias das regras dos rótulos** (cor = a categoria; os 8 grupos de grupos).
+2. **Categorias das regras dos rótulos** (cor = a categoria; os 10 grupos de grupos).
 
 Nos dois, clique num item da legenda para escondê-lo ou mostrá-lo; duplo clique deixa só ele.
 

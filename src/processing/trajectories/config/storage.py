@@ -6,6 +6,7 @@ gravados no servidor: ficam em português.
     <output>/
       eventos/bucket=BB.parquet     1 linha por evento (clinical) — ou procedimentos/ (cost)
       pacientes.parquet             1 linha por paciente (resumo + dimensões + sentinela)
+      inflacao.parquet              só cost: o fator da inflação de cada mês (custo = custo_tabela × fator)
       detalhes/<table>/bucket=BB/   por paciente: pessoa, drg (linhas originais da view),
                                     comorbidades e programas (a view comorbidades, limpa e separada)
       qualidade.json                o que foi descartado/colapsado/removido
@@ -17,8 +18,7 @@ gravados no servidor: ficam em português.
       series/                       só cost: diario/, mensal/ e anual/ (bucket=BB.parquet, 1 linha
                                     por paciente e período; bottom-up: mensal = soma do diário, anual
                                     = soma do mensal) e por_cancer_mensal/_anual.parquet (todos os
-                                    pacientes de cada câncer somados); inflacao.parquet (o fator de
-                                    cada mês usado em custo_corrigido)
+                                    pacientes de cada câncer somados)
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,8 +49,11 @@ EVENT_SUMMARY_COLUMNS = ["id_pessoa", "n_eventos", "n_dias_com_evento", "primeir
                          "ultimo_evento", "primeiro_onco_data", "primeiro_onco_evento"]
 
 # Cost (requisitante -> procedimentos): todos os itens, cada um com seu custo (a view não tem quantidade).
+# custo = o corrigido pela inflação; custo_tabela = o preço da view. `custo_tabela` não muda a
+# FORMAT_VERSION: processamentos antigos ganham a coluna com `main.py cost inflation`, sem reprocessar.
 PROCEDURE_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo", "rotulo",
-                     "categoria", "oncologico", "custo", "tipo_atendimento", "local_atendimento", "tipo_registro", "cid",
+                     "categoria", "oncologico", "custo", "custo_tabela", "tipo_atendimento", "local_atendimento",
+                     "tipo_registro", "cid",
                      "id_prestador", "especialidade", "tipo_prestador", "competencia_mes"]
 
 PROCEDURE_SUMMARY_COLUMNS = ["id_pessoa", "n_procedimentos", "n_dias_com_procedimento", "primeiro_procedimento",
@@ -64,9 +67,7 @@ ITEM_COLUMNS = {"eventos": EVENT_COLUMNS, "procedimentos": PROCEDURE_COLUMNS}
 PERIOD_COLUMN = {"day": "dia", "month": "mes", "year": "ano"}
 PERIOD_FOLDER = {"day": "diario", "month": "mensal", "year": "anual"}
 BY_CANCER_PERIODS = ("month", "year")
-# `custo_corrigido` (custo com a inflação) não muda a FORMAT_VERSION: processamentos antigos ganham a
-# coluna com `main.py cost series`, que refaz só as séries.
-SERIES_MEASURES = ["custo", "custo_corrigido", "custo_oncologico", "n_procedimentos", "n_sem_valor"]
+SERIES_MEASURES = ["custo", "custo_oncologico", "n_procedimentos", "n_sem_valor"]
 SERIES_COLUMNS = {p: ["id_pessoa", c, *SERIES_MEASURES] for p, c in PERIOD_COLUMN.items()}
 COST_BY_CANCER_COLUMNS = {p: ["cancer", PERIOD_COLUMN[p], *SERIES_MEASURES, "n_pacientes"] for p in BY_CANCER_PERIODS}
 
@@ -151,7 +152,7 @@ class OutputLayout:
 
     @property
     def inflation(self):
-        return self.root / "series" / "inflacao.parquet"
+        return self.root / "inflacao.parquet"
 
     def items_bucket(self, b):
         return self.items_dir / f"bucket={int(b):02d}.parquet"

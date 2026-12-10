@@ -187,6 +187,7 @@ def repo(base):
 
 @pytest.fixture
 def base_cost(base):
-    """Mesmas views; processamento de custo (executante -> procedimentos) em outra pasta."""
+    """Mesmas views; processamento de custo (executante -> procedimentos) em outra pasta. Sem inflação
+    (custo = valor de tabela): os testes conferem os valores da view; a inflação tem os testes dela."""
     return Config("cost", views_base=base.views_base, output=base.output.parent / "saida_custo",
-                  start_date="2015-01-01", end_date="2025-12-31", n_buckets=4)
+                  start_date="2015-01-01", end_date="2025-12-31", n_buckets=4, inflation_index=None)

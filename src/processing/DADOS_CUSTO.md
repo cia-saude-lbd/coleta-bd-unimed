@@ -18,9 +18,9 @@ custos/
 │   ├── mensal/bucket=BB.parquet      ... por MÊS (= soma do diário)
 │   ├── anual/bucket=BB.parquet       ... por ANO (= soma do mensal)
 │   ├── por_cancer_mensal.parquet     todos os pacientes de cada câncer somados, por mês
-│   ├── por_cancer_anual.parquet      ... por ano
-│   └── inflacao.parquet              o fator da inflação de cada mês (usado em custo_corrigido)
+│   └── por_cancer_anual.parquet      ... por ano
 ├── pacientes.parquet                 1 linha por paciente
+├── inflacao.parquet                  o fator da inflação de cada mês (custo = custo_tabela × fator)
 ├── detalhes/pessoa|drg|comorbidades|programas/bucket=BB/
 ├── manifesto.json                    regras usadas, meses processados, totais
 └── qualidade.json                    quantas linhas cada etapa descartou
@@ -68,7 +68,8 @@ Cada bucket é ordenado por `id_pessoa`, `data` e `rotulo`.
 | `cod_prod_med`, `procedimento`, `tipo` | `cod_prod_med`, `dsc_prod_med`, `dsc_tipo_prod_med` | direto | como no clínico |
 | `rotulo`, `oncologico` | descrição, tipo e especialidade | **calculado** | as mesmas regras do clínico |
 | `categoria` | `rotulo` | **calculado** | o rótulo juntado em 10 grupos (tabela abaixo) |
-| `custo` | `vlr_unid_proced` | direto | **valor do item em R$**. A view do requisitante não tem quantidade: cada linha é um item. **Vazio quando a view traz -1 ou 0** (sem valor), nunca negativo |
+| `custo` | `vlr_unid_proced` × fator do mês | **calculado** | **custo do item em R$, corrigido pela inflação** (abaixo, *A inflação*): `custo_tabela` × o fator do mês do atendimento. É o custo usado em tudo (pacientes, séries, impacto) |
+| `custo_tabela` | `vlr_unid_proced` | direto | **valor de tabela do item em R$**, como veio da view (o mesmo de 2015 a 2025). A view do requisitante não tem quantidade: cada linha é um item. **Vazio quando a view traz -1 ou 0** (sem valor), nunca negativo; aí o `custo` também fica vazio |
 | `tipo_atendimento` | `dsc_tipo_atendimento` | direto | ambulatorial, hospitalar ou pronto atendimento |
 | `local_atendimento` | `dsc_tipo_local_atend` | direto | local do atendimento; "INTERNACAO EM HOSPITAL" identifica a internação no impacto |
 | `tipo_registro` | `cod_tipo_registro` | direto | código do tipo de registro |
@@ -109,51 +110,31 @@ O comando não lê as views e não mexe em pacientes nem em séries. Ele imprime
 caíram em cada categoria. O processamento completo (`process`, com ou sem `--force`) também
 grava a coluna. As categorias usadas ficam no `manifesto.json`, em `categorias_rotulo`.
 
----
-
-## 4. `series/`: custo por paciente e período
-
-Calculadas a partir de `procedimentos/`, de baixo para cima: o diário soma os itens do dia, o mensal
-soma o diário e o anual soma o mensal.
-
-| Coluna | O que é |
-|---|---|
-| `id_pessoa` | paciente |
-| `dia` (diário), `mes` (mensal, o 1º dia do mês) ou `ano` (anual) | o período |
-| `custo` | soma do custo dos itens **com valor** no período (R$). Os sem valor contam 0 |
-| `custo_corrigido` | o `custo` com a inflação: custo × fator do mês (seção 4.1) |
-| `custo_oncologico` | a parte do `custo` que vem de itens oncológicos |
-| `n_procedimentos` | itens cobrados no período (com e sem valor) |
-| `n_sem_valor` | itens sem valor (não entram no `custo`) |
-
-- **Só existem os períodos com algum procedimento.** Para uma série temporal, complete os outros
-  períodos com 0.
-- `por_cancer_mensal.parquet` e `por_cancer_anual.parquet` têm as mesmas medidas, somadas por
-  `cancer` (`pulmao`, `prostata`, `colorretal` e `3 cânceres`). A coluna `n_pacientes` conta os
-  pacientes com algum procedimento no período. Quem tem dois cânceres entra nos dois, mas na linha
-  `3 cânceres` conta uma vez só.
-
-### 4.1 A inflação: `custo_corrigido`
+### A inflação: `custo` e `custo_tabela`
 
 O preço de cada código na view é de tabela, **o mesmo de 2015 a 2025** (a consulta 10101012 vale
-R$ 113,04 em todos os anos). Por isso o `custo` não cresce com a inflação. O `custo_corrigido` é o
-mesmo custo levado aos preços de cada mês:
+R$ 113,04 em todos os anos). Segundo a Unimed, a tabela não foi corrigida, mas o pagamento sim. Por isso
+o `custo` de cada item é o valor de tabela levado aos preços do mês do atendimento:
 
 ```
-custo_corrigido = custo × fator do mês
-fator(mês)      = índice(mês) ÷ índice(mês-base)
+custo      = custo_tabela × fator do mês
+fator(mês) = índice(mês) ÷ índice(mês-base)
 ```
 
 - **Índice:** o IPCA do IBGE, índice geral (a inflação oficial). A variação mensal fica em
   [ipca_mensal.csv](trajectories/config/ipca_mensal.csv), de 01/2015 a 12/2025. A fonte é o SIDRA do
   IBGE (tabelas 1419 e 7060, variável 63), e o índice geral é igual à série 433 do Banco Central.
-- **Mês-base:** 01/2015, o 1º mês dos dados. Segundo a Unimed, a tabela não foi corrigida, mas o
-  pagamento foi: o preço de tabela vale para 01/2015 e cresce com a inflação depois. No mês-base o
-  fator é 1; depois dele, é maior que 1. Trocar o mês-base só multiplica tudo por uma constante: o
-  crescimento entre dois meses é sempre o do índice.
-- **A tabela usada** fica em `series/inflacao.parquet`, 1 linha por mês: `mes`, `indice` (a coluna de
-  ipca_mensal.csv usada), `variacao_mensal` (%) e `fator`. O `custo_corrigido` de qualquer item ou
-  grupo é o `custo` dele vezes o `fator` do mês.
+- **Mês-base:** 01/2015, o 1º mês dos dados: o preço de tabela vale para 01/2015 (fator 1) e cresce com
+  a inflação depois. Trocar o mês-base só multiplica tudo por uma constante: o crescimento entre dois
+  meses é sempre o do índice.
+- **Tudo usa o corrigido:** o `custo_total` dos pacientes, as séries, o custo por câncer, o impacto dos
+  prestadores (nas duas visões, [DADOS_IMPACTO.md](DADOS_IMPACTO.md)) e o custo total dos embeddings. Só
+  o preço unitário dos embeddings usa o `custo_tabela` (é o preço fixo de cada código).
+- **A tabela usada** fica em `inflacao.parquet`, 1 linha por mês: `mes`, `indice` (a coluna de
+  ipca_mensal.csv usada), `variacao_mensal` (%) e `fator`. O índice e o mês-base também ficam no
+  `manifesto.json`, em `inflacao`.
+
+Exemplo: uma consulta de R$ 113,04 na tabela, feita em 06/2024, custa 113,04 × 1,689 = **R$ 190,91**.
 
 Com o IPCA geral e o mês-base 01/2015, o custo de cada ano fica multiplicado, em média, por:
 
@@ -187,12 +168,36 @@ O índice e o mês-base ficam em `INFLATION_INDEX` e `INFLATION_BASE_MONTH`, em
 [rules.py](trajectories/config/rules.py). Mudar um deles **não exige reprocessar**:
 
 ```bash
-poetry run python src/processing/main.py cost series   # refaz só as séries, com a inflação
+poetry run python src/processing/main.py cost inflation   # refaz só o custo corrigido
 ```
 
-O comando lê os procedimentos e os pacientes já gravados e regrava `series/`. Ele não lê as views e
-não mexe nos procedimentos. O processamento completo (`process`) e o `--patients-only` também gravam
-as séries com a inflação.
+O comando regrava o `custo` dos procedimentos a partir do `custo_tabela`, o `custo_total` dos pacientes,
+as séries, o `inflacao.parquet` e o manifesto. Num processamento de antes da inflação, o `custo` gravado
+é o de tabela e vira o `custo_tabela`. Ele não lê as views nem mexe no resto. Depois dele, rode de novo
+o `impact process` (as linhas do recebedor já lidas são mantidas) e, se quiser, o `cost embeddings`.
+
+---
+
+## 4. `series/`: custo por paciente e período
+
+Calculadas a partir de `procedimentos/`, de baixo para cima: o diário soma os itens do dia, o mensal
+soma o diário e o anual soma o mensal.
+
+| Coluna | O que é |
+|---|---|
+| `id_pessoa` | paciente |
+| `dia` (diário), `mes` (mensal, o 1º dia do mês) ou `ano` (anual) | o período |
+| `custo` | soma do custo dos itens **com valor** no período (R$, corrigido pela inflação). Os sem valor contam 0 |
+| `custo_oncologico` | a parte do `custo` que vem de itens oncológicos |
+| `n_procedimentos` | itens cobrados no período (com e sem valor) |
+| `n_sem_valor` | itens sem valor (não entram no `custo`) |
+
+- **Só existem os períodos com algum procedimento.** Para uma série temporal, complete os outros
+  períodos com 0.
+- `por_cancer_mensal.parquet` e `por_cancer_anual.parquet` têm as mesmas medidas, somadas por
+  `cancer` (`pulmao`, `prostata`, `colorretal` e `3 cânceres`). A coluna `n_pacientes` conta os
+  pacientes com algum procedimento no período. Quem tem dois cânceres entra nos dois, mas na linha
+  `3 cânceres` conta uma vez só.
 
 ---
 
@@ -223,6 +228,8 @@ porque o custo tem mais tipos de item. Por isso a `sentinela_data` pode diferir 
   complementares. Medicamentos (inclusive quimioterapia) e diárias não entram. Só ~41% das cobranças
   têm valor. Não some nem impute esses itens sem combinar antes.
 - `custo_total` do paciente cobre todo o período dos dados. Para a previsão, use as séries.
+- **A inflação é uma aproximação:** não temos o reajuste que a Unimed pagou de fato. O IPCA geral leva o
+  preço de tabela de 2015 ao mês de cada item; outro índice (ex.: o de saúde) daria outro crescimento.
 
 ---
 

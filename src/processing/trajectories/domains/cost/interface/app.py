@@ -57,7 +57,7 @@ PERIODS = {label: period for period, label in PERIOD_LABEL.items()}      # "mês
 CANCER_PERIODS = {PERIOD_LABEL[p]: p for p in BY_CANCER_PERIODS}        # por câncer: sem o diário
 DATE_FORMAT = {"day": "%d/%m/%Y", "month": "%m/%Y"}
 MEASURES = {"Custo total": "custo", "Custo oncológico": "custo_oncologico"}
-SERIES_FORMATS = {"custo": "reais", "custo_corrigido": "reais", "custo_oncologico": "reais", "n_procedimentos": "inteiro",
+SERIES_FORMATS = {"custo": "reais", "custo_oncologico": "reais", "n_procedimentos": "inteiro",
                   "n_sem_valor": "inteiro"}
 GROUP_HELP = "\n\n".join(f"**{g}**: {t}" for g, t in GROUPS.items())
 

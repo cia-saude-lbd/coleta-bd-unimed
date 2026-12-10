@@ -50,11 +50,16 @@ O resto é dividido por visão, período e ano.
 
 | Visão | Quem é | De onde vem o custo |
 |---|---|---|
-| `requisitante` | o **profissional** que pediu o atendimento | os `procedimentos/` do custo: `custo` = `vlr_unid_proced` da linha |
-| `recebedor` | a **instituição** que recebeu o pagamento (hospital, laboratório, clínica...) | a view `recebedor`, com a mesma limpeza do custo: `custo` = `vlr_unid_proced` × `qtd_producao_item`, **com o sinal** (estorno = quantidade negativa, somado com o sinal) |
+| `requisitante` | o **profissional** que pediu o atendimento | os `procedimentos/` do custo: `custo` = `vlr_unid_proced` da linha × o fator da inflação do mês |
+| `recebedor` | a **instituição** que recebeu o pagamento (hospital, laboratório, clínica...) | a view `recebedor`, com a mesma limpeza do custo: `custo` = `vlr_unid_proced` × `qtd_producao_item` × o fator da inflação do mês, **com o sinal** (estorno = quantidade negativa, somado com o sinal) |
 
 As duas visões **não somam o mesmo total**. O recebedor não traz o honorário pago direto ao médico
 cooperado e cobre cerca de 26% do custo do requisitante. Compare prestadores **dentro** de uma visão.
+
+Nas duas visões o custo é o **corrigido pela inflação** (IPCA geral, fator 1 em 01/2015; ver
+[DADOS_CUSTO.md](DADOS_CUSTO.md), *A inflação*). O do requisitante já vem corrigido dos procedimentos. O
+do recebedor fica de tabela em `_linhas/` e é corrigido na leitura, com o `inflacao.parquet` do custo.
+Depois de um `cost inflation`, rode o `impact process` de novo: `_linhas/` é mantida.
 
 ### `cancer`
 
@@ -139,7 +144,9 @@ Como é calculado:
 
 `custo_medio_paciente = custo_medio_item × itens_por_paciente`. Assim dá para ver se um prestador é
 mais caro pelo **preço** ou pela **quantidade**. Na consulta do profissional, por exemplo, o preço é
-tabelado (R$ 113,04 em 2024) e toda a diferença entre médicos vem da quantidade.
+tabelado (R$ 113,04 na tabela) e toda a diferença entre médicos vem da quantidade. Com a inflação, o
+preço por item é o mesmo para todos no **mês**; no **ano** e na **janela** muda um pouco com o mês em que
+cada prestador fez os itens.
 
 ---
 
@@ -184,7 +191,7 @@ prestadores, e na consulta direta convém fazer o mesmo.
   pacientes, internados e internações.
 - **`manifesto.json`:**
   - `config`: regras (locais de internação, folga de dias, meses da janela, recortes, visões);
-  - `custos`: qual processamento de custo foi usado;
+  - `custos`: qual processamento de custo foi usado, com a inflação dele (`inflacao`: índice e mês-base);
   - `anos` e `periodo` (o 1º e o último mês com dado de cada visão);
   - `janela_internacao`: o fim dos dados e a última 1ª internação que ainda tem janela completa.
 

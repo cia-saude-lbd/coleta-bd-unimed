@@ -142,29 +142,51 @@ def test_inflation_factor_table():
         inflation_table("ipca", "2030-01")
     with pytest.raises(ValueError, match="Unknown inflation index"):
         inflation_table("inpc", "2025-06")
+    none = inflation_table(None, "2015-01")                              # sem correção
+    assert none["fator"].eq(1).all() and none["indice"].eq("nenhum").all()
 
 
-def test_corrected_cost_in_the_series(cost, base_cost):
-    """custo_corrigido = custo × fator do mês, nas séries do paciente e no custo por câncer; a tabela usada
-    fica em series/inflacao.parquet. `cost series` refaz só as séries com outra inflação."""
+def test_corrected_cost_everywhere(base_cost):
+    """custo = custo_tabela × fator do mês nos procedimentos; pacientes, séries e custo por câncer somam o
+    corrigido. A inflação usada fica em inflacao.parquet e no manifesto. `cost inflation` refaz só o custo
+    corrigido (outra inflação, ou processamento de antes dela), sem ler as views."""
     from dataclasses import replace
     from trajectories.domains.cost.build.inflation import inflation_table
-    factor = inflation_table(base_cost.inflation_index, base_cost.inflation_base_month).set_index("mes")["fator"]
+    cfg = replace(base_cost, inflation_index="ipca", inflation_base_month="2015-01")
+    CostPipeline(cfg).run()
+    cost = CostRepository(cfg.output)
+    factor = inflation_table("ipca", "2015-01").set_index("mes")["fator"]
+    items = cost.patient_items(1)
+    assert list(items.columns).index("custo_tabela") == list(items.columns).index("custo") + 1
+    months = items["data"].dt.to_period("M").dt.start_time
+    assert items["custo"].to_numpy() == pytest.approx(items["custo_tabela"].to_numpy() * factor[months].to_numpy(),
+                                                      nan_ok=True)
+    assert items["custo_tabela"].sum() == 50                            # o valor da view
+    assert cost.patients().set_index("id_pessoa").loc[1, "custo_total"] == pytest.approx(items["custo"].sum())
     month = cost.series("month", 1).set_index("mes")
-    assert month["custo_corrigido"].to_numpy() == pytest.approx((month["custo"] * factor[month.index]).to_numpy())
-    year = cost.series("year", 1).set_index("ano")
-    assert year.loc[2019, "custo_corrigido"] == pytest.approx(month.loc["2019", "custo_corrigido"].sum())
-    by_cancer = cost.cost_by_cancer("month").set_index(["cancer", "mes"])
-    jan = by_cancer.loc[("pulmao", pd.Timestamp("2020-01-01"))]
-    assert jan["custo_corrigido"] == pytest.approx(jan["custo"] * factor["2020-01-01"])
-    assert "custo_corrigido" in cost.cancer_summary().columns
+    assert month.loc["2020-01-01", "custo"] == pytest.approx(20 * factor["2020-01-01"])   # 2 biópsias de R$ 10
+    assert month["custo"].sum() == pytest.approx(items["custo"].sum())
+    s = cost.cancer_summary().set_index("cancer")
+    total = cost.patients().set_index("id_pessoa").loc[[1, 2, 4], "custo_total"].sum()
+    assert s.loc[ALL_CANCERS, "custo"] == pytest.approx(total)
+    assert cost.manifest["inflacao"] == {"indice": "ipca", "mes_base": "2015-01"}
     saved = pd.read_parquet(cost.layout.inflation)
     assert len(saved) == len(factor) and saved["indice"].eq("ipca").all()
 
-    table = CostPipeline(replace(base_cost, inflation_base_month="2020-01")).rebuild_series()
-    assert table.set_index("mes").loc["2020-01-01", "fator"] == pytest.approx(1)
-    month = CostRepository(base_cost.output).series("month", 1).set_index("mes")
-    assert month.loc["2020-01-01", "custo_corrigido"] == pytest.approx(month.loc["2020-01-01", "custo"])
+    manifest = CostPipeline(replace(cfg, inflation_base_month="2020-01")).write_inflation()
+    again = CostRepository(cfg.output)
+    assert manifest["inflacao"]["mes_base"] == "2020-01" and manifest["gerado_em"] == cost.manifest["gerado_em"]
+    assert again.series("month", 1).set_index("mes").loc["2020-01-01", "custo"] == pytest.approx(20)   # fator 1
+    assert again.patients().set_index("id_pessoa").loc[1, "custo_total"] == pytest.approx(again.patient_items(1)["custo"].sum())
+    assert again.patient_items(1)["custo_tabela"].sum() == 50
+
+    # processamento de antes da inflação (sem custo_tabela): o custo gravado é o de tabela
+    for f in (cfg.output / "procedimentos").glob("*.parquet"):
+        d = pd.read_parquet(f)
+        d.assign(custo=d["custo_tabela"]).drop(columns="custo_tabela").to_parquet(f, index=False)
+    CostPipeline(cfg).write_inflation()
+    assert CostRepository(cfg.output).patient_items(1)["custo"].to_numpy() == pytest.approx(items["custo"].to_numpy(),
+                                                                                           nan_ok=True)
 
 
 def test_every_label_has_a_category():

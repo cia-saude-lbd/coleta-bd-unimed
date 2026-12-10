@@ -3,9 +3,9 @@ seu custo. Diferente dos eventos, todo item entra e cada linha fica como veio (s
 repetições nem refaturamentos: para custo, toda cobrança conta). Só cai a linha repetida idêntica na
 view. Todo descarte é contado em qualidade.json.
 
-O requisitante não tem quantidade: cada linha é um item, então custo = vlr_unid_proced da linha
+O requisitante não tem quantidade: cada linha é um item, então custo_tabela = vlr_unid_proced da linha
 (vazio quando a view traz -1, o que sempre acontece com material, medicamento, taxa e
-diária)."""
+diária) e custo = custo_tabela corrigido pela inflação do mês (inflation.py)."""
 import pandas as pd
 
 from trajectories.config.storage import PROCEDURE_COLUMNS, PROCEDURE_SUMMARY_COLUMNS
@@ -13,6 +13,7 @@ from trajectories.core.build.cancer import norm_cid
 from trajectories.core.build.quality import clear_placeholders, ints
 from trajectories.core.build.rows import Labeler, RowCleaner, column
 from trajectories.core.build.categories import add_category
+from trajectories.domains.cost.build.inflation import add_inflation, inflation_table
 
 SOURCE_COLUMNS = ["id_pessoa_cliente", "id_solic", "dat_atendimento", "cod_prod_med", "dsc_prod_med",
                   "dsc_tipo_prod_med", "vlr_unid_proced", "dsc_tipo_atendimento", "dsc_tipo_local_atend",
@@ -29,6 +30,7 @@ class ProcedureBuilder:
         self.labeler = Labeler(cfg)
         self.types = {t.upper() for t in cfg.item_types}
         self.categories = cfg.label_categories
+        self.inflation = inflation_table(cfg.inflation_index, cfg.inflation_base_month)
 
     def build(self, raw, billing_month):
         r = self.report
@@ -65,7 +67,7 @@ class ProcedureBuilder:
         }).reset_index(drop=True)
         r.add("procedimentos_gerados", len(out))
         r.add("procedimentos_sem_valor", int(out["custo"].isna().sum()))
-        return add_category(out, self.categories)[PROCEDURE_COLUMNS]
+        return add_inflation(add_category(out, self.categories), self.inflation)[PROCEDURE_COLUMNS]
 
 
 def sort_items(items):

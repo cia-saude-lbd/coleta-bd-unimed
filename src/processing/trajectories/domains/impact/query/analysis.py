@@ -195,7 +195,8 @@ def quantity_bars(providers, title, min_patients=5, rank=(1, DEFAULT_RANK)):
 
 def fixed_price(providers, min_patients=5, tolerance=0.05):
     """True se o preço por item quase não muda entre os prestadores (percentil 90 ÷ 10 abaixo de 1 +
-    `tolerance`), como a consulta, de valor de tabela: aí a diferença de custo é de quantidade."""
+    `tolerance`), como a consulta, de valor de tabela: aí a diferença de custo é de quantidade. Com o custo
+    corrigido pela inflação, o preço de tabela é igual no mês; no ano e na janela muda com o mês dos itens."""
     price = eligible_providers(providers, min_patients)["custo_medio_item"]
     lo, hi = price.quantile(0.1), price.quantile(0.9)
     return bool(len(price) > 1 and lo > 0 and hi / lo < 1 + tolerance)
