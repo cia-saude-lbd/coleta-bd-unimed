@@ -187,6 +187,46 @@ Alguns exemplos do caminho completo:
 | um honorário de prostatectomia | cirurgia e procedimentos | cirurgias |
 | um item do tipo MATERIAL | outros: material | serviços complementares |
 
+**Um item, regra por regra.** Uma colonoscopia com biópsia passa pela lista na ordem até a primeira regra
+que casa:
+
+```mermaid
+flowchart LR
+    A["COLONOSCOPIA<br/>COM BIOPSIA"] --> R1{"ANTIBIOGRAMA?"}
+    R1 -->|não| R2{"QUIMIOTERAPIA?"}
+    R2 -->|não| R3{"RADIOTERAPIA?"}
+    R3 -->|não| R4{"ANATOMOPATOLÓGICO?"}
+    R4 -->|não| R5{"CINTILOGRAFIA / PET?"}
+    R5 -->|não| R6{"COLONOSCOPIA?"}
+    R6 -->|sim: para aqui| T["tipo: colonoscopia<br/>grupo: exames de imagem"]
+    A -.->|"à parte: tem BIOPSIA"| O["item oncológico: sim<br/>(candidato à sentinela)"]
+```
+
+A regra de BIÓPSIA vem depois e nem é testada: o item fica como colonoscopia. Mas a marca de oncológico é
+uma conferência separada, feita em todo item, e a biópsia continua contando para a data da sentinela.
+
+**Mais exemplos, com o porquê.** As descrições abaixo são ilustrativas, escritas no estilo da base:
+
+| Na base (descrição · tipo de item · especialidade de quem pediu) | A regra que casou | Tipo | Grupo | Oncológico? | Por quê |
+|---|---|---|---|---|---|
+| TC DE TÓRAX · serviço | TC | tomografia | exames de imagem | não | a sigla TC basta |
+| US ABDOME TOTAL · serviço | US no início | ultrassom | exames de imagem | não | a base abrevia ultrassom como US |
+| CINTILOGRAFIA DA TIREOIDE COM 99M TC · serviço | CINTILOGRAFIA | medicina nuclear | procedimentos oncológicos | não | a regra de cintilografia vem antes: sem isso, "TC" viraria tomografia e "TIREOIDE" viraria exame de tireoide |
+| ANTIBIOGRAMA (… QUIMIOTERÁPICOS) · serviço | ANTIBIOGRAMA | cultura | exames laboratoriais | não | é a 1ª regra da lista: "quimioterápicos" aqui são antimicrobianos, não quimioterapia |
+| COLONOSCOPIA COM BIÓPSIA · serviço | COLONOSCOPIA | colonoscopia | exames de imagem | **sim** | o exame vem antes da biópsia; a biópsia marca o oncológico |
+| ENDOSCOPIA DIGESTIVA ALTA COM OU SEM BIÓPSIA · serviço | ENDOSCOPIA | endoscopia | exames de imagem | não | "com ou sem biópsia" é endoscopia de rotina e não marca oncológico |
+| EXAME ANATOMOPATOLÓGICO · serviço | ANATOMOPATOLÓGICO | anatomopatológico | exames laboratoriais | **sim** | é o exame que confirma o câncer na peça ou na biópsia |
+| SESSÃO DE QUIMIOTERAPIA · serviço | QUIMIOTERAPIA | quimioterapia | procedimentos oncológicos | **sim** | só o procedimento tem valor; o medicamento vem sem valor |
+| ANTÍGENO PROSTÁTICO ESPECÍFICO (PSA) · serviço | ANTÍGENO PROSTÁTICO | psa | exames laboratoriais | não | rastreio e acompanhamento da próstata |
+| HEMOGRAMA COMPLETO · serviço | HEMOGRAMA | hemograma | exames laboratoriais | não | exame de rotina |
+| ELETROCARDIOGRAMA · serviço | ELETROCARDIOGRAMA | exame cardíaco | outros exames | não | exame funcional do coração |
+| CONSULTA EM CONSULTÓRIO · consulta · oncologia clínica | CONSULTA | consulta: oncologia clínica | consultas ambulatoriais | **sim** | a especialidade entra no tipo; quem pediu é oncologista |
+| CONSULTA EM CONSULTÓRIO · consulta · não informada | CONSULTA | consulta | consultas ambulatoriais | não | sem especialidade, fica só "consulta" |
+| VISITA HOSPITALAR · honorário | VISITA HOSPITALAR | internação | internação | não | o médico vendo o paciente internado |
+| PROSTATECTOMIA RADICAL · honorário | nenhuma | cirurgia e procedimentos | cirurgias | não | honorário sem regra é quase sempre cirurgia ou procedimento |
+| CATETER… · material | nenhuma | outros: material | serviços complementares | não | material sem regra; vem sem valor na base |
+| um medicamento · medicamento | nenhuma | outros: medicamento | serviços complementares | não | medicamento sem regra; vem sem valor na base |
+
 **Dois cuidados na leitura:**
 
 - O grupo diz **o que é** o item, não **onde** foi feito. Uma tomografia feita durante a internação continua

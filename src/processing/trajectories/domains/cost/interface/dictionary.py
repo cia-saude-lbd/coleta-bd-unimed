@@ -20,6 +20,8 @@ DESCRIPTIONS = {
     # --- séries de custo
     "mes": "Mês do atendimento",
     "ano": "Ano do atendimento",
+    "custo_corrigido": "O custo com a inflação: custo × fator do mês (IPCA do IBGE; fator 1 no mês-base, ver "
+                       "series/inflacao.parquet), em R$",
     "custo_oncologico": "Parte do custo que vem de procedimentos oncológicos, em R$",
     "n_procedimentos": "Nº de procedimentos (linhas) no período",
     "n_sem_valor": "Nº de procedimentos sem valor no período (não entram no custo)",

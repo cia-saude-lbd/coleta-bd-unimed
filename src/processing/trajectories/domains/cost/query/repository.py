@@ -55,7 +55,7 @@ class CostTrajectory(Trajectory):
     yearly: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=SERIES_COLUMNS["year"]))
 
     def cost_series(self, period="month", complete=True):
-        """Custo do paciente por dia, mês ou ano: custo, custo_oncologico, n_procedimentos, n_sem_valor.
+        """Custo do paciente por dia, mês ou ano: custo, custo_corrigido, custo_oncologico, n_procedimentos, n_sem_valor.
         complete=True: inclui os períodos sem procedimentos (0)."""
         s = {"day": self.daily, "month": self.monthly, "year": self.yearly}[period]
         return fill_gaps(s, period) if complete else s.drop(columns="id_pessoa", errors="ignore")
@@ -182,7 +182,9 @@ class CostRepository(TrajectoryRepository):
         """1 linha por câncer, no período inteiro: pacientes com o câncer (com ou sem
         procedimento), custo, custo oncológico, procedimentos e sem valor."""
         types = list(self.manifest["config"]["canceres_drg"])
-        total = self.cost_by_cancer("year").groupby("cancer")[SERIES_MEASURES].sum()
+        tab = self.cost_by_cancer("year")
+        # processamento sem `custo_corrigido` (de antes da inflação): as outras medidas
+        total = tab.groupby("cancer")[[m for m in SERIES_MEASURES if m in tab.columns]].sum()
         flags = self.patients()[[f"cancer_{t}" for t in types]].fillna(False).astype(bool)
         patients = {**{t: int(flags[f"cancer_{t}"].sum()) for t in types}, ALL_CANCERS: int(flags.any(axis=1).sum())}
         out = total.reindex(list(patients), fill_value=0)

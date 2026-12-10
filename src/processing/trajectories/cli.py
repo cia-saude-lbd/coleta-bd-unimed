@@ -12,6 +12,7 @@
     python main.py cost quality
     python main.py cost app
     python main.py cost categories                    # refaz só a coluna categoria dos procedimentos
+    python main.py cost series                        # refaz só as séries (com a inflação: custo_corrigido)
     python main.py cost embeddings [--model minilm mpnet e5 bge-m3 tfidf] [--clustering kmeans bertopic]  # padrão: os dois
                                    [--clusters 30] [--min-topic-size 30] [--topics N]
                                       # mapas 2D dos procedimentos (1 por modelo x agrupamento)
@@ -71,6 +72,15 @@ def cmd_categories(a):
     _, counts = pipeline.write_categories()
     print(json.dumps({"linhas_por_categoria": {k or "(sem categoria)": int(v) for k, v in counts.items()}},
                      indent=2, ensure_ascii=False))
+
+
+def cmd_series(a):
+    cfg = _config(a)
+    table = CostPipeline(cfg).rebuild_series()
+    first, last = table.iloc[0], table.iloc[-1]
+    print(json.dumps({"indice": cfg.inflation_index, "mes_base": cfg.inflation_base_month,
+                      f"fator_{first['mes']:%Y-%m}": round(float(first["fator"]), 4),
+                      f"fator_{last['mes']:%Y-%m}": round(float(last["fator"]), 4)}, indent=2, ensure_ascii=False))
 
 
 def cmd_quality(a):
@@ -156,6 +166,11 @@ def main(argv=None):
         p.set_defaults(f=cmd_app)
 
         if name == "cost":
+            p = sp.add_parser("series", parents=[common],
+                              help="rebuilds only the cost series, with inflation (custo_corrigido), from the saved "
+                                   "procedures (fast)")
+            p.set_defaults(f=cmd_series)
+
             p = sp.add_parser("embeddings", parents=[common],
                               help="procedure embeddings: clusters and 2D map (needs poetry install --with embeddings)")
             p.add_argument("--model", nargs="+", default=[DEFAULT_MODEL],

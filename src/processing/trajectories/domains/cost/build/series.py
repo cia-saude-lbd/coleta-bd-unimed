@@ -5,12 +5,14 @@ gravadas em series/; a consulta só lê. O procedimento de cada cobrança, com o
 buckets de procedimentos/.
 
 custo = soma do custo conhecido (itens sem valor contam 0 e vão para n_sem_valor).
+custo_corrigido = o mesmo custo com a inflação (custo × fator do mês, ver inflation.py).
 Só são gravados períodos com algum procedimento; a consulta preenche os vazios com 0."""
 import pandas as pd
 
 from trajectories.config.storage import (BY_CANCER_PERIODS, COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, SERIES_COLUMNS,
                                          SERIES_MEASURES)
 from trajectories.core.log import log
+from trajectories.domains.cost.build.inflation import month_factor
 
 READ_COLUMNS = ["id_pessoa", "data", "custo", "oncologico"]
 ALL_CANCERS = "3 cânceres"             # os 3 juntos, cada paciente uma vez só
@@ -21,20 +23,23 @@ class CostSeriesBuilder:
         self.cancer_types = list(cancer_types)
 
     @staticmethod
-    def daily(items):
-        """1 linha por paciente e dia com procedimento: a base do bottom-up."""
+    def daily(items, inflation):
+        """1 linha por paciente e dia com procedimento: a base do bottom-up. `inflation`: a tabela de
+        inflation_table (o fator de cada mês)."""
         if items.empty:
             return pd.DataFrame(columns=SERIES_COLUMNS["day"])
         df = pd.DataFrame({
             "id_pessoa": items["id_pessoa"],
             "dia": items["data"].dt.normalize(),
             "custo": items["custo"],
+            "custo_corrigido": items["custo"] * month_factor(items["data"], inflation),
             "custo_oncologico": items["custo"].where(items["oncologico"].fillna(False).astype(bool)),
             "sem_valor": items["custo"].isna(),
         })
         g = df.groupby(["id_pessoa", "dia"])
         out = pd.DataFrame({
             "custo": g["custo"].sum(),
+            "custo_corrigido": g["custo_corrigido"].sum(),
             "custo_oncologico": g["custo_oncologico"].sum(),
             "n_procedimentos": g.size(),
             "n_sem_valor": g["sem_valor"].sum(),
@@ -97,16 +102,16 @@ class CostSeriesBuilder:
         return out.sort_values(["cancer", col], kind="stable")[COST_BY_CANCER_COLUMNS[period]]
 
 
-def write_series(layout, n_buckets, patients, cancer_types):
-    """Lê os procedimentos bucket a bucket e grava series/diario, series/mensal, series/anual e o
-    custo por câncer."""
+def write_series(layout, n_buckets, patients, cancer_types, inflation):
+    """Lê os procedimentos bucket a bucket e grava series/diario, series/mensal, series/anual, o
+    custo por câncer e a tabela da inflação usada (`inflation`, de inflation_table)."""
     builder = CostSeriesBuilder(cancer_types)
     groups = builder.cancer_groups(patients)
     totals = {p: [] for p in BY_CANCER_PERIODS}
     for b in range(n_buckets):
         f = layout.items_bucket(b)
         items = pd.read_parquet(f, columns=READ_COLUMNS) if f.exists() else pd.DataFrame()
-        series = {"day": builder.daily(items)}
+        series = {"day": builder.daily(items, inflation)}
         series["month"] = builder.monthly(series["day"])
         series["year"] = builder.yearly(series["month"])
         log(f"series bucket {b + 1}/{n_buckets}: {len(items):,} procedures, {len(series['day']):,} patient-days")
@@ -118,3 +123,5 @@ def write_series(layout, n_buckets, patients, cancer_types):
                 totals[period].append(builder.by_cancer(s, period, groups))
     for period, parts in totals.items():
         builder.add_up(parts, period).to_parquet(layout.cost_by_cancer(period), index=False)
+    layout.inflation.parent.mkdir(parents=True, exist_ok=True)
+    inflation.to_parquet(layout.inflation, index=False)

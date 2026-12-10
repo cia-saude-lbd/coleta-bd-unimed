@@ -16,7 +16,8 @@ NO_CATEGORY = "(sem categoria)"
 MAP_CATEGORY_COLORS = {
     "consultas ambulatoriais": "#4c9be8", "exames laboratoriais": "#2cc990", "exames de imagem": "#f2c14e",
     "procedimentos oncologicos": "#d63af9", "internacao": "#b5e550", "cirurgias": "#f28c38",
-    "outros exames": "#5dd6e0", "servicos complementares": "#a8a8a8", NO_CATEGORY: "#7a7a7a",
+    "outros exames": "#5dd6e0", "servicos complementares": "#a8a8a8", "medicamentos": "#b18cff",
+    "materiais": "#e8a0bf", NO_CATEGORY: "#7a7a7a",
 }
 CLUSTER_COLORS = px.colors.qualitative.Light24 + px.colors.qualitative.Pastel
 NO_TOPIC_COLOR = "#5f5f5f"       # grupo 0 do bertopic: os códigos que não se encaixam em nenhum grupo

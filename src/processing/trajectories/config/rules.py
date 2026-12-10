@@ -70,9 +70,10 @@ PROCEDURE_GROUPS = [
 # ---------------------------------------------------------------- categorias dos rótulos (ambos + impact)
 # Os "grupos de grupos" da tarefa 2 (coluna `categoria` dos eventos, dos procedimentos e da tabela de
 # procedimentos do impact): cada rótulo cai em uma das
-# 8 categorias. Um nome da lista vale para o rótulo igual e para os que começam com "<nome>:", então
-# "consulta" pega "consulta: oncologia" e "outros" pega todo "outros: <tipo>" (todos são serviços
-# complementares, não só "outros: servico complementar"). Rótulo sem categoria fica vazio.
+# 10 categorias. Um nome da lista vale para o rótulo igual e para os que começam com "<nome>:", e o
+# rótulo igual vence o prefixo. Então "consulta" pega "consulta: oncologia"; "outros: medicamento" e
+# "outros: material" têm categoria própria; e "outros" pega o resto de "outros: <tipo>" (taxa, diária,
+# gabarito, servico complementar...), que são serviços complementares. Rótulo sem categoria fica vazio.
 # Fora da assinatura das regras: mudar aqui não exige --force, basta `main.py <processamento> categories`.
 LABEL_CATEGORIES = {
     "consultas ambulatoriais": ["consulta", "fisioterapia", "psicologia", "urgencia"],
@@ -87,6 +88,8 @@ LABEL_CATEGORIES = {
     "cirurgias": ["cirurgia e procedimentos"],
     "outros exames": ["exame cardiaco", "funcao pulmonar", "ecocardiograma"],
     "servicos complementares": ["outros"],
+    "medicamentos": ["outros: medicamento"],
+    "materiais": ["outros: material"],
 }
 # Cor de cada categoria nos apps (as cores que o usuário deu às categorias; só exibição, fora das regras).
 CATEGORY_COLORS = {
@@ -98,6 +101,8 @@ CATEGORY_COLORS = {
     "cirurgias": "#FF9900",                      # laranja
     "outros exames": "#A61C00",                  # marrom
     "servicos complementares": "#000000",        # preto
+    "medicamentos": "#9900FF",                   # roxo
+    "materiais": "#999999",                      # cinza
 }
 
 # ---------------------------------------------------------------- itens oncológicos (ambos)
@@ -160,6 +165,16 @@ CLINICAL_ITEM_TYPES = ("CONSULTA", "SERVICO COMPLEMENTAR", "HONORARIO")
 # diária e gabarito; só consulta, serviço complementar e honorário têm valor. Nesses itens o custo
 # fica vazio (nunca -1, que daria custo negativo).
 COST_ITEM_TYPES = ()
+
+# ---------------------------------------------------------------- inflação (só cost)
+# O preço da view é de tabela, o mesmo de 2015 a 2025: o custo não cresce com a inflação. As séries de
+# custo ganham `custo_corrigido` = custo × fator do mês, com fator = índice do mês ÷ índice do mês-base.
+# O índice mensal (IBGE) fica em config/ipca_mensal.csv; a conta, em domains/cost/build/inflation.py.
+# Fora da assinatura das regras: mudar aqui não exige --force, basta `main.py cost series`.
+INFLATION_INDEX = "ipca"              # uma coluna de ipca_mensal.csv (ipca = o índice geral)
+# O mês a que o preço de tabela se refere (fator 1): jan/2015, o 1º mês dos dados. Segundo a Unimed, a
+# tabela não foi corrigida, mas o pagamento foi: o custo corrigido cresce a partir do preço de tabela.
+INFLATION_BASE_MONTH = "2015-01"
 
 # ---------------------------------------------------------------- impacto dos prestadores (PP2)
 # Impact (procedimentos do custo -> prestador x procedimento x mês/ano). Internação = os itens com

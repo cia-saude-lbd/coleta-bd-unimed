@@ -18,9 +18,10 @@ DESCRIPTIONS = {
     "rotulo": "Categoria do evento pelas regras do processamento (ex.: tomografia, hemograma, "
               "consulta: cardiologia); sem regra = outros: <tipo> (honorário sem regra = cirurgia e "
               "procedimentos)",
-    "categoria": "Grupo de grupos do rótulo (8 categorias da tarefa 2: consultas ambulatoriais, exames "
+    "categoria": "Grupo de grupos do rótulo (10 categorias da tarefa 2: consultas ambulatoriais, exames "
                  "laboratoriais, exames de imagem, procedimentos oncologicos, internacao, cirurgias, outros "
-                 "exames e servicos complementares = todo \"outros: <tipo>\")",
+                 "exames, servicos complementares = \"outros: <tipo>\", medicamentos = \"outros: "
+                 "medicamento\" e materiais = \"outros: material\")",
     "oncologico": "Marcado quando o procedimento ou a especialidade é oncológica "
                   "(quimioterapia, radioterapia, biópsia, anatomopatológico...)",
     "id_prestador": "Identificador do médico/prestador que pediu",

@@ -1,4 +1,4 @@
-"""Categoria de cada item: o rótulo juntado nos 8 "grupos de grupos" da tarefa 2
+"""Categoria de cada item: o rótulo juntado nos "grupos de grupos" da tarefa 2
 (rules.LABEL_CATEGORIES). É a mesma nos três processamentos: eventos (clinical), procedimentos (cost) e
 a tabela de procedimentos do impact.
 

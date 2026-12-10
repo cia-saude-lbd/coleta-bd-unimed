@@ -18,7 +18,8 @@ custos/
 │   ├── mensal/bucket=BB.parquet      ... por MÊS (= soma do diário)
 │   ├── anual/bucket=BB.parquet       ... por ANO (= soma do mensal)
 │   ├── por_cancer_mensal.parquet     todos os pacientes de cada câncer somados, por mês
-│   └── por_cancer_anual.parquet      ... por ano
+│   ├── por_cancer_anual.parquet      ... por ano
+│   └── inflacao.parquet              o fator da inflação de cada mês (usado em custo_corrigido)
 ├── pacientes.parquet                 1 linha por paciente
 ├── detalhes/pessoa|drg|comorbidades|programas/bucket=BB/
 ├── manifesto.json                    regras usadas, meses processados, totais
@@ -66,7 +67,7 @@ Cada bucket é ordenado por `id_pessoa`, `data` e `rotulo`.
 | `id_pessoa`, `data`, `id_solic` | `id_pessoa_cliente`, `dat_atendimento`, `id_solic` | direto | como no clínico |
 | `cod_prod_med`, `procedimento`, `tipo` | `cod_prod_med`, `dsc_prod_med`, `dsc_tipo_prod_med` | direto | como no clínico |
 | `rotulo`, `oncologico` | descrição, tipo e especialidade | **calculado** | as mesmas regras do clínico |
-| `categoria` | `rotulo` | **calculado** | o rótulo juntado em 8 grupos (tabela abaixo) |
+| `categoria` | `rotulo` | **calculado** | o rótulo juntado em 10 grupos (tabela abaixo) |
 | `custo` | `vlr_unid_proced` | direto | **valor do item em R$**. A view do requisitante não tem quantidade: cada linha é um item. **Vazio quando a view traz -1 ou 0** (sem valor), nunca negativo |
 | `tipo_atendimento` | `dsc_tipo_atendimento` | direto | ambulatorial, hospitalar ou pronto atendimento |
 | `local_atendimento` | `dsc_tipo_local_atend` | direto | local do atendimento; "INTERNACAO EM HOSPITAL" identifica a internação no impacto |
@@ -79,7 +80,7 @@ Cada bucket é ordenado por `id_pessoa`, `data` e `rotulo`.
 
 ### A coluna `categoria`
 
-São os "grupos de grupos" da tarefa 2. Cada rótulo cai em uma de 8 categorias. A regra fica em
+São os "grupos de grupos" da tarefa 2. Cada rótulo cai em uma de 10 categorias. A regra fica em
 `LABEL_CATEGORIES`, em [rules.py](trajectories/config/rules.py). É a mesma coluna nos eventos do
 clínico e na tabela `procedimentos.parquet` do impacto.
 
@@ -92,7 +93,9 @@ clínico e na tabela `procedimentos.parquet` do impacto.
 | internacao | internacao |
 | cirurgias | cirurgia e procedimentos |
 | outros exames | exame cardiaco, ecocardiograma, funcao pulmonar |
-| servicos complementares | **todo** `outros: <tipo>` (material, medicamento, taxa, serviço complementar...) |
+| servicos complementares | `outros: <tipo>` (taxa, diária, gabarito, serviço complementar...), menos medicamento e material |
+| medicamentos | `outros: medicamento` |
+| materiais | `outros: material` |
 
 A categoria depende só do rótulo. Por isso, mudar as categorias **não exige reprocessar**:
 
@@ -118,6 +121,7 @@ soma o diário e o anual soma o mensal.
 | `id_pessoa` | paciente |
 | `dia` (diário), `mes` (mensal, o 1º dia do mês) ou `ano` (anual) | o período |
 | `custo` | soma do custo dos itens **com valor** no período (R$). Os sem valor contam 0 |
+| `custo_corrigido` | o `custo` com a inflação: custo × fator do mês (seção 4.1) |
 | `custo_oncologico` | a parte do `custo` que vem de itens oncológicos |
 | `n_procedimentos` | itens cobrados no período (com e sem valor) |
 | `n_sem_valor` | itens sem valor (não entram no `custo`) |
@@ -128,6 +132,67 @@ soma o diário e o anual soma o mensal.
   `cancer` (`pulmao`, `prostata`, `colorretal` e `3 cânceres`). A coluna `n_pacientes` conta os
   pacientes com algum procedimento no período. Quem tem dois cânceres entra nos dois, mas na linha
   `3 cânceres` conta uma vez só.
+
+### 4.1 A inflação: `custo_corrigido`
+
+O preço de cada código na view é de tabela, **o mesmo de 2015 a 2025** (a consulta 10101012 vale
+R$ 113,04 em todos os anos). Por isso o `custo` não cresce com a inflação. O `custo_corrigido` é o
+mesmo custo levado aos preços de cada mês:
+
+```
+custo_corrigido = custo × fator do mês
+fator(mês)      = índice(mês) ÷ índice(mês-base)
+```
+
+- **Índice:** o IPCA do IBGE, índice geral (a inflação oficial). A variação mensal fica em
+  [ipca_mensal.csv](trajectories/config/ipca_mensal.csv), de 01/2015 a 12/2025. A fonte é o SIDRA do
+  IBGE (tabelas 1419 e 7060, variável 63), e o índice geral é igual à série 433 do Banco Central.
+- **Mês-base:** 01/2015, o 1º mês dos dados. Segundo a Unimed, a tabela não foi corrigida, mas o
+  pagamento foi: o preço de tabela vale para 01/2015 e cresce com a inflação depois. No mês-base o
+  fator é 1; depois dele, é maior que 1. Trocar o mês-base só multiplica tudo por uma constante: o
+  crescimento entre dois meses é sempre o do índice.
+- **A tabela usada** fica em `series/inflacao.parquet`, 1 linha por mês: `mes`, `indice` (a coluna de
+  ipca_mensal.csv usada), `variacao_mensal` (%) e `fator`. O `custo_corrigido` de qualquer item ou
+  grupo é o `custo` dele vezes o `fator` do mês.
+
+Com o IPCA geral e o mês-base 01/2015, o custo de cada ano fica multiplicado, em média, por:
+
+| Ano | IPCA no ano | Fator médio |
+|---|---|---|
+| 2015 | 10,67% | 1,049 |
+| 2016 | 6,29% | 1,140 |
+| 2017 | 2,95% | 1,180 |
+| 2018 | 3,75% | 1,223 |
+| 2019 | 4,31% | 1,268 |
+| 2020 | 4,52% | 1,309 |
+| 2021 | 10,06% | 1,418 |
+| 2022 | 5,79% | 1,549 |
+| 2023 | 4,62% | 1,621 |
+| 2024 | 4,83% | 1,691 |
+| 2025 (até 06) | | 1,776 |
+
+O ipca_mensal.csv traz também componentes de saúde do IPCA, para comparar ou trocar o índice. Entre
+01/2015 e 05/2025, cada um cresceu:
+
+| Coluna | O que é (código do IBGE) | Crescimento 01/2015 a 05/2025 |
+|---|---|---|
+| `ipca` | índice geral (7169), **o usado** | 77,5% |
+| `ipca_saude` | 6. Saúde e cuidados pessoais (7660) | 93,4% |
+| `ipca_servicos_saude` | 62. Serviços de saúde (7683), inclui plano de saúde | 117,7% |
+| `ipca_servicos_medicos` | 6201. Serviços médicos e dentários (7684) | 80,8% |
+| `ipca_lab_hospitalar` | 6202. Serviços laboratoriais e hospitalares (7690) | 70,2% |
+| `ipca_farmaceuticos` | 6101. Produtos farmacêuticos (7662) | 79,2% |
+
+O índice e o mês-base ficam em `INFLATION_INDEX` e `INFLATION_BASE_MONTH`, em
+[rules.py](trajectories/config/rules.py). Mudar um deles **não exige reprocessar**:
+
+```bash
+poetry run python src/processing/main.py cost series   # refaz só as séries, com a inflação
+```
+
+O comando lê os procedimentos e os pacientes já gravados e regrava `series/`. Ele não lê as views e
+não mexe nos procedimentos. O processamento completo (`process`) e o `--patients-only` também gravam
+as séries com a inflação.
 
 ---
 

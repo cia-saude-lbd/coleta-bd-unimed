@@ -126,17 +126,62 @@ def test_daily_series_is_the_bottom_up_base(cost):
     assert (cost.folder / "series" / "diario").is_dir() and not (cost.folder / "series" / "por_cancer_diario.parquet").exists()
 
 
+def test_inflation_factor_table():
+    """fator = índice do mês ÷ índice do mês-base: 1 no mês-base; de um mês para o seguinte, a variação do
+    IPCA. Trocar o mês-base só muda o nível (a razão entre dois meses é a mesma)."""
+    from trajectories.domains.cost.build.inflation import inflation_table
+    t = inflation_table("ipca", "2025-06").set_index("mes")
+    assert t.index[0] == pd.Timestamp("2015-01-01") and t.index[-1] == pd.Timestamp("2025-12-01")
+    assert t.loc["2025-06-01", "fator"] == pytest.approx(1) and t["indice"].eq("ipca").all()
+    feb, jan = t.loc["2020-02-01"], t.loc["2020-01-01"]
+    assert feb["fator"] / jan["fator"] == pytest.approx(1 + feb["variacao_mensal"] / 100)
+    other = inflation_table("ipca", "2015-01").set_index("mes")["fator"]
+    ratio = t["fator"] / other
+    assert ratio.max() == pytest.approx(ratio.min())
+    with pytest.raises(ValueError, match="Base month"):
+        inflation_table("ipca", "2030-01")
+    with pytest.raises(ValueError, match="Unknown inflation index"):
+        inflation_table("inpc", "2025-06")
+
+
+def test_corrected_cost_in_the_series(cost, base_cost):
+    """custo_corrigido = custo × fator do mês, nas séries do paciente e no custo por câncer; a tabela usada
+    fica em series/inflacao.parquet. `cost series` refaz só as séries com outra inflação."""
+    from dataclasses import replace
+    from trajectories.domains.cost.build.inflation import inflation_table
+    factor = inflation_table(base_cost.inflation_index, base_cost.inflation_base_month).set_index("mes")["fator"]
+    month = cost.series("month", 1).set_index("mes")
+    assert month["custo_corrigido"].to_numpy() == pytest.approx((month["custo"] * factor[month.index]).to_numpy())
+    year = cost.series("year", 1).set_index("ano")
+    assert year.loc[2019, "custo_corrigido"] == pytest.approx(month.loc["2019", "custo_corrigido"].sum())
+    by_cancer = cost.cost_by_cancer("month").set_index(["cancer", "mes"])
+    jan = by_cancer.loc[("pulmao", pd.Timestamp("2020-01-01"))]
+    assert jan["custo_corrigido"] == pytest.approx(jan["custo"] * factor["2020-01-01"])
+    assert "custo_corrigido" in cost.cancer_summary().columns
+    saved = pd.read_parquet(cost.layout.inflation)
+    assert len(saved) == len(factor) and saved["indice"].eq("ipca").all()
+
+    table = CostPipeline(replace(base_cost, inflation_base_month="2020-01")).rebuild_series()
+    assert table.set_index("mes").loc["2020-01-01", "fator"] == pytest.approx(1)
+    month = CostRepository(base_cost.output).series("month", 1).set_index("mes")
+    assert month.loc["2020-01-01", "custo_corrigido"] == pytest.approx(month.loc["2020-01-01", "custo"])
+
+
 def test_every_label_has_a_category():
-    """Todo rótulo que as regras produzem cai numa das 8 categorias (consulta: x e outros: x pelo prefixo)."""
+    """Todo rótulo que as regras produzem cai numa das 10 categorias (consulta: x e outros: x pelo prefixo;
+    medicamento e material, pelo rótulo exato, em categoria própria)."""
     from trajectories.config import rules
     from trajectories.core.build.categories import label_category
     labels = [label for _, label in rules.PROCEDURE_GROUPS] + list(rules.UNMATCHED_BY_TYPE.values())
-    labels += ["consulta: oncologia", "outros", "outros: material", "outros: servico complementar"]
+    labels += ["consulta: oncologia", "outros", "outros: material", "outros: medicamento", "outros: taxa",
+               "outros: servico complementar"]
     cats = label_category(pd.Series(labels), rules.LABEL_CATEGORIES)
     assert cats.notna().all() and set(cats) <= set(rules.LABEL_CATEGORIES)
     by_label = dict(zip(labels, cats))
     assert by_label["consulta: oncologia"] == "consultas ambulatoriais"
-    assert by_label["outros: material"] == by_label["outros"] == "servicos complementares"
+    assert by_label["outros: medicamento"] == "medicamentos" and by_label["outros: material"] == "materiais"
+    assert by_label["outros"] == by_label["outros: taxa"] == by_label["outros: servico complementar"] == \
+        "servicos complementares"
     assert by_label["cirurgia e procedimentos"] == "cirurgias" and by_label["biopsia"] == "exames laboratoriais"
     assert label_category(pd.Series(["rotulo novo", None]), rules.LABEL_CATEGORIES).isna().all()
 
@@ -148,7 +193,7 @@ def test_category_column_without_reprocessing(cost, base_cost):
     p1 = cost.patient_items(1).set_index("procedimento")
     assert list(cost.patient_items(1).columns).index("categoria") == list(cost.patient_items(1).columns).index("rotulo") + 1
     assert p1.loc["TOMOGRAFIA DE TORAX", "categoria"] == "exames de imagem"
-    assert p1.loc["SERINGA DESCARTAVEL 10 ML", "categoria"] == "servicos complementares"   # outros: material
+    assert p1.loc["SERINGA DESCARTAVEL 10 ML", "categoria"] == "materiais"   # outros: material
     assert cost.manifest["categorias_rotulo"]["exames de imagem"][0] == "tomografia"
 
     changed = {**base_cost.label_categories, "tomografia": ["tomografia"],

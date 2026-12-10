@@ -36,6 +36,7 @@ poetry run python src/processing/main.py clinical quality                  # o q
 poetry run python src/processing/main.py clinical app                      # app clínico (Streamlit)
 poetry run python src/processing/main.py cost process                      # mesmas opções do clinical
 poetry run python src/processing/main.py cost categories                   # refaz só a coluna categoria (rápido)
+poetry run python src/processing/main.py cost series                       # refaz só as séries, com a inflação (rápido)
 poetry run python src/processing/main.py clinical categories               # o mesmo nos eventos
 poetry run python src/processing/main.py impact categories                 # o mesmo em procedimentos.parquet do impacto
 poetry run python src/processing/main.py cost quality
@@ -47,9 +48,12 @@ poetry run pytest                                                           # te
 - `process` é **retomável** (mês já feito é pulado).
 - `--patients-only` refaz só pacientes, detalhes e (no custo) as séries a partir das linhas já
   gravadas — basta quando mudam regras de câncer (DRG/CID) ou o formato dessas tabelas.
-- `categories` (clinical, cost e impact) refaz só a coluna `categoria` (os 8 grupos de grupos dos
+- `categories` (clinical, cost e impact) refaz só a coluna `categoria` (os 10 grupos de grupos dos
   rótulos, `LABEL_CATEGORIES` em `rules.py`). Basta quando mudam as categorias: não lê as views. O
   `process` completo também grava a coluna.
+- `cost series` refaz só as séries de custo a partir dos procedimentos e pacientes já gravados, com o
+  `custo_corrigido` (a inflação, `INFLATION_INDEX` e `INFLATION_BASE_MONTH` em `rules.py`). Basta quando
+  muda a inflação: não lê as views. O `process` completo e o `--patients-only` também gravam as séries.
 - `--force` reprocessa tudo — obrigatório quando mudam as regras das linhas (rótulos, tipos de item,
   padrões oncológicos, período).
 

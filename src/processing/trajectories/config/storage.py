@@ -17,7 +17,8 @@ gravados no servidor: ficam em português.
       series/                       só cost: diario/, mensal/ e anual/ (bucket=BB.parquet, 1 linha
                                     por paciente e período; bottom-up: mensal = soma do diário, anual
                                     = soma do mensal) e por_cancer_mensal/_anual.parquet (todos os
-                                    pacientes de cada câncer somados)
+                                    pacientes de cada câncer somados); inflacao.parquet (o fator de
+                                    cada mês usado em custo_corrigido)
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,7 +64,9 @@ ITEM_COLUMNS = {"eventos": EVENT_COLUMNS, "procedimentos": PROCEDURE_COLUMNS}
 PERIOD_COLUMN = {"day": "dia", "month": "mes", "year": "ano"}
 PERIOD_FOLDER = {"day": "diario", "month": "mensal", "year": "anual"}
 BY_CANCER_PERIODS = ("month", "year")
-SERIES_MEASURES = ["custo", "custo_oncologico", "n_procedimentos", "n_sem_valor"]
+# `custo_corrigido` (custo com a inflação) não muda a FORMAT_VERSION: processamentos antigos ganham a
+# coluna com `main.py cost series`, que refaz só as séries.
+SERIES_MEASURES = ["custo", "custo_corrigido", "custo_oncologico", "n_procedimentos", "n_sem_valor"]
 SERIES_COLUMNS = {p: ["id_pessoa", c, *SERIES_MEASURES] for p, c in PERIOD_COLUMN.items()}
 COST_BY_CANCER_COLUMNS = {p: ["cancer", PERIOD_COLUMN[p], *SERIES_MEASURES, "n_pacientes"] for p in BY_CANCER_PERIODS}
 
@@ -145,6 +148,10 @@ class OutputLayout:
 
     def cost_by_cancer(self, period):
         return self.root / "series" / f"por_cancer_{PERIOD_FOLDER[period]}.parquet"
+
+    @property
+    def inflation(self):
+        return self.root / "series" / "inflacao.parquet"
 
     def items_bucket(self, b):
         return self.items_dir / f"bucket={int(b):02d}.parquet"

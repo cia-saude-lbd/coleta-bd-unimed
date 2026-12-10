@@ -297,7 +297,7 @@ diagnóstico**: que atendimentos eles tiveram, período a período, até o event
 #### Controles
 | Controle | O que faz |
 |---|---|
-| **Mostrar por** | **rótulo** (cada tipo de evento) ou **categoria** (os rótulos juntados nos 8 grupos de grupos: consultas ambulatoriais, exames laboratoriais, exames de imagem, procedimentos oncologicos, internacao, cirurgias, outros exames e servicos complementares). Por categoria, os filtros, o "esconder" e as tabelas também são por categoria. Por rótulo, as tabelas e a dica de cada caixa mostram a categoria do rótulo |
+| **Mostrar por** | **rótulo** (cada tipo de evento) ou **categoria** (os rótulos juntados nos 10 grupos de grupos: consultas ambulatoriais, exames laboratoriais, exames de imagem, procedimentos oncologicos, internacao, cirurgias, outros exames, servicos complementares, medicamentos e materiais). Por categoria, os filtros, o "esconder" e as tabelas também são por categoria. Por rótulo, as tabelas e a dica de cada caixa mostram a categoria do rótulo |
 | **Câncer** | Só pacientes de um tipo (pulmão, próstata, colorretal) ou todos |
 | **Eventos por janela** | Quantos eventos aparecem com caixa própria em cada coluna (e em cada tabela) |
 | **Esconder eventos do Sankey** | Tira eventos muito comuns (ex.: "outros: servico complementar", hemograma) para os outros aparecerem |

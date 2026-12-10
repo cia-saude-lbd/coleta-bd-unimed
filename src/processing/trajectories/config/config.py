@@ -98,6 +98,9 @@ class Config:
     hospitalization_gap_days: int = rules.HOSPITALIZATION_GAP_DAYS
     hospitalization_window_months: int = rules.HOSPITALIZATION_WINDOW_MONTHS
     label_categories: dict = field(default_factory=lambda: dict(rules.LABEL_CATEGORIES))
+    # Inflação do custo (só cost): fora da assinatura; gravada em series/inflacao.parquet (`main.py cost series`).
+    inflation_index: str = rules.INFLATION_INDEX
+    inflation_base_month: str = rules.INFLATION_BASE_MONTH
 
     # Regras do impact (fora da assinatura do clinical e do cost: mudar estas não reprocessa os dois).
     IMPACT_FIELDS: ClassVar[tuple] = ("hospitalization_locations", "hospitalization_gap_days",
