@@ -1,0 +1,288 @@
+"""Tabela de pacientes (1 linha por paciente), igual nos dois processamentos: resumo das linhas
+(eventos ou procedimentos) + pessoa, DRG, CID e comorbidades + câncer e sentinela
+(regras e grupos em cancer.py)."""
+import shutil
+
+import pandas as pd
+
+from trajectories.config.storage import DETAIL_VIEWS, ROWS_PER_BLOCK
+from trajectories.core.build.cancer import (OTHER, CidCancerClassifier, DrgCancerClassifier, SentinelDetector,
+                                            norm_cid)
+from trajectories.core.build.comorbidities import ComorbidityBuilder
+from trajectories.core.build.quality import clear_placeholders, ints
+from trajectories.core.log import log
+
+
+class Dimension:
+    view = ""
+    columns = []
+
+    def __init__(self, source, report):
+        self.source, self.report = source, report
+
+    def read(self, columns=None):
+        if not self.source.exists(self.view):
+            self.report.add(f"{self.view}_ausente", 1)
+            return None
+        df = self.source.read_view(self.view, columns or self.columns)
+        self.report.add(f"{self.view}_linhas_lidas", len(df))
+        return df
+
+    def per_person(self, df):
+        df = df.copy()
+        df["id_pessoa"] = ints(df["id_pessoa"])
+        ok = df["id_pessoa"].notna() & (df["id_pessoa"] > 0)
+        self.report.add(f"{self.view}_chave_invalida", int((~ok).sum()))
+        df = df[ok.to_numpy(dtype=bool)]
+        df["id_pessoa"] = df["id_pessoa"].astype("int64")
+        return df
+
+    def build(self):
+        """1 linha por id_pessoa, ou None se a view não existir."""
+        raise NotImplementedError
+
+
+RENAME = {"cod_tipo_sexo": "sexo", "dat_nascimento": "data_nascimento",
+          "dsc_titularidade": "titularidade", "cod_tipo_produto": "produto",
+          "dat_inclusao_cliente": "data_inclusao", "dat_exclusao_cliente": "data_exclusao",
+          "ind_cliente_assistencial": "cliente_assistencial"}
+
+
+class PersonDimension(Dimension):
+    view = "pessoa"
+    columns = ["id_pessoa"] + list(RENAME)
+
+    def build(self):
+        df = self.read()
+        if df is None:
+            return None
+        df = self.per_person(clear_placeholders(df))
+        # A view repete a pessoa (mesmo contrato e carteirinha) como TITULAR e como DEPENDENTE:
+        # em vez de escolher uma ao acaso, titularidade lista todas ("DEPENDENTE | TITULAR").
+        holder = (df.dropna(subset=["dsc_titularidade"]).drop_duplicates(["id_pessoa", "dsc_titularidade"])
+                  .sort_values(["id_pessoa", "dsc_titularidade"]).groupby("id_pessoa")["dsc_titularidade"])
+        self.report.add("pessoa_titularidade_ambigua", int((holder.size() > 1).sum()))
+        holder = holder.agg(" | ".join)
+        df = df.sort_values("dat_inclusao_cliente", kind="stable", na_position="first")
+        before = len(df)
+        df = df.drop_duplicates("id_pessoa", keep="last")        # inclusão mais recente
+        self.report.add("pessoa_linhas_colapsadas", before - len(df))
+        df["dsc_titularidade"] = df["id_pessoa"].map(holder).astype("string")
+        df = df.rename(columns=RENAME)
+        for c in ("data_nascimento", "data_inclusao", "data_exclusao"):
+            if c in df:
+                df[c] = pd.to_datetime(df[c], errors="coerce")
+        return self.report.drop_columns(self.view, df, keep=("id_pessoa",))
+
+
+class DrgDimension(Dimension):
+    view = "drg"
+    columns = ["id_pessoa", "dsc_drg_brasil", "dsc_drg_refinado", "qtd_dias_permanencia_real"]
+
+    def __init__(self, source, report, classifier):
+        super().__init__(source, report)
+        self.classifier = classifier
+
+    def build(self):
+        df = self.read()
+        if df is None:
+            return None
+        df = self.per_person(clear_placeholders(df, minus_one_numeric=("qtd_dias_permanencia_real",)))
+        flags = self.classifier.flag(df)
+        df = pd.concat([df, flags], axis=1)
+        days = pd.to_numeric(df["qtd_dias_permanencia_real"], errors="coerce")
+        df["_days"] = days.where(days >= 0)
+        g = df.groupby("id_pessoa")
+        out = pd.DataFrame({"n_internacoes_drg": g.size(),
+                            "dias_internacao_total": g["_days"].sum(min_count=1)})
+        mode = (df.dropna(subset=["dsc_drg_brasil"])
+                .groupby(["id_pessoa", "dsc_drg_brasil"]).size().rename("n").reset_index()
+                .sort_values(["id_pessoa", "n"], ascending=[True, False], kind="stable")
+                .drop_duplicates("id_pessoa").set_index("id_pessoa")["dsc_drg_brasil"])
+        out["drg_mais_frequente"] = mode.astype("string")
+        for c in flags.columns:
+            out[c] = g[c].any()
+        return out.reset_index()
+
+
+class CidDimension(Dimension):
+    """CID (id_diag_cid) das views de utilização (cfg.cid_views), mês a mês e só 3 colunas ->
+    por paciente: data do 1º CID de cada câncer (cid_<type>_data), o código desse 1º CID
+    (cid_codigo) e se há CID de outra neoplasia, metástase incluída (cid_outro_cancer)."""
+    view = "cid"
+    COLUMNS = ["id_pessoa_cliente", "dat_atendimento", "id_diag_cid"]
+
+    def __init__(self, source, report, classifier, cfg):
+        super().__init__(source, report)
+        self.classifier, self.cfg = classifier, cfg
+        self.start = pd.Timestamp(cfg.start_date)
+        self.end = pd.Timestamp(cfg.end_date) + pd.Timedelta(days=1)
+
+    def _months(self, view):
+        start, end = self.cfg.start_date[:7], f"{int(self.cfg.end_date[:4]) + 1}-12"
+        return [m for m in self.source.months(view) if start <= m <= end]
+
+    def _rows_with_cid(self):
+        for view in self.cfg.cid_views:
+            if not self.source.exists(view) or "id_diag_cid" not in self.source.columns(view):
+                self.report.add(f"cid_{view}_ausente", 1)
+                continue
+            months = self._months(view)
+            for i, ym in enumerate(months, 1):
+                df = self.source.read_month(view, ym, self.COLUMNS)
+                log(f"cid {view} {ym} ({i}/{len(months)}): {len(df):,} rows")
+                kind = self.classifier.type(df["id_diag_cid"])
+                m = kind.notna().to_numpy(dtype=bool)
+                if not m.any():
+                    continue
+                d = pd.DataFrame({"id_pessoa": ints(df.loc[m, "id_pessoa_cliente"]),
+                                  "data": pd.to_datetime(df.loc[m, "dat_atendimento"], errors="coerce").dt.normalize(),
+                                  "tipo": kind[m], "cid": norm_cid(df.loc[m, "id_diag_cid"])})
+                ok = d["id_pessoa"].notna() & (d["id_pessoa"] > 0) & (d["data"] >= self.start) & (d["data"] < self.end)
+                yield d[ok.to_numpy(dtype=bool)]
+
+    def build(self):
+        parts = [d for d in self._rows_with_cid() if len(d)]
+        if not parts:
+            return None
+        d = pd.concat(parts, ignore_index=True)
+        d["id_pessoa"] = d["id_pessoa"].astype("int64")
+        self.report.add("cid_linhas_cancer", len(d))
+        first = d.sort_values(["id_pessoa", "data", "cid"], kind="stable").drop_duplicates(["id_pessoa", "tipo"])
+        of_3 = first[first["tipo"] != OTHER]
+        out = (of_3.pivot(index="id_pessoa", columns="tipo", values="data")
+               .reindex(index=sorted(d["id_pessoa"].unique()), columns=self.classifier.types))
+        out.columns = [f"cid_{t}_data" for t in out.columns]
+        out["cid_codigo"] = (of_3.sort_values(["id_pessoa", "data"], kind="stable").drop_duplicates("id_pessoa")
+                             .set_index("id_pessoa")["cid"])
+        out["cid_outro_cancer"] = out.index.isin(d.loc[d["tipo"] == OTHER, "id_pessoa"])
+        self.report.add("cid_pacientes_cancer", int(out[[c for c in out if c.endswith("_data")]].notna()
+                                                    .any(axis=1).sum()))
+        return out.rename_axis("id_pessoa").reset_index()
+
+
+class ComorbidityDimension(Dimension):
+    """A view mistura comorbidades (dsc_origem = RCS: dsc_comorbidade + dat_evento) com programas de
+    cuidado (dsc_origem = CUIDADO: só codigo/atributos, sem comorbidade). Só as primeiras contam."""
+    view = "comorbidades"
+
+    def _descriptor(self):
+        cols = self.source.columns(self.view)
+        if "dsc_comorbidade" in cols:
+            return "dsc_comorbidade"
+        return (next((c for c in cols if c.startswith("dsc_")), None)
+                or next((c for c in cols if c.startswith("cod_")), None))
+
+    def build(self):
+        if not self.source.exists(self.view):
+            self.report.add(f"{self.view}_ausente", 1)
+            return None
+        desc = self._descriptor()
+        df = self.read(["id_pessoa"] + ([desc] if desc else []))
+        if df is None or df.empty:
+            self.report.add(f"{self.view}_vazia", 1)
+            return None
+        df = self.per_person(clear_placeholders(df))
+        if not desc:
+            return pd.DataFrame({"n_comorbidades": df.groupby("id_pessoa").size()}).reset_index()
+        # linha sem comorbidade ("NAO SE APLICA" -> nulo) é programa de cuidado e não conta
+        com = df.dropna(subset=[desc]).astype({desc: "string"})
+        self.report.add(f"{self.view}_linhas_sem_comorbidade", len(df) - len(com))
+        com = com.drop_duplicates(["id_pessoa", desc]).sort_values(["id_pessoa", desc])
+        g = com.groupby("id_pessoa")[desc]
+        out = pd.DataFrame({"n_comorbidades": g.size(), "comorbidades": g.agg("; ".join).astype("string")})
+        return out.reset_index()
+
+
+class PatientBuilder:
+    def __init__(self, source, cfg, report):
+        self.report = report
+        self.classifier = DrgCancerClassifier(cfg)
+        self.dim_drg = DrgDimension(source, report, self.classifier)
+        self.dim_cid = CidDimension(source, report, CidCancerClassifier(cfg), cfg)
+        self.dim_others = {"pessoa": PersonDimension(source, report),
+                           "comorbidades": ComorbidityDimension(source, report)}
+
+    @staticmethod
+    def _base(summary, n_items, drg, cid, types):
+        """Quem tem linhas + quem tem DRG ou CID de um dos 3 cânceres sem linhas (para não perdê-los).
+        Paciente com DRG e CID entra só uma vez."""
+        base = summary.copy()
+        extras = []
+        if drg is not None:
+            flags = [f"drg_{t}" for t in types]          # não drg_mais_frequente (texto)
+            extras.append(drg.loc[drg[flags].any(axis=1), ["id_pessoa"]])
+        if cid is not None:
+            dates = [f"cid_{t}_data" for t in types]
+            extras.append(cid.loc[cid[dates].notna().any(axis=1), ["id_pessoa"]])
+        for ids in extras:
+            base = pd.concat([base, ids[~ids["id_pessoa"].isin(base["id_pessoa"])]], ignore_index=True)
+        base["id_pessoa"] = base["id_pessoa"].astype("int64")
+        base[n_items] = base[n_items].fillna(0).astype("int64")
+        return base
+
+    def _join(self, base, name, table):
+        if table is None:
+            return base
+        base = base.merge(table, on="id_pessoa", how="left")
+        missing = base[table.columns.drop("id_pessoa")].isna().all(axis=1)
+        self.report.add(f"pacientes_sem_{name}", int(missing.sum()))
+        return base
+
+    def build(self, summary, n_items="n_eventos"):
+        log("patients: drg")
+        drg = self.dim_drg.build()
+        log("patients: cid (requisitante and executante, month by month)")
+        cid = self.dim_cid.build()
+        base = self._base(summary, n_items, drg, cid, self.classifier.types)
+        log("patients: pessoa")
+        base = self._join(base, "pessoa", self.dim_others["pessoa"].build())
+        base = self._join(base, "drg", drg)
+        base = self._join(base, "cid", cid)
+        if "cid_outro_cancer" in base:
+            base["cid_outro_cancer"] = base["cid_outro_cancer"].fillna(False).astype(bool)
+        log("patients: comorbidades")
+        base = self._join(base, "comorbidades", self.dim_others["comorbidades"].build())
+        if "n_comorbidades" in base:
+            base["n_comorbidades"] = base["n_comorbidades"].fillna(0).astype("int64")
+
+        pat = SentinelDetector(self.classifier.types).apply(base)
+        if "data_nascimento" in pat:
+            # anos completos: o aniversário só conta no dia (83 anos e 5 meses = 83)
+            birth, sent = pat["data_nascimento"], pat["sentinela_data"]
+            before = (birth.dt.month > sent.dt.month) | ((birth.dt.month == sent.dt.month) & (birth.dt.day > sent.dt.day))
+            pat["idade_no_sentinela"] = (sent.dt.year - birth.dt.year - before.astype(int)).astype("Int64")
+        for g, n in pat["grupo"].value_counts().items():
+            self.report.add(f"grupo_{g}", n)
+        return pat.sort_values("id_pessoa").reset_index(drop=True)
+
+
+def _detail_tables(view, df):
+    """Linhas da view -> {nome da tabela em detalhes/: tabela}. pessoa e drg vão como vieram;
+    comorbidades vira duas tabelas limpas (comorbidades e programas)."""
+    return ComorbidityBuilder().tables(df) if view == "comorbidades" else {view: df}
+
+
+def write_details(source, layout, n_buckets, report):
+    """Tabelas de detalhe de cada paciente, particionadas por paciente (como os eventos), para que
+    consultar um paciente leia só o bucket dele."""
+    # apaga tudo antes, inclusive tabelas que deixaram de existir (ex.: endereco)
+    shutil.rmtree(layout.details_dir, ignore_errors=True)
+    for view in DETAIL_VIEWS:
+        if not source.exists(view):
+            continue
+        for name, df in source.chunks(view):
+            log(f"details: {view} {name}: {len(df):,} rows")
+            if df.empty or "id_pessoa" not in df:
+                continue
+            df = clear_placeholders(df)
+            df["id_pessoa"] = ints(df["id_pessoa"])
+            df = df[(df["id_pessoa"].notna() & (df["id_pessoa"] > 0)).to_numpy(dtype=bool)]
+            df["id_pessoa"] = df["id_pessoa"].astype("int64")
+            for table_name, table in _detail_tables(view, df).items():
+                for b, part in table.groupby(table["id_pessoa"] % n_buckets):
+                    folder = layout.detail_bucket(table_name, b)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    part.sort_values("id_pessoa", kind="stable").to_parquet(
+                        folder / f"{name}.parquet", index=False, row_group_size=ROWS_PER_BLOCK)
+                report.add(f"detalhe_{table_name}_linhas", len(table))
