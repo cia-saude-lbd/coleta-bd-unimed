@@ -52,6 +52,8 @@ mesmas regras de limpeza e de identificação dos pacientes com câncer (pulmão
   descrição. Os grupos são do projeto, não existem nas views.
 - **Custo:** `vlr_unid_proced × qtd_producao_item`, corrigido pela inflação (IPCA, base jan/2015). O valor
   original fica em `custo_tabela`. Itens sem valor (-1) ficam fora da soma: nada é estimado.
+- **Medicamentos e materiais:** vêm sem valor (-1) na requisitante. Procuramos o custo deles também na
+  executante, mas lá também vêm sem valor (`src/analysis/06_preco_executante.ipynb`).
 
 Como rodar: `src/processing/README.md`.
 
