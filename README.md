@@ -42,8 +42,8 @@ mesmas regras de limpeza e de identificação dos pacientes com câncer (pulmão
 
 | Processamento | Lê | O que gera |
 |---|---|---|
-| clínico | requisitante | os eventos de cada paciente ao longo do tempo |
-| custo | requisitante (todas as linhas) | o custo de cada paciente por dia, mês e ano |
+| clínico | requisitante; executante só para o CID | os eventos de cada paciente ao longo do tempo |
+| custo | requisitante (todas as linhas); executante só para o CID | o custo de cada paciente por dia, mês e ano |
 | impacto | custo + recebedor | o custo de cada prestador (profissional e instituição), no geral e na internação |
 
 - **Câncer:** reconhecido pelo DRG (view `drg`) e pelo CID (coluna `id_diag_cid` da requisitante e da
