@@ -62,6 +62,6 @@ Como rodar: `src/processing/README.md`.
 | `src/extraction/Coleta_Dados_Unimed_BH.ipynb` | a coleta |
 | `src/extraction/extra/` | contagens feitas no Athena antes do download, recoleta da executante e a primeira exploração das views |
 | `src/analysis/` | inventário, qualidade dos dados, pacientes com câncer, grupos de procedimentos e preço unitário |
-| `src/processing/RELATORIO_COLETA_PROCESSAMENTO.md` | como os dados foram limpos e como os pacientes com câncer foram identificados |
+| `docs/RELATORIO_COLETA_PROCESSAMENTO.md` | como os dados foram limpos e como os pacientes com câncer foram identificados |
 | `src/processing/DADOS_*.md` | o que tem em cada tabela gerada |
 | `docs/` | tutoriais de consulta dos dados processados e as tarefas de previsão |
