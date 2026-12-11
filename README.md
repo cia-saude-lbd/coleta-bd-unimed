@@ -57,7 +57,7 @@ mesmas regras de limpeza e de identificação dos pacientes com câncer (pulmão
 
 Como rodar: `src/processing/README.md`.
 
-## Onde está cada coisa
+## Onde se encontra cada etapa
 
 | Onde | O que tem |
 |---|---|
