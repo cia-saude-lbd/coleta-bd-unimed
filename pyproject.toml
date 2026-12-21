@@ -49,6 +49,16 @@ bertopic = ">=0.16"
 umap-learn = ">=0.5"
 hdbscan = ">=0.8.33"
 
+# Preços públicos de medicamentos e materiais (python main.py cost prices).   poetry install --with prices
+# Lê as planilhas da CMED (.xls/.xlsx), da TUSS e do BPS e liga as descrições por TF-IDF.
+[tool.poetry.group.prices]
+optional = true
+
+[tool.poetry.group.prices.dependencies]
+openpyxl = ">=3.1"
+xlrd = ">=2.0"
+scikit-learn = ">=1.4"
+
 [tool.pytest.ini_options]
 testpaths = ["src/processing/tests"]
 

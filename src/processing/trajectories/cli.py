@@ -13,6 +13,7 @@
     python main.py cost app
     python main.py cost categories                    # refaz só a coluna categoria dos procedimentos
     python main.py cost inflation                     # refaz só o custo corrigido pela inflação (e as séries)
+    python main.py cost prices [--sources-only]       # preço público de cada código de medicamento e material
     python main.py cost embeddings [--model minilm mpnet e5 bge-m3 tfidf] [--clustering kmeans bertopic]  # padrão: os dois
                                    [--clusters 30] [--min-topic-size 30] [--topics N]
                                       # mapas 2D dos procedimentos (1 por modelo x agrupamento)
@@ -33,6 +34,7 @@ from trajectories.domains.clinical.pipeline import ClinicalPipeline
 from trajectories.config.config import Config
 from trajectories.config.rules import in_group_order
 from trajectories.core.query.repository import TrajectoryRepository
+from trajectories.domains.cost.build.drug_prices.price_table import write_public_prices
 from trajectories.domains.cost.build.embeddings import (CLUSTERINGS, DEFAULT_CLUSTERINGS, DEFAULT_CLUSTERS,
                                                         DEFAULT_MIN_TOPIC_SIZE, DEFAULT_MODEL, EMBEDDING_MODELS,
                                                         TFIDF, write_procedure_embeddings)
@@ -82,6 +84,17 @@ def cmd_inflation(a):
     print(json.dumps({**manifest["inflacao"],
                       f"fator_{first['mes']:%Y-%m}": round(float(first["fator"]), 4),
                       f"fator_{last['mes']:%Y-%m}": round(float(last["fator"]), 4)}, indent=2, ensure_ascii=False))
+
+
+def cmd_prices(a):
+    cfg = _config(a)
+    repo = TrajectoryRepository(cfg.output)
+    manifest, cov = write_public_prices(repo.layout, repo.n_buckets, cfg.inflation_index, cfg.inflation_base_month,
+                                        sources_only=a.sources_only, force_sources=a.force_sources)
+    if cov is None:
+        print(json.dumps(manifest["fontes"], indent=2, ensure_ascii=False))
+    else:
+        print(cov.to_string(index=False))
 
 
 def cmd_quality(a):
@@ -171,6 +184,14 @@ def main(argv=None):
                               help="rewrites only the inflation-corrected cost (custo) of the saved procedures, "
                                    "the patients' total and the series (fast)")
             p.set_defaults(f=cmd_inflation)
+
+            p = sp.add_parser("prices", parents=[common],
+                              help="public prices (CMED, TUSS, BPS) for each medicine and material code "
+                                   "(needs poetry install --with prices); does not change the procedures")
+            p.add_argument("--sources-only", action="store_true",
+                           help="only downloads and normalizes the sources (precos_publicos/fontes/)")
+            p.add_argument("--force-sources", action="store_true", help="rebuilds the sources from the downloads")
+            p.set_defaults(f=cmd_prices)
 
             p = sp.add_parser("embeddings", parents=[common],
                               help="procedure embeddings: clusters and 2D map (needs poetry install --with embeddings)")

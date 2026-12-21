@@ -233,6 +233,59 @@ porque o custo tem mais tipos de item. Por isso a `sentinela_data` pode diferir 
 
 ---
 
+## 6.1. Preços públicos de medicamentos e materiais (em construção)
+
+Como a Unimed ainda não passou o valor de medicamentos e materiais, buscamos preços em fontes públicas.
+O resultado é uma tabela com **1 linha por código**. Ela **ainda não entra no `custo`**: a forma de
+imputar depende das decisões abaixo.
+
+```bash
+poetry install --with prices
+poetry run python src/processing/main.py cost prices                  # fontes + preço de cada código
+poetry run python src/processing/main.py cost prices --sources-only   # só baixa e organiza as fontes
+```
+
+```
+custos/precos_publicos/
+├── _downloads/                 planilhas baixadas (a TUSS é um zip de ~420 MB)
+├── fontes/cmed.parquet         CMED/Anvisa, jun/2025: o teto de preço de cada apresentação (PF e PMC, ICMS 18%)
+├── fontes/tuss20.parquet       TUSS 20 da ANS: código TUSS -> registro na Anvisa
+├── fontes/bps.parquet          Banco de Preços em Saúde, 2023–2024: compras públicas, com a descrição do CATMAT
+├── precos_por_codigo.parquet   o preço unitário de cada código de medicamento e material
+└── manifesto.json              as fontes e a cobertura
+```
+
+Sem internet no servidor, rode o `--sources-only` numa máquina com internet e copie a pasta `fontes/`.
+
+O código fica em [trajectories/domains/cost/build/drug_prices/](trajectories/domains/cost/build/drug_prices/):
+
+| Arquivo | O que faz |
+|---|---|
+| `sources.py` | baixa a CMED, a TUSS 20 e o BPS e grava `fontes/` |
+| `parsing.py` | lê as descrições: substância, dose, via, medida da unidade, tamanho da embalagem |
+| `matching.py` | liga cada código a um preço (as regras abaixo) |
+| `price_table.py` | o comando `cost prices`: lê os códigos da base e grava a tabela e o manifesto |
+
+Cada código ganha o preço pela 1ª regra que funcionar:
+
+| `fonte` | Como |
+|---|---|
+| `cmed_registro` | o código é da TUSS 20 e a descrição bate com o termo; o registro leva à apresentação da CMED |
+| `cmed_nome` | a descrição genérica ("DIPIRONA 500MG/ML SOL INJ AMP 2ML") vira substância + dose + via; o preço é a mediana das apresentações da CMED iguais |
+| `bps` | a descrição do CATMAT mais parecida (TF-IDF), com o mesmo item, os mesmos números e uma unidade que converte |
+
+- O preço é o de **1 unidade como a Unimed descreve o item**: 1 ampola, 1 comprimido, ou a medida do
+  "(CADA 1 MILILITRO)" e do "(CADA 2 UNIDADES)". O preço da embalagem da CMED é dividido pelo nº de
+  unidades ou pelo volume.
+- Da CMED usamos o **PF** (preço fábrica): ele existe para todos, e o PMC não existe para os de uso
+  hospitalar. São **tetos**: o preço pago de fato costuma ser menor, sobretudo nos genéricos.
+- `preco_tabela` é o preço levado ao mês-base da inflação (01/2015), na mesma escala do `custo_tabela`.
+- Os códigos de material 905xxxxx são da Unimed e usam a mesma faixa de números da TUSS 20. Por isso o
+  código só vale quando a descrição bate.
+- O que fica sem preço tem `motivo_sem_preco`.
+
+---
+
 ## 7. Como ler (Python + pandas)
 
 ```python
