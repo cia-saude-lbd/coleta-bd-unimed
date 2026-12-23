@@ -68,6 +68,35 @@ def _write(df, folder):
     df.to_parquet(folder / "arquivo_sem_extensao", index=False)   # como o UNLOAD
 
 
+def sample_imputation_inputs(cfg, request):
+    """A executante e a tabela de preços da imputação de exemplo (depois do `cost process` de base_cost;
+    request = o id_solic da carboplatina do paciente 2). Carboplatina: 3 linhas na executante (2 + 1 - 1 de
+    estorno = 2 unidades); seringa (paciente 1): sem solicitação na executante, fica fora; filgrastim: só na
+    executante."""
+    views = cfg.views_base
+    executante = [
+        _exec(2, "2020-01-20", "90000001", "CARBOPLATINA 450MG", "MEDICAMENTO", qty=2, value=-1, request=request),
+        _exec(2, "2020-01-21", "90000001", "CARBOPLATINA 450MG", "MEDICAMENTO", qty=1, value=-1, request=request),
+        _exec(2, "2020-01-22", "90000001", "CARBOPLATINA 450MG", "MEDICAMENTO", qty=-1, value=-1, request=request,
+              record="CE"),                                                                 # estorno
+        _exec(1, "2020-01-10", "70000001", "SERINGA DESCARTAVEL 10 ML", "MATERIAL", qty=4, value=-1,
+              request=-1),                                                                  # sem solicitação
+        _exec(2, "2020-01-20", "90000002", "FILGRASTIM 300MCG", "MEDICAMENTO", qty=3, value=-1,
+              request=987654),                                                              # só na executante
+    ]
+    for f in (views / "executante" / "competencia_mes=2020-01").iterdir():
+        f.unlink()
+    _write(pd.DataFrame(executante), views / "executante" / "competencia_mes=2020-01")
+    prices = cfg.output / "precos_publicos"
+    prices.mkdir(parents=True)
+    pd.DataFrame({"cod_prod_med": ["90000001", "70000001", "90000002"],
+                  "tipo": ["MEDICAMENTO", "MATERIAL", "MEDICAMENTO"],
+                  "procedimento": ["CARBOPLATINA (QUIMIOTERAPIA)", "SERINGA DESCARTAVEL 10 ML", "FILGRASTIM 300MCG"],
+                  "fonte": ["cmed_nome", "bps", "cmed_registro"],
+                  "medida": ["1 UNIDADE"] * 3,
+                  "preco_tabela": [100.0, 2.5, 50.0]}).to_parquet(prices / "precos_por_codigo.parquet", index=False)
+
+
 @pytest.fixture
 def base(tmp_path):
     v = tmp_path / "views"

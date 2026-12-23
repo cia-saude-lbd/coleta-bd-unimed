@@ -40,8 +40,9 @@ from trajectories.domains.cost.build.drug_prices.price_table import OUTPUT, PRIC
 from trajectories.domains.cost.build.drug_prices.quantities import ITEM_TYPES, KEY
 from trajectories.domains.cost.build.inflation import FROM_EXECUTANTE, IMPUTED, TABLE_PRICE, month_factor
 
+IMPUTATION_KEY = "imputacao_med_mat"  # no manifesto do processamento: o resumo da imputação (o app lê)
 PRICE_KEY = ["cod_prod_med", "tipo"]
-MIN_ML = 5                             # a partir daí o frasco pode ser cobrado em fração (mL, gota)
+MIN_ML = 5                            # a partir daí o frasco pode ser cobrado em fração (mL, gota)
 MIN_G = 10                             # a partir daí a bisnaga/pote pode ser cobrada em fração (grama)
 GRAMS_RE = re.compile(r"(?:\bX|\b(?:TB|BG|BISNAGAS?|POTE|FR))\s*(\d+(?:\.\d+)?)\s*G\b")
 UI_RE = re.compile(r"\bUI\b")

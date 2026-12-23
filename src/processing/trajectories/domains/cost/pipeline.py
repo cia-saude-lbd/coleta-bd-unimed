@@ -15,10 +15,10 @@ import pandas as pd
 
 from trajectories.config.storage import PROCEDURE_SUMMARY_COLUMNS, ROWS_PER_BLOCK
 from trajectories.core.pipeline import PipelineBase, log
-from trajectories.domains.cost.build.drug_prices.imputation import (UNLINKED_WARNING, coverage,
-                                                                executante_only, fractional_codes, impute,
-                                                                lines_with_codes, load_prices, price_series,
-                                                                unlinked_summary)
+from trajectories.domains.cost.build.drug_prices.imputation import (IMPUTATION_KEY, UNLINKED_WARNING,
+                                                                coverage, executante_only, fractional_codes,
+                                                                impute, lines_with_codes, load_prices,
+                                                                price_series, unlinked_summary)
 from trajectories.domains.cost.build.drug_prices.price_table import PRICES_FOLDER
 from trajectories.domains.cost.build.drug_prices.quantities import QuantityStore
 from trajectories.domains.cost.build.inflation import IMPUTED, add_inflation, inflation_table
@@ -26,7 +26,6 @@ from trajectories.domains.cost.build.procedures import SOURCE_COLUMNS, Procedure
 from trajectories.domains.cost.build.series import write_series
 
 INFLATION_KEY = "inflacao"           # no manifesto: a inflação aplicada no custo dos procedimentos
-IMPUTATION_KEY = "imputacao_med_mat"  # no manifesto: o resumo da imputação de medicamento e material
 
 
 def _records(df):

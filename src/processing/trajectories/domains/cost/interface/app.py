@@ -7,6 +7,8 @@ Seção PP2 (impacto dos prestadores; lê o processamento de impacto, IMPACTOS_P
 Variabilidade entre prestadores, Prestador x procedimento e Sankey de prestadores.
 Aba Grupos de procedimentos (fora das seções: serve às duas): mapa 2D dos códigos de procedimento pela
 descrição (grupos do modelo e, embaixo, as categorias das regras), se `main.py cost embeddings` foi rodado.
+Aba Medicamentos e materiais (fora das seções): o resultado da imputação do custo deles (`cost prices` e
+`cost impute`): quanto ganhou custo, por tipo e ano, o que ficou FORA, os fracionados e o preço de cada código.
 Aba Limpeza dos dados: o que foi descartado no processamento.
 
 Tudo vem pronto de series/ (gravado no processamento); o app só lê. Cada aba é um fragment e
@@ -50,6 +52,7 @@ from trajectories.domains.cost.query.repository import PERIOD_LABEL, CostReposit
 from trajectories.config.storage import BY_CANCER_PERIODS, PERIOD_COLUMN  # noqa: E402
 from trajectories.domains.impact.interface import tabs as impact_tabs  # noqa: E402
 from trajectories.domains.cost.interface import embeddings as embeddings_tab  # noqa: E402
+from trajectories.domains.cost.interface import drug_prices as drug_prices_tab  # noqa: E402
 
 st.set_page_config(page_title="Custo", layout="wide")
 LIST_LIMIT = 1000          # a lista de seleção mostra só os N pacientes de maior custo
@@ -127,7 +130,10 @@ except FileNotFoundError as e:
     st.stop()
 
 man = repo.manifest
+IMPUTED = repo.has_imputation          # medicamento e material com custo imputado (`cost impute`)
 st.sidebar.caption(f"Processado em {man['gerado_em']} · regras {man['config']['assinatura']}")
+if not IMPUTED:
+    st.sidebar.caption("Medicamento e material **sem** custo imputado: rode `cost prices` e `cost impute`.")
 st.sidebar.write(in_group_order(man["grupos"]))
 if not repo.has_series:
     st.warning("Este processamento ainda não tem as séries de custo. Gere com "
@@ -137,21 +143,28 @@ if not repo.has_series:
 # Seções: PP1 (custo por câncer e por paciente) e PP2 (impacto dos prestadores), cada uma com as suas abas;
 # a Introdução, os Grupos de procedimentos (servem às duas) e a Limpeza dos dados ficam fora
 EMBEDDINGS_TAB = "Grupos de procedimentos"     # o mapa 2D dos procedimentos
+DRUG_PRICES_TAB = "Medicamentos e materiais"   # a imputação do custo deles
 SECTIONS = {"pp1": "PP1 · Custo por câncer e paciente", "pp2": "PP2 · Impacto dos prestadores"}
-tab_intro, tab_pp1, tab_pp2, tab_embeddings, tab_cleaning = st.tabs(
-    ["Introdução", SECTIONS["pp1"], SECTIONS["pp2"], EMBEDDINGS_TAB, "Limpeza dos dados"])
+tab_intro, tab_pp1, tab_pp2, tab_embeddings, tab_drug_prices, tab_cleaning = st.tabs(
+    ["Introdução", SECTIONS["pp1"], SECTIONS["pp2"], EMBEDDINGS_TAB, DRUG_PRICES_TAB, "Limpeza dos dados"])
 with tab_pp1:
     tab_cancer, tab_patient = st.tabs(["Custo por câncer", "Paciente"])
 with tab_pp2:
     tab_impact = st.tabs(list(impact_tabs.TABS))
 
 with tab_intro:
-    intro(man)
+    intro(man, IMPUTED)
+
+
+NO_VALUE_TEXT = ("Medicamento e material entram com o **custo imputado** (preço público × quantidade da executante; "
+                 "aba Medicamentos e materiais); taxa e diária não têm valor nos dados e não entram no custo."
+                 if IMPUTED else
+                 "Material, medicamento, taxa e diária não têm valor nos dados e não entram no custo.")
 
 
 @st.fragment
 def by_cancer():
-    cost_by_cancer_guide(man["config"])
+    cost_by_cancer_guide(man["config"], IMPUTED)
     c1, c2, c3 = st.columns([1, 1, 2])
     period_label = c1.radio("Agrupar por", list(CANCER_PERIODS), horizontal=True, key="cancer::periodo")
     period = CANCER_PERIODS[period_label]
@@ -169,8 +182,7 @@ def by_cancer():
     st.plotly_chart(cost_by_cancer_figure(tab, period, measure), width="stretch")
     st.caption(f"**{measure_label}**: {MEASURE_HELP[measure_label]} Todo o custo dos pacientes de cada "
                "câncer (não só o do câncer), em qualquer data; quem tem dois tipos entra nas duas linhas e, "
-               "em **3 cânceres**, uma vez só. Material, medicamento, taxa e diária não têm valor nos dados "
-               "e não entram no custo. Mais detalhes no guia acima do gráfico.")
+               f"em **3 cânceres**, uma vez só. {NO_VALUE_TEXT} Mais detalhes no guia acima do gráfico.")
 
     st.subheader("No período inteiro")
     summary = cancer_summary(FOLDER, VERSION)
@@ -239,7 +251,7 @@ def _year_of_days(t, where):
 
 
 def chart(t):
-    patient_guide()
+    patient_guide(IMPUTED)
     c1, c2 = st.columns([1, 3])
     period_label = c1.radio("Agrupar por", list(PERIODS), index=list(PERIODS).index("mês"), horizontal=True,
                             key=f"per::{t.id_pessoa}")
@@ -254,15 +266,25 @@ def chart(t):
             start, end = c2.select_slider("Período", options=periods, value=(start, end), format_func=fmt,
                                           key=f"faixa::{t.id_pessoa}::{period}")
     st.plotly_chart(t.cost_figure(period, start, end), width="stretch")
+    no_value = ("medicamento e material entram com o custo imputado; taxa e diária vêm sem valor" if IMPUTED
+                else "material, medicamento, taxa e diária vêm sem valor")
     st.caption(("Cada barra é um dia do ano escolhido (dias sem procedimento = 0). " if period == "day" else "")
                + "Vermelho = custo oncológico (biópsia, anatomopatológico, consulta com oncologista, "
-               "radioterapia...); azul = demais. Só os itens com valor entram no custo (material, medicamento, "
-               "taxa e diária vêm sem valor); a dica de cada barra mostra quantos procedimentos houve e "
-               "quantos tinham valor.")
+               f"radioterapia...); azul = demais. Só os itens com valor entram no custo ({no_value}); a dica de "
+               "cada barra mostra quantos procedimentos houve e quantos tinham valor.")
+    if IMPUTED:
+        st.markdown("**Quanto é medicamento e material (custo imputado)**")
+        st.plotly_chart(t.imputed_figure(period, start, end), width="stretch")
+        st.caption("O mesmo custo do gráfico acima (mesma altura), separado em medicamento e material com custo "
+                   "imputado (preço público × quantidade da executante) e o resto (cinza). Como foi imputado: aba "
+                   "**Medicamentos e materiais**.")
 
 
-PROCEDURE_COLUMNS = ["data", "rotulo", "categoria", "cod_prod_med", "procedimento", "tipo", "custo", "oncologico", "tipo_atendimento",
+PROCEDURE_COLUMNS = ["data", "rotulo", "categoria", "cod_prod_med", "procedimento", "tipo", "custo", "custo_tabela",
+                     "custo_impu_med_mat", "qtd_executante", "oncologico", "tipo_atendimento",
                      "cid", "especialidade", "mes_relativo_sentinela"]
+PROCEDURE_FORMATS = {**SERIES_FORMATS, "custo_tabela": "reais", "custo_impu_med_mat": "reais"}
+YES_NO = {True: "sim", False: "não"}
 REPEATS = {"primeiro_onco_data": "sentinela_data", "primeiro_onco_evento": "sentinela_evento"}
 SUMMARIZED_IN_TYPE = ("cancer_pulmao", "cancer_prostata", "cancer_colorretal", "cancer_drg", "cancer_cid",
                       "drg_pulmao", "drg_prostata", "drg_colorretal")
@@ -314,8 +336,10 @@ def patient():
             st.info("Sem procedimentos.")
         else:
             proc = t.relative_items()
+            if "qtd_executante" in proc:                       # só medicamento e material: sim/não
+                proc = proc.assign(qtd_executante=proc["qtd_executante"].astype("object").map(YES_NO))
             paged_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}",
-                       columns, SERIES_FORMATS, noun="procedimentos")
+                       columns, PROCEDURE_FORMATS, noun="procedimentos")
     with tabs[4]:
         fields = summary_fields(t.meta)
         summary = pd.DataFrame({"campo": fields.index,
@@ -335,12 +359,22 @@ for _tab, _name in zip(tab_impact, impact_tabs.TABS):
 with tab_embeddings:
     embeddings_tab.render(FOLDER, CODE_VERSION)
 
+with tab_drug_prices:
+    drug_prices_tab.render(FOLDER, CODE_VERSION)
+
 with tab_cleaning:
     no_value = int(repo.quality().get("contagens", {}).get("procedimentos_sem_valor", 0))
     cleaning = ProcedureCleaning(repo.quality(), man)
+    extra = [("Com valor na view", thousands(cleaning.final_rows - no_value),
+              "procedimentos com valor na view requisitante. Os demais vêm com vlr_unid_proced = -1 (material, "
+              f"medicamento, taxa, diária): {thousands(no_value)}")]
+    if IMPUTED:
+        imputed = repo.imputation_summary()
+        extra.append(("Med/mat com custo imputado", thousands(imputed.get("linhas_com_custo_imputado", 0)),
+                      f"dos {thousands(imputed.get('linhas_med_mat', 0))} medicamentos e materiais sem valor na view, "
+                      "os que ganharam custo pelo preço público (aba Medicamentos e materiais). Também entram no "
+                      "custo"))
     cleaning_tab(cleaning, man, columns,
                  final_help="linhas que viraram procedimento depois dos cortes abaixo (nada é colapsado: "
                             "cada cobrança conta)",
-                 extra_metrics=[("Com valor", thousands(cleaning.final_rows - no_value),
-                                 "procedimentos com valor (os que entram no custo). Os demais vêm com "
-                                 f"vlr_unid_proced = -1 (material, medicamento, taxa, diária): {thousands(no_value)}")])
+                 extra_metrics=extra)

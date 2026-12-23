@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import pytest
 
-from conftest import _exec, _write
+from conftest import sample_imputation_inputs
 from trajectories.domains.cost.build.drug_prices.imputation import content, fractional_codes, impute
 from trajectories.domains.cost.build.inflation import add_inflation, inflation_table
 from trajectories.domains.cost.pipeline import CostPipeline
@@ -123,28 +123,7 @@ def test_cost_impute(base_cost):
     assert pd.isna(syringe["custo"]) and pd.isna(carbo["custo"])
     total_before = before.patients().set_index("id_pessoa")["custo_total"]
 
-    views = base_cost.views_base
-    request = int(carbo["id_solic"])
-    executante = [
-        _exec(2, "2020-01-20", "90000001", "CARBOPLATINA 450MG", "MEDICAMENTO", qty=2, value=-1, request=request),
-        _exec(2, "2020-01-21", "90000001", "CARBOPLATINA 450MG", "MEDICAMENTO", qty=1, value=-1, request=request),
-        _exec(2, "2020-01-22", "90000001", "CARBOPLATINA 450MG", "MEDICAMENTO", qty=-1, value=-1, request=request,
-              record="CE"),                                                                 # estorno
-        _exec(1, "2020-01-10", "70000001", "SERINGA DESCARTAVEL 10 ML", "MATERIAL", qty=4, value=-1,
-              request=-1),                                                                  # sem solicitação
-        _exec(2, "2020-01-20", "90000002", "FILGRASTIM 300MCG", "MEDICAMENTO", qty=3, value=-1,
-              request=987654),                                                              # só na executante
-    ]
-    for f in (views / "executante" / "competencia_mes=2020-01").iterdir():
-        f.unlink()
-    _write(pd.DataFrame(executante), views / "executante" / "competencia_mes=2020-01")
-    prices = base_cost.output / "precos_publicos"
-    prices.mkdir(parents=True)
-    pd.DataFrame({"cod_prod_med": ["90000001", "70000001", "90000002"],
-                  "tipo": ["MEDICAMENTO", "MATERIAL", "MEDICAMENTO"],
-                  "procedimento": ["CARBOPLATINA (QUIMIOTERAPIA)", "SERINGA DESCARTAVEL 10 ML", "FILGRASTIM 300MCG"],
-                  "medida": ["1 UNIDADE"] * 3,
-                  "preco_tabela": [100.0, 2.5, 50.0]}).to_parquet(prices / "precos_por_codigo.parquet", index=False)
+    sample_imputation_inputs(base_cost, int(carbo["id_solic"]))
 
     summary = CostPipeline(base_cost).write_imputation()
     cost = CostRepository(base_cost.output)

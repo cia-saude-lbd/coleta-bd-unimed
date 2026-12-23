@@ -40,6 +40,42 @@ DESCRIPTIONS = {
     "custo_total": "Soma do custo conhecido (corrigido pela inflação) de todos os procedimentos, em R$",
     "primeiro_onco_data": "Data do primeiro procedimento oncológico",
     "primeiro_onco_evento": "Rótulo do primeiro procedimento oncológico",
+
+    # --- imputação de medicamento e material (aba Medicamentos e materiais)
+    "linhas": "Nº de linhas (itens) de medicamento e material sem valor na view requisitante",
+    "linhas_com_custo_imputado": "Linhas que ganharam custo imputado (o código tem preço público)",
+    "pct_com_custo_imputado": "% das linhas que ganharam custo imputado",
+    "linhas_qtd_executante": "Linhas com a quantidade da executante (qtd_executante = sim); as demais contam 1 "
+                             "unidade (sem ligação ou cobradas em fração)",
+    "pct_qtd_executante": "% das linhas com a quantidade da executante",
+    "custo_impu_tabela": "Soma do custo imputado na escala de jan/2015 (preço de tabela × quantidade)",
+    "custo_impu_corrigido": "Soma do custo imputado corrigido pela inflação do mês: é o que entrou no custo",
+    "custo_por_linha": "Custo imputado corrigido ÷ linhas com custo imputado",
+    "qtd": "Soma da quantidade da executante (qtd_producao_item, estorno com o sinal)",
+    "itens": "Nº de itens (solicitação + código) da executante",
+    "linhas_com_preco": "Linhas cujo código tem preço público",
+    "custo_tabela_que_teria": "Quanto custariam na escala de jan/2015 (preço de tabela × quantidade): NÃO entram "
+                              "no custo",
+    "custo_corrigido_que_teria": "Quanto custariam corrigido pela inflação do mês: NÃO entram no custo",
+    "conteudo": "O que permite cobrar o item em fração, pela descrição: UI, volume (mL), peso (g) ou \"CADA <unidade>\"",
+    "n_linhas": "Linhas da executante com quantidade > 0 do código",
+    "pct_linhas_qtd_alta": "% dessas linhas com quantidade >= 5 (o sinal de que é cobrado em fração)",
+    "n_itens": "Nº de linhas do código nos procedimentos (requisitante)",
+    "fonte": "De onde veio o preço: cmed_registro (TUSS 20 -> registro na Anvisa -> CMED), cmed_nome (substância + "
+             "dose + via na CMED), bps (compra pública parecida no Banco de Preços em Saúde); vazio = sem preço",
+    "referencia": "O item da fonte usado (apresentação da CMED ou descrição do CATMAT no BPS)",
+    "n_candidatos": "Nº de itens da fonte que entraram na mediana do preço",
+    "medida": "A unidade do preço, como a Unimed descreve o item (1 UNIDADE, 1 MILILITRO...)",
+    "preco_unitario": "Preço de 1 unidade da medida na fonte (CMED: PF, preço fábrica, jun/2025), em R$",
+    "preco_min": "Menor preço entre os candidatos, em R$",
+    "preco_max": "Maior preço entre os candidatos, em R$",
+    "mes_preco": "Mês do preço da fonte",
+    "preco_tabela": "Preço levado a jan/2015 (÷ fator do IPCA), na escala do custo_tabela: é o que multiplica a "
+                    "quantidade",
+    "pontuacao": "Semelhança entre a descrição da Unimed e a da fonte (0 a 1)",
+    "motivo_sem_preco": "Por que o código ficou sem preço",
+    "n_codigos": "Nº de códigos",
+    "pct_itens_do_tipo": "% das linhas do tipo (medicamento ou material)",
 }
 
 

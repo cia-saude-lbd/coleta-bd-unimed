@@ -164,8 +164,10 @@ itens diferentes (prestadores que atendem mais internados parecem mais caros), n
 #### Cuidados
 - Prestador com **poucos pacientes** tem custo médio instável: use **Mín. de prestadores** e olhe
   `n_pacientes`.
-- Material, medicamento, taxa e diária **não têm valor** nos dados: o custo da internação está
-  subestimado (é honorário + serviços).
+- Taxa e diária **não têm valor** nos dados. Medicamento e material só têm custo (o **imputado**: preço
+  público × quantidade da executante) na visão do **profissional**, e só se o impacto foi processado
+  depois do `cost impute`; na **instituição** (recebedor) continuam sem valor. Por isso o custo da
+  internação está subestimado.
 """)
 
 

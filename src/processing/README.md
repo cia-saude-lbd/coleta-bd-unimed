@@ -182,9 +182,10 @@ src/processing/
 │       │   └── interface/           app.py, intro.py, dictionary.py
 │       └── cost/                    requisitante -> procedimentos e custo
 │           ├── pipeline.py          CostPipeline (grava as séries depois dos pacientes)
-│           ├── build/               procedures.py (todos os itens, custo), inflation.py (custo corrigido), series.py (custo por dia/mês/ano/câncer)
+│           ├── build/               procedures.py (todos os itens, custo), inflation.py (custo corrigido), series.py (custo por dia/mês/ano/câncer),
+│           │                        drug_prices/ (preço público e imputação do custo de medicamento e material)
 │           ├── query/               repository.py (CostRepository, CostTrajectory), cleaning.py
-│           └── interface/           app.py, intro.py, dictionary.py
+│           └── interface/           app.py, intro.py, dictionary.py, embeddings.py, drug_prices.py (aba Medicamentos e materiais)
 └── tests/                           base sintética (conftest) + testes de cada parte e dos dois apps
 ```
 
@@ -198,6 +199,7 @@ cost = CostRepository("/data/predicao-custo/custos")
 clinical.trajectory(123456)                   # eventos em ordem + metadados
 cost.cost_series(123456, "day")               # custo do paciente por dia ("month", "year")
 cost.cost_by_cancer("year")                   # custo de todos os pacientes de cada câncer
+cost.imputation()                             # resultado da imputação de medicamento e material (`cost impute`)
 ```
 
 ## O que é salvo

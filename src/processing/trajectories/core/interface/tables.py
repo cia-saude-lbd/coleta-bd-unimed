@@ -10,9 +10,10 @@ import streamlit as st
 
 from trajectories.core.formatting import br_number, thousands
 
-# nomes usados em `formats` ({coluna: nome}): 1234.5 -> "1.235", "R$ 1.234,50", "12,3%"
+# nomes usados em `formats` ({coluna: nome}): 1234.5 -> "1.235", "R$ 1.234,50", "12,3%"; "preco" = reais com 4
+# casas (preço de 1 mL ou 1 grama: R$ 0,0035)
 NUMBER_FORMATS = {"inteiro": dict(decimals=0), "reais": dict(decimals=2, prefix="R$ "), "decimal": dict(decimals=2),
-                  "pct": dict(decimals=1, suffix="%")}
+                  "pct": dict(decimals=1, suffix="%"), "preco": dict(decimals=4, prefix="R$ ")}
 PAGE_SIZES = [10, 25, 50, 100]
 ORIGINAL = "(ordem original)"
 EVERY_COLUMN = "(todas as colunas)"

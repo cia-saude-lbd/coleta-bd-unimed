@@ -1,6 +1,8 @@
 """Consulta do processamento de custo (não recalcula nada): o repositório do core + as séries de custo
 gravadas em series/ (por paciente, por dia, mês e ano, e por câncer, por mês e ano). Os períodos são
-"day", "month" ou "year"; as colunas gravadas são "dia", "mes" e "ano"."""
+"day", "month" ou "year"; as colunas gravadas são "dia", "mes" e "ano".
+Também lê a imputação de medicamento e material: o manifesto de imputacao/ (`cost impute`) e a tabela de
+preços públicos de precos_publicos/ (`cost prices`)."""
 import json
 from dataclasses import dataclass, field
 
@@ -12,10 +14,18 @@ from trajectories.config.storage import (COST_BY_CANCER_COLUMNS, PERIOD_COLUMN, 
                                          OutputLayout)
 from trajectories.core.formatting import PLOTLY_SEPARATORS, thousands
 from trajectories.core.query.repository import Trajectory, TrajectoryRepository
+from trajectories.domains.cost.build.drug_prices.imputation import IMPUTATION_KEY
+from trajectories.domains.cost.build.drug_prices.price_table import OUTPUT as PRICE_TABLE, PRICES_FOLDER
+from trajectories.domains.cost.build.drug_prices.quantities import QuantityStore
+from trajectories.domains.cost.build.inflation import IMPUTED
 from trajectories.domains.cost.build.series import ALL_CANCERS
 
 PERIOD_LABEL = {"day": "dia", "month": "mês", "year": "ano"}      # mostrado no app
 ONCO_COLOR, OTHER_COLOR = "#d62728", "#7f9fbf"
+# gráfico do custo imputado: medicamento e material nas 2 primeiras cores categóricas; o resto em cinza
+IMPUTED_COLORS = {"MEDICAMENTO": "#257de0", "MATERIAL": "#f47230"}
+REST_COLOR = "#a3a3a3"
+IMPUTED_LABELS = {"MEDICAMENTO": "medicamento (imputado)", "MATERIAL": "material (imputado)"}
 
 
 def fill_gaps(series, period, start=None, end=None):
@@ -60,16 +70,71 @@ class CostTrajectory(Trajectory):
         s = {"day": self.daily, "month": self.monthly, "year": self.yearly}[period]
         return fill_gaps(s, period) if complete else s.drop(columns="id_pessoa", errors="ignore")
 
+    def _imputed_rows(self):
+        """Linhas com custo imputado (medicamento e material, `cost impute`). Nelas o custo_tabela é vazio:
+        o `custo` é o imputado corrigido pela inflação."""
+        if IMPUTED not in self.items.columns:
+            return np.zeros(len(self.items), dtype=bool)
+        return self.items[IMPUTED].notna().to_numpy(dtype=bool)
+
     def cards(self):
-        """Os cards no topo da aba Paciente (o app mostra exatamente estes)."""
+        """Os cards no topo da aba Paciente (o app mostra exatamente estes). O custo de medicamento e material
+        imputado já está no custo total; o card ao lado mostra quanto dele é imputado ("-": nada imputado)."""
         m = self.meta
         n = len(self.items)
         valued = int(self.items["custo"].notna().sum()) if n else 0
+        imputed = self.items.loc[self._imputed_rows(), "custo"] if n else pd.Series(dtype="float64")
         return pd.Series({
             "Grupo": m.get("grupo"), "Câncer": m.get("tipo_cancer"), "Sentinela": self.sentinel,
             "Custo total (R$)": float(self.monthly["custo"].sum()) if len(self.monthly) else 0.0,
+            "Custo med/mat imputado (R$)": imputed.sum(min_count=1),
             "Procedimentos": n, "Com valor": f"{thousands(valued)} ({100 * valued / n:.0f}%)" if n else "-",
         }, dtype=object)
+
+    def imputed_series(self, period="month"):
+        """Custo do paciente por período (só os com procedimento) separado em medicamento imputado, material
+        imputado e demais (o resto do custo), corrigido pela inflação. A soma das três é o `custo` da série."""
+        col = PERIOD_COLUMN[period]
+        columns = [col, *IMPUTED_COLORS, "demais"]
+        it = self.items
+        if not len(it):
+            return pd.DataFrame(columns=columns)
+        key = {"day": it["data"].dt.normalize(), "month": it["data"].dt.to_period("M").dt.start_time,
+               "year": it["data"].dt.year}[period].rename(col)
+        rows = self._imputed_rows()
+        kind = it["tipo"].astype("string").str.upper()
+        parts = {k: it["custo"].where(rows & kind.eq(k).fillna(False).to_numpy(dtype=bool)) for k in IMPUTED_COLORS}
+        parts["demais"] = it["custo"].where(~rows)
+        out = pd.DataFrame(parts).groupby(key).sum().reset_index()
+        return out[columns]
+
+    def imputed_figure(self, period="month", start=None, end=None):
+        """Barras empilhadas: medicamento imputado + material imputado + demais, por período (a altura é a
+        mesma do gráfico de custo; muda só a separação)."""
+        import plotly.graph_objects as go
+        col = PERIOD_COLUMN[period]
+        s = fill_gaps(self.imputed_series(period), period, start, end)
+        tip = "R$ %{y:,.2f}<extra>%{fullData.name}</extra>"
+        fig = go.Figure([go.Bar(x=s[col], y=s[k], name=IMPUTED_LABELS[k], marker_color=c, hovertemplate=tip)
+                         for k, c in IMPUTED_COLORS.items()]
+                        + [go.Bar(x=s[col], y=s["demais"], name="demais", marker_color=REST_COLOR,
+                                  hovertemplate=tip)])
+        return self._finish(fig, s, period)
+
+    def _finish(self, fig, s, period):
+        """Linha do sentinela e layout dos gráficos de barras do paciente."""
+        col = PERIOD_COLUMN[period]
+        sent = self.sentinel
+        if sent is not None and len(s):
+            x = {"day": sent.normalize(), "month": sent.to_period("M").start_time, "year": sent.year}[period]
+            if s[col].min() <= x <= s[col].max():
+                fig.add_vline(x=x, line_dash="dash", line_color="red")
+                fig.add_annotation(x=x, y=1, yref="paper", text="sentinela", showarrow=False,
+                                   font=dict(color="red"), yanchor="bottom")
+        fig.update_layout(barmode="stack", height=380, hovermode="x unified", separators=PLOTLY_SEPARATORS,
+                          yaxis_title=f"custo por {PERIOD_LABEL[period]} (R$)", xaxis=time_axis(period, s[col]),
+                          margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))
+        return fig
 
     def summary(self):
         if not len(self.items):
@@ -97,17 +162,7 @@ class CostTrajectory(Trajectory):
             go.Bar(x=s[col], y=others, name="demais", marker_color=OTHER_COLOR,
                    customdata=extra, hovertemplate=tip),
         ])
-        sent = self.sentinel
-        if sent is not None and len(s):
-            x = {"day": sent.normalize(), "month": sent.to_period("M").start_time, "year": sent.year}[period]
-            if s[col].min() <= x <= s[col].max():
-                fig.add_vline(x=x, line_dash="dash", line_color="red")
-                fig.add_annotation(x=x, y=1, yref="paper", text="sentinela", showarrow=False,
-                                   font=dict(color="red"), yanchor="bottom")
-        fig.update_layout(barmode="stack", height=380, hovermode="x unified", separators=PLOTLY_SEPARATORS,
-                          yaxis_title=f"custo por {PERIOD_LABEL[period]} (R$)", xaxis=time_axis(period, s[col]),
-                          margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))
-        return fig
+        return self._finish(fig, s, period)
 
 
 class CostRepository(TrajectoryRepository):
@@ -144,6 +199,37 @@ class CostRepository(TrajectoryRepository):
         """Os números de cada código em cada câncer (PROCEDURE_BY_CANCER_COLUMNS) de um mapa; None se não há."""
         f = self.layout.procedure_embeddings_by_cancer(run)
         return pd.read_parquet(f) if f.exists() else None
+
+    @property
+    def has_imputation(self):
+        """O custo de medicamento e material imputado está nos procedimentos (`cost impute` rodou depois do
+        último `cost process`, que apaga a imputação e o resumo dela no manifesto)."""
+        return IMPUTATION_KEY in self.manifest
+
+    def imputation_summary(self):
+        """O resumo da imputação gravado no manifesto do processamento (linhas, custo, o que ficou FORA); None
+        sem imputação."""
+        return self.manifest.get(IMPUTATION_KEY)
+
+    def imputation(self):
+        """O manifesto da imputação de medicamento e material (imputacao/manifesto.json, de `cost impute`):
+        o resumo, as regras, a cobertura por tipo e ano, o que ficou FORA e os códigos fracionados. None se a
+        imputação não está nos procedimentos (has_imputation)."""
+        if not self.has_imputation:
+            return None
+        f = QuantityStore(self.layout.root).manifest
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else self.manifest[IMPUTATION_KEY]
+
+    def public_prices(self):
+        """(tabela, manifesto) dos preços públicos por código (precos_publicos/, de `cost prices`): 1 linha por
+        código de medicamento e material, com a fonte e o preço (ou o motivo de não ter). (None, None) se não
+        foi gerada."""
+        folder = self.layout.root / PRICES_FOLDER
+        if not (folder / PRICE_TABLE).exists():
+            return None, None
+        info = folder / "manifesto.json"
+        return (pd.read_parquet(folder / PRICE_TABLE),
+                json.loads(info.read_text(encoding="utf-8")) if info.exists() else {})
 
     def series(self, period, id_pessoa):
         """Série gravada (só períodos com procedimento) de 1 paciente."""
