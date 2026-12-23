@@ -12,11 +12,15 @@ DESCRIPTIONS = {
     "rotulo": "Categoria do item pelas regras do processamento (as mesmas do clínico); "
               "sem regra = outros: <tipo> (honorário sem regra = cirurgia e procedimentos)",
     "oncologico": "Procedimento ou especialidade oncológica (a mesma regra do clínico)",
-    "custo": "Custo do item em R$, corrigido pela inflação: custo_tabela × fator do mês (IPCA do IBGE, fator 1 "
-             "em jan/2015; ver inflacao.parquet). Vazio quando a view traz -1 (sem valor: sempre em material, "
-             "medicamento, taxa, diária e gabarito)",
+    "custo": "Custo do item em R$, corrigido pela inflação: (custo_tabela + custo_impu_med_mat) × fator do mês "
+             "(IPCA do IBGE, fator 1 em jan/2015; ver inflacao.parquet). Vazio quando a view traz -1 (sem valor: "
+             "sempre em material, medicamento, taxa, diária e gabarito) e o item não tem custo imputado",
     "custo_tabela": "Valor de tabela do item em R$, como veio da view (vlr_unid_proced, o mesmo de 2015 a 2025; o "
                     "requisitante não tem quantidade: cada linha é 1 item). Vazio quando a view traz -1",
+    "custo_impu_med_mat": "Custo imputado de medicamento e material em R$ (escala de jan/2015): preço público "
+                          "(CMED/BPS) × quantidade da executante. Vazio nos outros tipos e sem preço público",
+    "qtd_executante": "Medicamento e material: sim = a quantidade é a da executante; não = conta 1 unidade "
+                      "(o item não ligou com a executante, ou é cobrado em fração)",
     "cid": "CID informado na linha (id_diag_cid), sem ponto",
     "competencia_mes": "Mês de faturamento (competência) da linha",
 

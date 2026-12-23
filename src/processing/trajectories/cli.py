@@ -14,6 +14,8 @@
     python main.py cost categories                    # refaz só a coluna categoria dos procedimentos
     python main.py cost inflation                     # refaz só o custo corrigido pela inflação (e as séries)
     python main.py cost prices [--sources-only]       # preço público de cada código de medicamento e material
+    python main.py cost impute [--redo-quantities]    # depois do prices: custo imputado de medicamento e material
+                                                      (preço × quantidade da executante) no custo e nas séries
     python main.py cost embeddings [--model minilm mpnet e5 bge-m3 tfidf] [--clustering kmeans bertopic]  # padrão: os dois
                                    [--clusters 30] [--min-topic-size 30] [--topics N]
                                       # mapas 2D dos procedimentos (1 por modelo x agrupamento)
@@ -95,6 +97,15 @@ def cmd_prices(a):
         print(json.dumps(manifest["fontes"], indent=2, ensure_ascii=False))
     else:
         print(cov.to_string(index=False))
+
+
+def cmd_impute(a):
+    summary = CostPipeline(_config(a)).write_imputation(redo_quantities=a.redo_quantities)
+    print(json.dumps({k: summary[k] for k in ("linhas_med_mat", "linhas_com_custo_imputado",
+                                              "linhas_qtd_executante", "linhas_fracionadas_contadas_1",
+                                              "codigos_fracionados", "custo_impu_corrigido_total",
+                                              "fora_executante_sem_solicitacao", "aviso")},
+                     indent=2, ensure_ascii=False))
 
 
 def cmd_quality(a):
@@ -192,6 +203,13 @@ def main(argv=None):
                            help="only downloads and normalizes the sources (precos_publicos/fontes/)")
             p.add_argument("--force-sources", action="store_true", help="rebuilds the sources from the downloads")
             p.set_defaults(f=cmd_prices)
+
+            p = sp.add_parser("impute", parents=[common],
+                              help="imputes the cost of medicines and materials (public price x executante "
+                                   "quantity) into the saved procedures, patients and series; run after prices")
+            p.add_argument("--redo-quantities", action="store_true",
+                           help="reads the whole executante again (default: resumes, skipping ready months)")
+            p.set_defaults(f=cmd_impute)
 
             p = sp.add_parser("embeddings", parents=[common],
                               help="procedure embeddings: clusters and 2D map (needs poetry install --with embeddings)")

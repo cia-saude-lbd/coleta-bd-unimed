@@ -7,6 +7,8 @@ gravados no servidor: ficam em português.
       eventos/bucket=BB.parquet     1 linha por evento (clinical) — ou procedimentos/ (cost)
       pacientes.parquet             1 linha por paciente (resumo + dimensões + sentinela)
       inflacao.parquet              só cost: o fator da inflação de cada mês (custo = custo_tabela × fator)
+      precos_publicos/              só cost: preço público de medicamento e material (`cost prices`)
+      imputacao/                    só cost: quantidade da executante e manifesto da imputação (`cost impute`)
       detalhes/<table>/bucket=BB/   por paciente: pessoa, drg (linhas originais da view),
                                     comorbidades e programas (a view comorbidades, limpa e separada)
       qualidade.json                o que foi descartado/colapsado/removido
@@ -49,10 +51,14 @@ EVENT_SUMMARY_COLUMNS = ["id_pessoa", "n_eventos", "n_dias_com_evento", "primeir
                          "ultimo_evento", "primeiro_onco_data", "primeiro_onco_evento"]
 
 # Cost (requisitante -> procedimentos): todos os itens, cada um com seu custo (a view não tem quantidade).
-# custo = o corrigido pela inflação; custo_tabela = o preço da view. `custo_tabela` não muda a
-# FORMAT_VERSION: processamentos antigos ganham a coluna com `main.py cost inflation`, sem reprocessar.
+# custo = o corrigido pela inflação de (custo_tabela + custo_impu_med_mat); custo_tabela = o preço da view;
+# custo_impu_med_mat = o custo imputado de medicamento e material (preço público × quantidade da executante,
+# `main.py cost impute`); qtd_executante = a quantidade veio da executante (não: o item não ligou e conta 1).
+# Nenhuma delas muda a FORMAT_VERSION: processamentos antigos ganham custo_tabela com `main.py cost
+# inflation` e as duas da imputação (vazias) também; `cost impute` as preenche, sem reprocessar.
 PROCEDURE_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo", "rotulo",
-                     "categoria", "oncologico", "custo", "custo_tabela", "tipo_atendimento", "local_atendimento",
+                     "categoria", "oncologico", "custo", "custo_tabela", "custo_impu_med_mat", "qtd_executante",
+                     "tipo_atendimento", "local_atendimento",
                      "tipo_registro", "cid",
                      "id_prestador", "especialidade", "tipo_prestador", "competencia_mes"]
 

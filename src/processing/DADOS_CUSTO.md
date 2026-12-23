@@ -20,7 +20,9 @@ custos/
 │   ├── por_cancer_mensal.parquet     todos os pacientes de cada câncer somados, por mês
 │   └── por_cancer_anual.parquet      ... por ano
 ├── pacientes.parquet                 1 linha por paciente
-├── inflacao.parquet                  o fator da inflação de cada mês (custo = custo_tabela × fator)
+├── inflacao.parquet                  o fator da inflação de cada mês (custo = (custo_tabela + custo_impu_med_mat) × fator)
+├── precos_publicos/                  preço público de cada código de medicamento e material (seção 6.1)
+├── imputacao/                        a quantidade da executante e o manifesto da imputação (seção 6.1)
 ├── detalhes/pessoa|drg|comorbidades|programas/bucket=BB/
 ├── manifesto.json                    regras usadas, meses processados, totais
 └── qualidade.json                    quantas linhas cada etapa descartou
@@ -68,8 +70,10 @@ Cada bucket é ordenado por `id_pessoa`, `data` e `rotulo`.
 | `cod_prod_med`, `procedimento`, `tipo` | `cod_prod_med`, `dsc_prod_med`, `dsc_tipo_prod_med` | direto | como no clínico |
 | `rotulo`, `oncologico` | descrição, tipo e especialidade | **calculado** | as mesmas regras do clínico |
 | `categoria` | `rotulo` | **calculado** | o rótulo juntado em 10 grupos (tabela abaixo) |
-| `custo` | `vlr_unid_proced` × fator do mês | **calculado** | **custo do item em R$, corrigido pela inflação** (abaixo, *A inflação*): `custo_tabela` × o fator do mês do atendimento. É o custo usado em tudo (pacientes, séries, impacto) |
-| `custo_tabela` | `vlr_unid_proced` | direto | **valor de tabela do item em R$**, como veio da view (o mesmo de 2015 a 2025). A view do requisitante não tem quantidade: cada linha é um item. **Vazio quando a view traz -1 ou 0** (sem valor), nunca negativo; aí o `custo` também fica vazio |
+| `custo` | (`vlr_unid_proced` + imputado) × fator do mês | **calculado** | **custo do item em R$, corrigido pela inflação** (abaixo, *A inflação*): (`custo_tabela` + `custo_impu_med_mat`) × o fator do mês do atendimento. É o custo usado em tudo (pacientes, séries, impacto) |
+| `custo_tabela` | `vlr_unid_proced` | direto | **valor de tabela do item em R$**, como veio da view (o mesmo de 2015 a 2025). A view do requisitante não tem quantidade: cada linha é um item. **Vazio quando a view traz -1 ou 0** (sem valor), nunca negativo; aí o `custo` também fica vazio (a não ser que o item ganhe `custo_impu_med_mat`) |
+| `custo_impu_med_mat` | preço público × `executante.qtd_producao_item` | **calculado** | **custo imputado** de medicamento e material, na escala do `custo_tabela` (jan/2015). Vazio até rodar `cost impute`, nos outros tipos e nos códigos sem preço público (seção 6.1) |
+| `qtd_executante` | `executante.qtd_producao_item` | **calculado** | só em medicamento e material: **sim** = a quantidade é a da executante; **não** = o item não ligou com a executante, ou é cobrado em fração, e conta 1 unidade. Vazio nos outros tipos |
 | `tipo_atendimento` | `dsc_tipo_atendimento` | direto | ambulatorial, hospitalar ou pronto atendimento |
 | `local_atendimento` | `dsc_tipo_local_atend` | direto | local do atendimento; "INTERNACAO EM HOSPITAL" identifica a internação no impacto |
 | `tipo_registro` | `cod_tipo_registro` | direto | código do tipo de registro |
@@ -233,11 +237,11 @@ porque o custo tem mais tipos de item. Por isso a `sentinela_data` pode diferir 
 
 ---
 
-## 6.1. Preços públicos de medicamentos e materiais (em construção)
+## 6.1. Imputação do custo de medicamentos e materiais
 
-Como a Unimed ainda não passou o valor de medicamentos e materiais, buscamos preços em fontes públicas.
-O resultado é uma tabela com **1 linha por código**. Ela **ainda não entra no `custo`**: a forma de
-imputar depende das decisões abaixo.
+Como a Unimed ainda não passou o valor de medicamentos e materiais, buscamos preços em fontes públicas
+(`cost prices`, 1 preço por código) e multiplicamos pela quantidade da executante (`cost impute`).
+O resultado entra no `custo` e no total do mês do paciente.
 
 ```bash
 poetry install --with prices
@@ -283,6 +287,76 @@ Cada código ganha o preço pela 1ª regra que funcionar:
 - Os códigos de material 905xxxxx são da Unimed e usam a mesma faixa de números da TUSS 20. Por isso o
   código só vale quando a descrição bate.
 - O que fica sem preço tem `motivo_sem_preco`.
+
+### Como o preço entra no custo (`cost impute`)
+
+```bash
+poetry run python src/processing/main.py cost process      # os procedimentos (como antes)
+poetry run python src/processing/main.py cost prices       # a tabela de preços
+poetry run python src/processing/main.py cost impute       # NOVO: quantidade da executante + custo imputado
+poetry run python src/processing/main.py impact process    # o impacto lê o custo: refazer
+```
+
+O `cost impute` lê a executante mês a mês (retomável; `--redo-quantities` relê tudo), preenche as colunas
+abaixo nos procedimentos e refaz o `custo`, o `custo_total` e o `n_sem_valor` dos pacientes e as séries.
+Não lê o requisitante de novo. **Rodar `cost process` de novo apaga a imputação**: rode `cost prices` e
+`cost impute` outra vez.
+
+O requisitante não tem quantidade; a executante tem (`qtd_producao_item`). As duas views ligam pela
+**solicitação + código do item** (`id_solic`, `cod_prod_med`). Na base inteira, com `id_solic > 0`, essa
+ligação acha o par de 100% dos itens de medicamento e material, com o mesmo paciente e o mesmo nº de
+linhas ([scripts/medir_ligacao_req_exe.py](../../scripts/medir_ligacao_req_exe.py)).
+
+| Coluna | O que é |
+|---|---|
+| `custo_tabela` | o valor da view, sem mudança (vazio em medicamento e material) |
+| `custo_impu_med_mat` | o custo imputado = preço público (`preco_tabela`) × quantidade |
+| `custo` | (`custo_tabela` + `custo_impu_med_mat`) corrigido pelo IPCA do mês; entra no total do mês do paciente |
+| `qtd_executante` | sim: a quantidade é a da executante; não: conta 1 unidade (sem ligação ou cobrado em fração) |
+
+| Situação | Quantidade | `qtd_executante` |
+|---|---|---|
+| o item liga com a executante | a soma da executante (estorno com o sinal), dividida entre as linhas do requisitante do mesmo item | sim |
+| linha do requisitante sem solicitação (~0,7%) | 1 | não |
+| código **cobrado em fração** (abaixo) | 1 | não |
+| código sem preço público | — (`custo_impu_med_mat` vazio) | sim/não |
+| **linha da executante sem solicitação (~0,8%)** | **fica fora** | — |
+
+**Cobrado em fração.** O preço é o de 1 frasco, bisnaga ou frasco-ampola, mas a executante cobra alguns
+produtos em mL, gota, UI, grama ou dose: a AMINOVEN de 500 mL vem com quantidade 500, e a insulina de
+10 mL, com 6 a 22 UI por linha. Multiplicar daria 500 frascos. Nesses códigos, a quantidade da executante
+é ignorada e o item **conta 1** (decisão: subestima, mas não explode). Com o preço por unidade, o código é
+tratado como fracionado quando:
+- é em **UI** (insulina, heparina...): sempre;
+- tem **conteúdo** (≥ 5 mL ou ≥ 10 g) e a **quantidade mediana por linha** na executante é ≥ 5;
+- tem **"(CADA ...)"** numa unidade que a leitura não converte ("(CADA 1 DOSE)", "(CADA 1 MILIGRAMA)") e a
+  mediana é ≥ 5.
+
+O soro de 100 mL (mediana 2 por linha) segue pela quantidade. Efeito colateral, sempre para menos: as
+ampolas de 10 mL com mediana ≥ 5 e os produtos em UI de dose única também contam 1. A lista dos códigos
+sai em `imputacao/manifesto.json` (`lista_codigos_fracionados`).
+
+- Só medicamentos e materiais **com preço** e **sem valor na view** ganham `custo_impu_med_mat`. Os sem
+  preço ficam vazios.
+- Nos itens sem ligação, a conta é preço × 1, sem estimar quantidade. Nos itens cobrados por mL
+  ("(CADA 1 MILILITRO)"), isso fica bem abaixo do real.
+- **ATENÇÃO, ~1% fora:** as linhas **sem solicitação** (`id_solic <= 0`, ~0,7% do requisitante e ~0,8%
+  da executante) não têm como ligar. As da executante **não entram** no custo, para não duplicar o
+  consumo que talvez já esteja no requisitante. É pouco em %, mas é muito valor numa base deste tamanho.
+  O `imputacao/manifesto.json` diz quantas linhas ficaram fora e quanto custariam
+  (`fora_executante_sem_solicitacao`). Se um dia der para ligar essas linhas (paciente + código + data,
+  por exemplo), é aqui que se recupera.
+- Os itens da executante com solicitação que não estão no requisitante também ficam fora (medido:
+  praticamente nenhum; o manifesto conta em `so_executante_com_solicitacao`).
+
+```
+custos/imputacao/
+├── quantidades/bucket=BB/AAAA-MM.parquet   quantidade da executante por solicitação + código
+├── por_codigo/AAAA-MM.parquet              por código: linhas e quantas com quantidade >= 5 (fracionados)
+├── sem_solicitacao/AAAA-MM.parquet         as linhas da executante sem solicitação (fora do custo)
+├── _meses/AAAA-MM.json                     marcador de mês lido (retomável)
+└── manifesto.json                          cobertura, fracionados, o que ficou fora
+```
 
 ---
 
