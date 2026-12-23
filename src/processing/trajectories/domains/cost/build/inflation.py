@@ -4,7 +4,8 @@ R$ 113,04 de 2015 a 2025), então não cresce com os anos. O `custo` de cada pro
     custo = (custo_tabela + custo_impu_med_mat) × fator do mês     fator(mês) = índice(mês) ÷ índice(mês-base)
 
 e o preço da view fica em `custo_tabela`. `custo_impu_med_mat` é o custo imputado de medicamento e material
-(vazio até `main.py cost impute`; ver drug_prices/imputation.py), na mesma escala do `custo_tabela`.
+(vazio até `main.py cost impute`; ver drug_prices/imputation.py), na mesma escala do `custo_tabela`:
+preço × `qtd_impu_med_mat` (a quantidade usada; `qtd_veio_da_executante` diz se ela veio da executante).
 Pacientes, séries e impacto somam o `custo`: todos corrigidos.
 O índice é a variação mensal do IBGE acumulada (config/ipca_mensal.csv). O mês-base
 (rules.INFLATION_BASE_MONTH) é o mês a que o preço de tabela se refere: nele o fator é 1. Trocar o
@@ -32,7 +33,9 @@ NO_INDEX = "nenhum"                    # index=None: sem correção (fator 1 em 
 TABLE_COLUMNS = ["mes", "indice", "variacao_mensal", "fator"]
 TABLE_PRICE = "custo_tabela"           # o preço da view, sem a inflação
 IMPUTED = "custo_impu_med_mat"         # o custo imputado de medicamento e material, sem a inflação
-FROM_EXECUTANTE = "qtd_executante"     # a quantidade do imputado veio da executante (não: conta 1)
+IMPUTED_QTY = "qtd_impu_med_mat"       # a quantidade usada no custo imputado (1 quando não veio da executante)
+FROM_EXECUTANTE = "qtd_veio_da_executante"   # True: a quantidade é a da executante; False: o padrão, 1
+LEGACY_COLUMNS = ["qtd_executante"]    # a flag antiga (antes de qtd_impu_med_mat): sai ao refazer
 
 
 def inflation_table(index, base_month, path=INDEX_FILE):
@@ -63,19 +66,23 @@ def month_factor(dates, table):
 
 def add_inflation(items, table):
     """Grava (ou refaz) o custo corrigido: `custo` = (custo_tabela + custo_impu_med_mat) × fator do mês
-    (`table`, de inflation_table), com `custo_tabela`, `custo_impu_med_mat` e `qtd_executante` logo depois
-    de `custo`. Sem custo_tabela, o `custo` é o da tabela. Sem as colunas da imputação, elas entram vazias.
-    O `custo` só fica vazio quando as duas parcelas estão vazias (item sem valor)."""
+    (`table`, de inflation_table), com `custo_tabela`, `custo_impu_med_mat`, `qtd_impu_med_mat` e
+    `qtd_veio_da_executante` logo depois de `custo`. Sem custo_tabela, o `custo` é o da tabela. Sem as colunas
+    da imputação, elas entram vazias. O `custo` só fica vazio quando as duas parcelas estão vazias (item sem
+    valor)."""
+    def kept(column, dtype):
+        return (items[column].astype(dtype) if column in items.columns
+                else pd.Series(pd.NA if dtype == "boolean" else float("nan"), index=items.index, dtype=dtype))
     price = items[TABLE_PRICE] if TABLE_PRICE in items.columns else items["custo"]
-    imputed = (items[IMPUTED] if IMPUTED in items.columns
-               else pd.Series(float("nan"), index=items.index, dtype="float64"))
-    from_executante = (items[FROM_EXECUTANTE].astype("boolean") if FROM_EXECUTANTE in items.columns
-                       else pd.Series(pd.NA, index=items.index, dtype="boolean"))
-    items = items.drop(columns=[TABLE_PRICE, IMPUTED, FROM_EXECUTANTE], errors="ignore")
+    imputed, quantity, from_executante = (kept(IMPUTED, "float64"), kept(IMPUTED_QTY, "float64"),
+                                          kept(FROM_EXECUTANTE, "boolean"))
+    items = items.drop(columns=[TABLE_PRICE, IMPUTED, IMPUTED_QTY, FROM_EXECUTANTE, *LEGACY_COLUMNS],
+                       errors="ignore")
     total = price.astype("float64").add(imputed.astype("float64"), fill_value=0)   # NaN só se as duas forem NaN
     items["custo"] = total.to_numpy() * month_factor(items["data"], table)
     at = items.columns.get_loc("custo") + 1
     items.insert(at, TABLE_PRICE, price.to_numpy())
     items.insert(at + 1, IMPUTED, imputed.to_numpy(dtype="float64"))
-    items.insert(at + 2, FROM_EXECUTANTE, from_executante.array)
+    items.insert(at + 2, IMPUTED_QTY, quantity.to_numpy(dtype="float64"))
+    items.insert(at + 3, FROM_EXECUTANTE, from_executante.array)
     return items

@@ -48,14 +48,16 @@ def test_impute_rules():
                               (21, "701", "MATERIAL", 4.0, 1), (24, "902", "MEDICAMENTO", 9.0, 1)])
     out = impute(items, prices, quantities)
     assert out["custo_impu_med_mat"].iloc[:6].fillna(-1).tolist() == [6.0, 6.0, 2.0, 0.0, -1, 2.0]   # -1 = vazio
-    assert out["qtd_executante"].tolist()[:6] == [True, True, False, True, True, False]
-    assert pd.isna(out.loc[6, "custo_impu_med_mat"]) and pd.isna(out.loc[6, "qtd_executante"])
-    assert pd.isna(out.loc[7, "custo_impu_med_mat"]) and pd.isna(out.loc[7, "qtd_executante"])
+    assert out["qtd_veio_da_executante"].tolist()[:6] == [True, True, False, True, True, False]
+    # a quantidade usada: 6 dividida em 2 linhas; 1 sem ligação; 0 líquido; 4 mesmo sem preço
+    assert out["qtd_impu_med_mat"].iloc[:6].tolist() == [3.0, 3.0, 1.0, 0.0, 4.0, 1.0]
+    for row in (6, 7):                                                  # outro tipo; já tem valor na view
+        assert out.loc[row, ["custo_impu_med_mat", "qtd_impu_med_mat", "qtd_veio_da_executante"]].isna().all()
 
     # o custo soma as duas parcelas; vazio só quando as duas estão vazias
     corrected = add_inflation(out, NO_INFLATION)
     assert list(corrected.columns[corrected.columns.get_loc("custo"):][:4]) == [
-        "custo", "custo_tabela", "custo_impu_med_mat", "qtd_executante"]
+        "custo", "custo_tabela", "custo_impu_med_mat", "qtd_impu_med_mat"]
     assert corrected["custo"].tolist()[:4] == [6.0, 6.0, 2.0, 0.0]
     assert pd.isna(corrected.loc[4, "custo"]) and corrected.loc[6, "custo"] == 113.04
     assert corrected.loc[7, "custo"] == 7.0
@@ -97,15 +99,18 @@ def test_fractional_codes_count_one_unit():
     quantities = _quantities([(10, "1", "MEDICAMENTO", 500.0, 1), (11, "2", "MEDICAMENTO", 2.0, 1)])
     out = impute(items, _prices([("1", "MEDICAMENTO", 99.0), ("2", "MEDICAMENTO", 4.0)]), quantities, frac)
     assert out["custo_impu_med_mat"].tolist() == [99.0, 8.0]       # não 500 × 99
-    assert out["qtd_executante"].tolist() == [False, True]
+    assert out["qtd_impu_med_mat"].tolist() == [1.0, 2.0]
+    assert out["qtd_veio_da_executante"].tolist() == [False, True]
 
 
 def test_add_inflation_creates_empty_imputation_columns():
     items = _items([(1, "2020-01-10", 10, "101", "CONSULTA", 100.0)])
     ipca = inflation_table("ipca", "2015-01")
     out = add_inflation(items, ipca)
-    assert pd.isna(out.loc[0, "custo_impu_med_mat"]) and pd.isna(out.loc[0, "qtd_executante"])
-    assert str(out["qtd_executante"].dtype) == "boolean"
+    assert out.loc[0, ["custo_impu_med_mat", "qtd_impu_med_mat", "qtd_veio_da_executante"]].isna().all()
+    assert str(out["qtd_veio_da_executante"].dtype) == "boolean"
+    old = add_inflation(items.assign(qtd_executante=True), ipca)        # a flag antiga sai ao refazer
+    assert "qtd_executante" not in old.columns
     factor = ipca.set_index("mes").loc["2020-01-01", "fator"]
     assert out.loc[0, "custo"] == pytest.approx(100 * factor)
 
@@ -128,12 +133,14 @@ def test_cost_impute(base_cost):
     summary = CostPipeline(base_cost).write_imputation()
     cost = CostRepository(base_cost.output)
     carbo = cost.patient_items(2).set_index("cod_prod_med").loc["90000001"]
-    assert carbo["custo_impu_med_mat"] == 200 and bool(carbo["qtd_executante"]) and carbo["custo"] == 200
+    assert carbo["custo_impu_med_mat"] == 200 and carbo["custo"] == 200
+    assert carbo["qtd_impu_med_mat"] == 2 and bool(carbo["qtd_veio_da_executante"])
     assert pd.isna(carbo["custo_tabela"])
     syringe = cost.patient_items(1).set_index("cod_prod_med").loc["70000001"]
-    assert syringe["custo_impu_med_mat"] == 2.5 and not bool(syringe["qtd_executante"])
+    assert syringe["custo_impu_med_mat"] == 2.5 and syringe["qtd_impu_med_mat"] == 1
+    assert not bool(syringe["qtd_veio_da_executante"])
     other = cost.patient_items(1)
-    assert other.loc[other["tipo"] != "MATERIAL", "qtd_executante"].isna().all()
+    assert other.loc[other["tipo"] != "MATERIAL", ["qtd_impu_med_mat", "qtd_veio_da_executante"]].isna().all().all()
 
     patients = cost.patients().set_index("id_pessoa")
     assert patients.loc[2, "custo_total"] == pytest.approx(total_before[2] + 200)

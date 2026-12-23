@@ -72,8 +72,9 @@ Cada bucket é ordenado por `id_pessoa`, `data` e `rotulo`.
 | `categoria` | `rotulo` | **calculado** | o rótulo juntado em 10 grupos (tabela abaixo) |
 | `custo` | (`vlr_unid_proced` + imputado) × fator do mês | **calculado** | **custo do item em R$, corrigido pela inflação** (abaixo, *A inflação*): (`custo_tabela` + `custo_impu_med_mat`) × o fator do mês do atendimento. É o custo usado em tudo (pacientes, séries, impacto) |
 | `custo_tabela` | `vlr_unid_proced` | direto | **valor de tabela do item em R$**, como veio da view (o mesmo de 2015 a 2025). A view do requisitante não tem quantidade: cada linha é um item. **Vazio quando a view traz -1 ou 0** (sem valor), nunca negativo; aí o `custo` também fica vazio (a não ser que o item ganhe `custo_impu_med_mat`) |
-| `custo_impu_med_mat` | preço público × `executante.qtd_producao_item` | **calculado** | **custo imputado** de medicamento e material, na escala do `custo_tabela` (jan/2015). Vazio até rodar `cost impute`, nos outros tipos e nos códigos sem preço público (seção 6.1) |
-| `qtd_executante` | `executante.qtd_producao_item` | **calculado** | só em medicamento e material: **sim** = a quantidade é a da executante; **não** = o item não ligou com a executante, ou é cobrado em fração, e conta 1 unidade. Vazio nos outros tipos |
+| `custo_impu_med_mat` | preço público × `qtd_impu_med_mat` | **calculado** | **custo imputado** de medicamento e material, na escala do `custo_tabela` (jan/2015). Vazio até rodar `cost impute`, nos outros tipos e nos códigos sem preço público (seção 6.1) |
+| `qtd_impu_med_mat` | `executante.qtd_producao_item` | **calculado** | só em medicamento e material: a **quantidade usada** no custo imputado. A da executante (dividida entre as linhas do requisitante do mesmo item) ou **1** quando ela não serve (o item não ligou, ou é cobrado em fração). Vazio nos outros tipos |
+| `qtd_veio_da_executante` | — | **calculado** | só em medicamento e material: **True** = `qtd_impu_med_mat` é a quantidade da executante; **False** = o padrão, 1. Vazio nos outros tipos |
 | `tipo_atendimento` | `dsc_tipo_atendimento` | direto | ambulatorial, hospitalar ou pronto atendimento |
 | `local_atendimento` | `dsc_tipo_local_atend` | direto | local do atendimento; "INTERNACAO EM HOSPITAL" identifica a internação no impacto |
 | `tipo_registro` | `cod_tipo_registro` | direto | código do tipo de registro |
@@ -310,16 +311,17 @@ linhas ([scripts/medir_ligacao_req_exe.py](../../scripts/medir_ligacao_req_exe.p
 | Coluna | O que é |
 |---|---|
 | `custo_tabela` | o valor da view, sem mudança (vazio em medicamento e material) |
-| `custo_impu_med_mat` | o custo imputado = preço público (`preco_tabela`) × quantidade |
+| `custo_impu_med_mat` | o custo imputado = preço público (`preco_tabela`) × `qtd_impu_med_mat` |
+| `qtd_impu_med_mat` | a quantidade usada: a da executante, ou 1 (sem ligação ou cobrado em fração) |
+| `qtd_veio_da_executante` | True: a quantidade é a da executante; False: o padrão, 1 |
 | `custo` | (`custo_tabela` + `custo_impu_med_mat`) corrigido pelo IPCA do mês; entra no total do mês do paciente |
-| `qtd_executante` | sim: a quantidade é a da executante; não: conta 1 unidade (sem ligação ou cobrado em fração) |
 
-| Situação | Quantidade | `qtd_executante` |
+| Situação | `qtd_impu_med_mat` | `qtd_veio_da_executante` |
 |---|---|---|
-| o item liga com a executante | a soma da executante (estorno com o sinal), dividida entre as linhas do requisitante do mesmo item | sim |
-| linha do requisitante sem solicitação (~0,7%) | 1 | não |
-| código **cobrado em fração** (abaixo) | 1 | não |
-| código sem preço público | — (`custo_impu_med_mat` vazio) | sim/não |
+| o item liga com a executante | a soma da executante (estorno com o sinal), dividida entre as linhas do requisitante do mesmo item | True |
+| linha do requisitante sem solicitação (~0,7%) | 1 | False |
+| código **cobrado em fração** (abaixo) | 1 | False |
+| código sem preço público | preenchida como acima (`custo_impu_med_mat` vazio) | True/False |
 | **linha da executante sem solicitação (~0,8%)** | **fica fora** | — |
 
 **Cobrado em fração.** O preço é o de 1 frasco, bisnaga ou frasco-ampola, mas a executante cobra alguns

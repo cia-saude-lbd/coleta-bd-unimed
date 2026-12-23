@@ -52,12 +52,14 @@ EVENT_SUMMARY_COLUMNS = ["id_pessoa", "n_eventos", "n_dias_com_evento", "primeir
 
 # Cost (requisitante -> procedimentos): todos os itens, cada um com seu custo (a view não tem quantidade).
 # custo = o corrigido pela inflação de (custo_tabela + custo_impu_med_mat); custo_tabela = o preço da view;
-# custo_impu_med_mat = o custo imputado de medicamento e material (preço público × quantidade da executante,
-# `main.py cost impute`); qtd_executante = a quantidade veio da executante (não: o item não ligou e conta 1).
-# Nenhuma delas muda a FORMAT_VERSION: processamentos antigos ganham custo_tabela com `main.py cost
-# inflation` e as duas da imputação (vazias) também; `cost impute` as preenche, sem reprocessar.
+# custo_impu_med_mat = o custo imputado de medicamento e material (preço público × qtd_impu_med_mat,
+# `main.py cost impute`); qtd_impu_med_mat = a quantidade usada (1 quando não veio da executante);
+# qtd_veio_da_executante = True se a quantidade é a da executante (False: o item não ligou ou é cobrado em
+# fração e conta 1). Nenhuma delas muda a FORMAT_VERSION: processamentos antigos ganham custo_tabela com
+# `main.py cost inflation` e as três da imputação (vazias) também; `cost impute` as preenche, sem reprocessar.
 PROCEDURE_COLUMNS = ["id_pessoa", "data", "id_solic", "cod_prod_med", "procedimento", "tipo", "rotulo",
-                     "categoria", "oncologico", "custo", "custo_tabela", "custo_impu_med_mat", "qtd_executante",
+                     "categoria", "oncologico", "custo", "custo_tabela", "custo_impu_med_mat", "qtd_impu_med_mat",
+                     "qtd_veio_da_executante",
                      "tipo_atendimento", "local_atendimento",
                      "tipo_registro", "cid",
                      "id_prestador", "especialidade", "tipo_prestador", "competencia_mes"]

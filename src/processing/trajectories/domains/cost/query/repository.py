@@ -17,15 +17,12 @@ from trajectories.core.query.repository import Trajectory, TrajectoryRepository
 from trajectories.domains.cost.build.drug_prices.imputation import IMPUTATION_KEY
 from trajectories.domains.cost.build.drug_prices.price_table import OUTPUT as PRICE_TABLE, PRICES_FOLDER
 from trajectories.domains.cost.build.drug_prices.quantities import QuantityStore
-from trajectories.domains.cost.build.inflation import IMPUTED
 from trajectories.domains.cost.build.series import ALL_CANCERS
 
 PERIOD_LABEL = {"day": "dia", "month": "mês", "year": "ano"}      # mostrado no app
 ONCO_COLOR, OTHER_COLOR = "#d62728", "#7f9fbf"
-# gráfico do custo imputado: medicamento e material nas 2 primeiras cores categóricas; o resto em cinza
+# gráfico do custo imputado por ano (aba Medicamentos e materiais): as 2 primeiras cores categóricas
 IMPUTED_COLORS = {"MEDICAMENTO": "#257de0", "MATERIAL": "#f47230"}
-REST_COLOR = "#a3a3a3"
-IMPUTED_LABELS = {"MEDICAMENTO": "medicamento (imputado)", "MATERIAL": "material (imputado)"}
 
 
 def fill_gaps(series, period, start=None, end=None):
@@ -70,71 +67,16 @@ class CostTrajectory(Trajectory):
         s = {"day": self.daily, "month": self.monthly, "year": self.yearly}[period]
         return fill_gaps(s, period) if complete else s.drop(columns="id_pessoa", errors="ignore")
 
-    def _imputed_rows(self):
-        """Linhas com custo imputado (medicamento e material, `cost impute`). Nelas o custo_tabela é vazio:
-        o `custo` é o imputado corrigido pela inflação."""
-        if IMPUTED not in self.items.columns:
-            return np.zeros(len(self.items), dtype=bool)
-        return self.items[IMPUTED].notna().to_numpy(dtype=bool)
-
     def cards(self):
-        """Os cards no topo da aba Paciente (o app mostra exatamente estes). O custo de medicamento e material
-        imputado já está no custo total; o card ao lado mostra quanto dele é imputado ("-": nada imputado)."""
+        """Os cards no topo da aba Paciente (o app mostra exatamente estes)."""
         m = self.meta
         n = len(self.items)
         valued = int(self.items["custo"].notna().sum()) if n else 0
-        imputed = self.items.loc[self._imputed_rows(), "custo"] if n else pd.Series(dtype="float64")
         return pd.Series({
             "Grupo": m.get("grupo"), "Câncer": m.get("tipo_cancer"), "Sentinela": self.sentinel,
             "Custo total (R$)": float(self.monthly["custo"].sum()) if len(self.monthly) else 0.0,
-            "Custo med/mat imputado (R$)": imputed.sum(min_count=1),
             "Procedimentos": n, "Com valor": f"{thousands(valued)} ({100 * valued / n:.0f}%)" if n else "-",
         }, dtype=object)
-
-    def imputed_series(self, period="month"):
-        """Custo do paciente por período (só os com procedimento) separado em medicamento imputado, material
-        imputado e demais (o resto do custo), corrigido pela inflação. A soma das três é o `custo` da série."""
-        col = PERIOD_COLUMN[period]
-        columns = [col, *IMPUTED_COLORS, "demais"]
-        it = self.items
-        if not len(it):
-            return pd.DataFrame(columns=columns)
-        key = {"day": it["data"].dt.normalize(), "month": it["data"].dt.to_period("M").dt.start_time,
-               "year": it["data"].dt.year}[period].rename(col)
-        rows = self._imputed_rows()
-        kind = it["tipo"].astype("string").str.upper()
-        parts = {k: it["custo"].where(rows & kind.eq(k).fillna(False).to_numpy(dtype=bool)) for k in IMPUTED_COLORS}
-        parts["demais"] = it["custo"].where(~rows)
-        out = pd.DataFrame(parts).groupby(key).sum().reset_index()
-        return out[columns]
-
-    def imputed_figure(self, period="month", start=None, end=None):
-        """Barras empilhadas: medicamento imputado + material imputado + demais, por período (a altura é a
-        mesma do gráfico de custo; muda só a separação)."""
-        import plotly.graph_objects as go
-        col = PERIOD_COLUMN[period]
-        s = fill_gaps(self.imputed_series(period), period, start, end)
-        tip = "R$ %{y:,.2f}<extra>%{fullData.name}</extra>"
-        fig = go.Figure([go.Bar(x=s[col], y=s[k], name=IMPUTED_LABELS[k], marker_color=c, hovertemplate=tip)
-                         for k, c in IMPUTED_COLORS.items()]
-                        + [go.Bar(x=s[col], y=s["demais"], name="demais", marker_color=REST_COLOR,
-                                  hovertemplate=tip)])
-        return self._finish(fig, s, period)
-
-    def _finish(self, fig, s, period):
-        """Linha do sentinela e layout dos gráficos de barras do paciente."""
-        col = PERIOD_COLUMN[period]
-        sent = self.sentinel
-        if sent is not None and len(s):
-            x = {"day": sent.normalize(), "month": sent.to_period("M").start_time, "year": sent.year}[period]
-            if s[col].min() <= x <= s[col].max():
-                fig.add_vline(x=x, line_dash="dash", line_color="red")
-                fig.add_annotation(x=x, y=1, yref="paper", text="sentinela", showarrow=False,
-                                   font=dict(color="red"), yanchor="bottom")
-        fig.update_layout(barmode="stack", height=380, hovermode="x unified", separators=PLOTLY_SEPARATORS,
-                          yaxis_title=f"custo por {PERIOD_LABEL[period]} (R$)", xaxis=time_axis(period, s[col]),
-                          margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))
-        return fig
 
     def summary(self):
         if not len(self.items):
@@ -162,7 +104,17 @@ class CostTrajectory(Trajectory):
             go.Bar(x=s[col], y=others, name="demais", marker_color=OTHER_COLOR,
                    customdata=extra, hovertemplate=tip),
         ])
-        return self._finish(fig, s, period)
+        sent = self.sentinel
+        if sent is not None and len(s):
+            x = {"day": sent.normalize(), "month": sent.to_period("M").start_time, "year": sent.year}[period]
+            if s[col].min() <= x <= s[col].max():
+                fig.add_vline(x=x, line_dash="dash", line_color="red")
+                fig.add_annotation(x=x, y=1, yref="paper", text="sentinela", showarrow=False,
+                                   font=dict(color="red"), yanchor="bottom")
+        fig.update_layout(barmode="stack", height=380, hovermode="x unified", separators=PLOTLY_SEPARATORS,
+                          yaxis_title=f"custo por {PERIOD_LABEL[period]} (R$)", xaxis=time_axis(period, s[col]),
+                          margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=-0.15))
+        return fig
 
 
 class CostRepository(TrajectoryRepository):

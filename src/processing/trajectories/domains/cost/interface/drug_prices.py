@@ -8,6 +8,7 @@ import streamlit as st
 from trajectories.core.formatting import PLOTLY_SEPARATORS, br_number, thousands
 from trajectories.core.interface.tables import paged_table, styled
 from trajectories.domains.cost.build.drug_prices.price_table import OUTPUT as PRICE_TABLE, PRICES_FOLDER
+from trajectories.domains.cost.build.inflation import FROM_EXECUTANTE
 from trajectories.domains.cost.interface.dictionary import columns
 from trajectories.domains.cost.query.repository import IMPUTED_COLORS, CostRepository
 
@@ -46,11 +47,11 @@ levado a jan/2015 (÷ fator do IPCA): fica na escala do `custo_tabela`. O códig
 **2. A quantidade (`cost impute`).** O requisitante não tem quantidade; a executante tem
 (`qtd_producao_item`). As duas ligam pela **solicitação + código** (`id_solic` + `cod_prod_med`):
 
-| Situação | Quantidade | `qtd_executante` |
+| Situação | Quantidade (`qtd_impu_med_mat`) | `qtd_veio_da_executante` |
 |---|---|---|
-| o item liga com a executante | a soma da executante (estorno com o sinal), dividida entre as linhas do requisitante do mesmo item | sim |
-| linha do requisitante sem solicitação (~0,7%) | 1 | não |
-| código **cobrado em fração** (mL, gota, UI, grama, dose) | 1 (a executante traz 500 numa AMINOVEN de 500 mL: daria 500 frascos) | não |
+| o item liga com a executante | a soma da executante (estorno com o sinal), dividida entre as linhas do requisitante do mesmo item | True |
+| linha do requisitante sem solicitação (~0,7%) | 1 | False |
+| código **cobrado em fração** (mL, gota, UI, grama, dose) | 1 (a executante traz 500 numa AMINOVEN de 500 mL: daria 500 frascos) | False |
 | **linha da executante sem solicitação (~0,8%)** | **fica FORA do custo** (para não duplicar o que talvez já esteja no requisitante) | — |
 
 **3. Onde entra.** O custo imputado (corrigido) soma no `custo` do item e no **custo total do mês do
@@ -78,17 +79,18 @@ def _reais(v):
 
 
 def _coverage(info):
-    """A cobertura do manifesto (tipo × ano × qtd_executante) como DataFrame."""
-    cov = pd.DataFrame(info.get("cobertura") or [])
+    """A cobertura do manifesto (tipo × ano × qtd_veio_da_executante) como DataFrame. Manifesto de antes da
+    coluna qtd_impu_med_mat: a flag se chamava qtd_executante."""
+    cov = pd.DataFrame(info.get("cobertura") or []).rename(columns={"qtd_executante": FROM_EXECUTANTE})
     if cov.empty:
         return cov
-    cov["qtd_executante"] = cov["qtd_executante"].astype(bool)
+    cov[FROM_EXECUTANTE] = cov[FROM_EXECUTANTE].astype(bool)
     return cov
 
 
 def _by(cov, keys):
     """Linhas, com custo imputado, com a quantidade da executante e o custo, agrupados por `keys`."""
-    g = cov.assign(linhas_qtd_executante=cov["linhas"].where(cov["qtd_executante"], 0)) \
+    g = cov.assign(linhas_qtd_executante=cov["linhas"].where(cov[FROM_EXECUTANTE], 0)) \
         .groupby(keys)[["linhas", "linhas_com_preco", "linhas_qtd_executante", "custo_impu_tabela",
                         "custo_impu_corrigido"]].sum().reset_index()
     g = g.rename(columns={"linhas_com_preco": "linhas_com_custo_imputado"})
@@ -118,7 +120,7 @@ def _cards(info):
     c[1].metric("Com custo imputado", thousands(priced) + pct(priced),
                 help="O código tem preço público: a linha ganhou custo e entrou no custo do paciente")
     c[2].metric("Quantidade da executante", thousands(executante) + pct(executante),
-                help="qtd_executante = sim. As demais contam 1 unidade (sem ligação ou cobradas em fração)")
+                help="qtd_veio_da_executante = True. As demais contam 1 unidade (sem ligação ou cobradas em fração)")
     c[3].metric("Custo imputado (R$)", _reais(info.get("custo_impu_corrigido_total")),
                 help="Soma do custo imputado, corrigido pela inflação do mês: é o que entrou no custo total")
     c[4].metric("Fracionados contados 1", thousands(info.get("linhas_fracionadas_contadas_1", 0)),
@@ -217,9 +219,8 @@ def _render(folder, versions):
         st.caption("Medicamento e material empilhados; a altura é o custo imputado do ano (corrigido) que entrou "
                    "no custo dos pacientes. O último ano dos dados é parcial. A tabela abaixo tem os números.")
         _table(by_year)
-        st.markdown("**Pela origem da quantidade** (sim = da executante; não = conta 1)")
-        origin = _by(cov, ["tipo", "qtd_executante"]).drop(columns=["linhas_qtd_executante", "pct_qtd_executante"])
-        _table(origin.assign(qtd_executante=origin["qtd_executante"].map({True: "sim", False: "não"})))
+        st.markdown("**Pela origem da quantidade** (True = da executante; False = o padrão, 1)")
+        _table(_by(cov, ["tipo", FROM_EXECUTANTE]).drop(columns=["linhas_qtd_executante", "pct_qtd_executante"]))
 
     st.subheader("O que ficou fora do custo")
     unlinked = pd.DataFrame(info.get("fora_executante_sem_solicitacao_por_ano") or [])

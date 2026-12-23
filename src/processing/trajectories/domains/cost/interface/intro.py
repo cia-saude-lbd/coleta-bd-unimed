@@ -117,8 +117,9 @@ explicam cada medida, como ela é contada e os cuidados ao ler. Cada aba também
   atendimento: o IPCA geral do IBGE acumulado desde **jan/2015** (fator 1). Em média, 1,05 em 2015, 1,31
   em 2020 e 1,69 em 2024. O valor da view fica na coluna `custo_tabela` dos procedimentos.
 """ + ("""- **Medicamento e material**: o custo imputado fica na coluna `custo_impu_med_mat` (na escala de
-  jan/2015, como o `custo_tabela`) e o `custo` = (`custo_tabela` + `custo_impu_med_mat`) × o fator do mês.
-  `qtd_executante` diz se a quantidade veio da executante (sim) ou se a linha contou 1 unidade (não).
+  jan/2015, como o `custo_tabela`) = preço × `qtd_impu_med_mat` (a quantidade usada), e o `custo` =
+  (`custo_tabela` + `custo_impu_med_mat`) × o fator do mês. `qtd_veio_da_executante` diz se a quantidade veio
+  da executante (True) ou é o padrão, 1 (False).
 """ if imputed else "") + """- **Por mês e por ano**: soma do custo dos procedimentos do paciente com data de atendimento naquele
   mês/ano. Mês sem procedimento = 0.
 - **Na PP2**, o custo é o mesmo, agrupado **por prestador**: o profissional que pediu (view requisitante)
@@ -231,9 +232,9 @@ def patient_guide(imputed=False):
 - A linha **tracejada vermelha** é o **sentinela** (a data que tratamos como o diagnóstico).
 - Passe o mouse numa barra para ver quantos procedimentos houve e quantos tinham **valor** (só
   esses entram no custo; {no_value}).
-""" + ("""- O **segundo gráfico** mostra o mesmo custo separado em **medicamento** e **material** com custo
-  imputado e o resto (cinza). Na aba **Procedimentos**, as colunas `custo_tabela` (o valor da view),
-  `custo_impu_med_mat` (o imputado) e `qtd_executante` mostram de onde veio cada custo.
+""" + ("""- Na aba **Procedimentos**, as colunas `custo_tabela` (o valor da view), `custo_impu_med_mat` (o
+  imputado), `qtd_impu_med_mat` (a quantidade usada) e `qtd_veio_da_executante` mostram de onde veio o custo
+  de cada item.
 """ if imputed else "") + """- Nas abas abaixo: **Custo por dia**, **por mês** e **por ano** (só os períodos com procedimento;
   o mensal é a soma dos dias e o anual a soma dos meses),
   **Procedimentos** (cada item cobrado, com o seu custo) e **Resumo**.

@@ -134,16 +134,15 @@ def test_cost_app_tables_sort_and_filter_every_row(cost, monkeypatch):
 
 
 def test_cost_app_without_imputation(cost, monkeypatch):
-    """Sem `cost impute`: a aba diz como gerar, e o paciente não ganha o gráfico do imputado."""
+    """Sem `cost impute`: a aba diz como gerar."""
     at = _open(cost, monkeypatch)
     assert any("cost impute" in i.value for i in at.info)
     assert not any(m.label == "Com custo imputado" for m in at.metric)
-    assert _metric(at, "Custo med/mat imputado (R$)") == "-"
 
 
 def test_cost_app_shows_imputation(imputed, monkeypatch):
     """Com `cost impute`: os números da imputação, o aviso do que ficou FORA, o gráfico por ano, os textos e,
-    no paciente, o custo imputado (card, gráfico e colunas dos procedimentos)."""
+    no paciente, o custo total com o imputado e as colunas dos procedimentos (a separação só na tabela)."""
     at = _open(imputed, monkeypatch)
     assert _metric(at, "Linhas de med/mat") == "2" and _metric(at, "Com custo imputado") == "2 (100%)"
     assert _metric(at, "Quantidade da executante") == "1 (50%)"
@@ -151,10 +150,10 @@ def test_cost_app_shows_imputation(imputed, monkeypatch):
     fora = next(w.value for w in at.warning if "FORA" in w.value)
     assert "1 linhas da executante sem solicitação" in fora and "R$ 10,00" in fora
     by_type = next(d.value for d in at.dataframe if {"tipo", "pct_com_custo_imputado"} <= set(d.value.columns)
-                   and "ano" not in d.value.columns and "qtd_executante" not in d.value.columns)
+                   and "ano" not in d.value.columns and "qtd_veio_da_executante" not in d.value.columns)
     assert by_type.set_index("tipo").loc["MEDICAMENTO", "custo_impu_corrigido"] == 200
-    origin = next(d.value for d in at.dataframe if "qtd_executante" in d.value.columns and "linhas" in d.value.columns)
-    assert set(origin["qtd_executante"]) == {"sim", "não"}
+    origin = next(d.value for d in at.dataframe if {"qtd_veio_da_executante", "linhas"} <= set(d.value.columns))
+    assert set(origin["qtd_veio_da_executante"]) == {True, False}
     prices = next(d.value for d in at.dataframe if "preco_tabela" in d.value.columns)
     assert len(prices) == 3
     text = " ".join(m.value for m in at.markdown)
@@ -162,8 +161,8 @@ def test_cost_app_shows_imputation(imputed, monkeypatch):
 
     at.text_input[0].set_value("2").run()                                        # a carboplatina (R$ 200)
     assert not at.exception, at.exception
-    assert _metric(at, "Custo med/mat imputado (R$)") == "R$ 200,00"
-    assert any(c.value.startswith("O mesmo custo do gráfico acima") for c in at.caption)
+    assert not any(m.label.startswith("Custo med/mat") for m in at.metric)    # só o custo total
     proc = next(d.value for d in at.dataframe if {"cod_prod_med", "tipo", "tipo_atendimento"} <= set(d.value.columns))
     carbo = proc.set_index("cod_prod_med").loc["90000001"]
-    assert carbo["custo_impu_med_mat"] == 200 and carbo["qtd_executante"] == "sim"
+    assert carbo["custo_impu_med_mat"] == 200 and carbo["qtd_impu_med_mat"] == 2
+    assert bool(carbo["qtd_veio_da_executante"])

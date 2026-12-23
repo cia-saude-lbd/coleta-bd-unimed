@@ -272,19 +272,13 @@ def chart(t):
                + "Vermelho = custo oncológico (biópsia, anatomopatológico, consulta com oncologista, "
                f"radioterapia...); azul = demais. Só os itens com valor entram no custo ({no_value}); a dica de "
                "cada barra mostra quantos procedimentos houve e quantos tinham valor.")
-    if IMPUTED:
-        st.markdown("**Quanto é medicamento e material (custo imputado)**")
-        st.plotly_chart(t.imputed_figure(period, start, end), width="stretch")
-        st.caption("O mesmo custo do gráfico acima (mesma altura), separado em medicamento e material com custo "
-                   "imputado (preço público × quantidade da executante) e o resto (cinza). Como foi imputado: aba "
-                   "**Medicamentos e materiais**.")
 
 
 PROCEDURE_COLUMNS = ["data", "rotulo", "categoria", "cod_prod_med", "procedimento", "tipo", "custo", "custo_tabela",
-                     "custo_impu_med_mat", "qtd_executante", "oncologico", "tipo_atendimento",
+                     "custo_impu_med_mat", "qtd_impu_med_mat", "qtd_veio_da_executante", "oncologico", "tipo_atendimento",
                      "cid", "especialidade", "mes_relativo_sentinela"]
-PROCEDURE_FORMATS = {**SERIES_FORMATS, "custo_tabela": "reais", "custo_impu_med_mat": "reais"}
-YES_NO = {True: "sim", False: "não"}
+PROCEDURE_FORMATS = {**SERIES_FORMATS, "custo_tabela": "reais", "custo_impu_med_mat": "reais",
+                     "qtd_impu_med_mat": "decimal"}
 REPEATS = {"primeiro_onco_data": "sentinela_data", "primeiro_onco_evento": "sentinela_evento"}
 SUMMARIZED_IN_TYPE = ("cancer_pulmao", "cancer_prostata", "cancer_colorretal", "cancer_drg", "cancer_cid",
                       "drg_pulmao", "drg_prostata", "drg_colorretal")
@@ -336,8 +330,6 @@ def patient():
             st.info("Sem procedimentos.")
         else:
             proc = t.relative_items()
-            if "qtd_executante" in proc:                       # só medicamento e material: sim/não
-                proc = proc.assign(qtd_executante=proc["qtd_executante"].astype("object").map(YES_NO))
             paged_table(_without_empty(proc[[c for c in PROCEDURE_COLUMNS if c in proc]], hide), f"proc::{pid}",
                        columns, PROCEDURE_FORMATS, noun="procedimentos")
     with tabs[4]:

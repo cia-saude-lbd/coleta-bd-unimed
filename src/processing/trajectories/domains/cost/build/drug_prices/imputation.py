@@ -6,11 +6,13 @@ procedimentos (requisitante), essas linhas vêm sem valor (-1). Cada uma ganha:
 na escala do `custo_tabela` (jan/2015), e o `custo` passa a ser (custo_tabela + custo_impu_med_mat) × fator
 do mês (inflation.py): entra no total do mês do paciente.
 
-A quantidade é a da executante (quantities.py), pelo item = solicitação + código:
-- o item liga (id_solic > 0 e achado na executante): qtd_executante = sim, quantidade = a soma da
+A quantidade usada fica em `qtd_impu_med_mat` (em todo medicamento e material sem valor na view, com ou sem
+preço) e `qtd_veio_da_executante` diz de onde veio. Ela é a da executante (quantities.py), pelo item =
+solicitação + código:
+- o item liga (id_solic > 0 e achado na executante): qtd_veio_da_executante = True, quantidade = a soma da
   executante (estorno com o sinal), dividida entre as linhas do requisitante do mesmo item (para não
   contar o item mais de uma vez);
-- não liga (o requisitante sem solicitação, ~0,7%): qtd_executante = não, quantidade = 1, sem estimar.
+- não liga (o requisitante sem solicitação, ~0,7%): qtd_veio_da_executante = False, quantidade = 1, sem estimar.
   Nos itens cobrados por mL ("(CADA 1 MILILITRO)") isso fica bem abaixo do real;
 - o código cobrado EM FRAÇÃO (decisão: contar 1, sem converter): o preço é o de 1 frasco, bisnaga ou
   frasco-ampola, mas a executante cobra esses produtos em mL, gota, UI, grama ou dose (AMINOVEN 500 mL vem
@@ -23,7 +25,7 @@ A quantidade é a da executante (quantities.py), pelo item = solicitação + có
       os produtos em UI de dose única (Benzetacil, ocitocina) também contam 1;
     * tem "(CADA ...)" numa unidade que a leitura não converte ("(CADA 1 DOSE)", "(CADA 1 MILIGRAMA)": o
       preço ficou o do frasco) e a mediana é >= 5.
-  Aí a quantidade da executante é ignorada: qtd_executante = não, quantidade = 1 (subestima, mas não
+  Aí a quantidade da executante é ignorada: qtd_veio_da_executante = False, quantidade = 1 (subestima, mas não
   explode). A lista sai no manifesto (lista_codigos_fracionados);
 - o código sem preço público: custo_impu_med_mat vazio (o item continua sem valor).
 Só medicamento e material sem valor na view; nenhum outro tipo é mexido.
@@ -38,7 +40,8 @@ import pandas as pd
 from trajectories.domains.cost.build.drug_prices.parsing import VOLUME_RE, normalize
 from trajectories.domains.cost.build.drug_prices.price_table import OUTPUT, PRICES_FOLDER
 from trajectories.domains.cost.build.drug_prices.quantities import ITEM_TYPES, KEY
-from trajectories.domains.cost.build.inflation import FROM_EXECUTANTE, IMPUTED, TABLE_PRICE, month_factor
+from trajectories.domains.cost.build.inflation import (FROM_EXECUTANTE, IMPUTED, IMPUTED_QTY, TABLE_PRICE,
+                                                       month_factor)
 
 IMPUTATION_KEY = "imputacao_med_mat"  # no manifesto do processamento: o resumo da imputação (o app lê)
 PRICE_KEY = ["cod_prod_med", "tipo"]
@@ -104,9 +107,9 @@ def fractional_codes(table, per_code):
 
 
 def impute(items, prices, quantities, fractional=None):
-    """Procedimentos de 1 bucket -> com custo_impu_med_mat e qtd_executante preenchidos (o `custo` não é
-    refeito aqui: add_inflation). prices: price_series(load_prices()); quantities: QuantityStore.bucket(b);
-    fractional: fractional_codes() (esses contam 1, com qtd_executante = não)."""
+    """Procedimentos de 1 bucket -> com custo_impu_med_mat, qtd_impu_med_mat e qtd_veio_da_executante
+    preenchidos (o `custo` não é refeito aqui: add_inflation). prices: price_series(load_prices()); quantities:
+    QuantityStore.bucket(b); fractional: fractional_codes() (esses contam 1, com qtd_veio_da_executante = False)."""
     kind = items["tipo"].astype("string").str.upper()
     empty = items[TABLE_PRICE].isna() if TABLE_PRICE in items.columns else items["custo"].isna()
     target = (kind.isin(ITEM_TYPES).fillna(False) & empty).to_numpy(dtype=bool)
@@ -125,11 +128,15 @@ def impute(items, prices, quantities, fractional=None):
     qty = (m["qtd"] / m["n_req"]).where(linked, 1.0)
 
     items = items.copy()
+    rows = target.nonzero()[0]
     imputed = pd.Series(float("nan"), index=items.index, dtype="float64")
-    imputed.iloc[target.nonzero()[0]] = (m["preco_tabela"] * qty).to_numpy(dtype="float64")
+    imputed.iloc[rows] = (m["preco_tabela"] * qty).to_numpy(dtype="float64")
+    quantity = pd.Series(float("nan"), index=items.index, dtype="float64")
+    quantity.iloc[rows] = qty.to_numpy(dtype="float64")
     flag = pd.Series(pd.NA, index=items.index, dtype="boolean")
-    flag.iloc[target.nonzero()[0]] = linked
+    flag.iloc[rows] = linked
     items[IMPUTED] = imputed
+    items[IMPUTED_QTY] = quantity
     items[FROM_EXECUTANTE] = flag
     return items
 

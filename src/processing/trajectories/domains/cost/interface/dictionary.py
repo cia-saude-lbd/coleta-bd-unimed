@@ -18,9 +18,11 @@ DESCRIPTIONS = {
     "custo_tabela": "Valor de tabela do item em R$, como veio da view (vlr_unid_proced, o mesmo de 2015 a 2025; o "
                     "requisitante não tem quantidade: cada linha é 1 item). Vazio quando a view traz -1",
     "custo_impu_med_mat": "Custo imputado de medicamento e material em R$ (escala de jan/2015): preço público "
-                          "(CMED/BPS) × quantidade da executante. Vazio nos outros tipos e sem preço público",
-    "qtd_executante": "Medicamento e material: sim = a quantidade é a da executante; não = conta 1 unidade "
-                      "(o item não ligou com a executante, ou é cobrado em fração)",
+                          "(CMED/BPS) × qtd_impu_med_mat. Vazio nos outros tipos e sem preço público",
+    "qtd_impu_med_mat": "Medicamento e material: a quantidade usada no custo imputado. A da executante (dividida "
+                        "entre as linhas do mesmo item) ou 1, quando não veio da executante",
+    "qtd_veio_da_executante": "Medicamento e material: True = qtd_impu_med_mat é a quantidade da executante; False = "
+                              "o padrão, 1 (o item não ligou com a executante, ou é cobrado em fração)",
     "cid": "CID informado na linha (id_diag_cid), sem ponto",
     "competencia_mes": "Mês de faturamento (competência) da linha",
 
@@ -45,7 +47,7 @@ DESCRIPTIONS = {
     "linhas": "Nº de linhas (itens) de medicamento e material sem valor na view requisitante",
     "linhas_com_custo_imputado": "Linhas que ganharam custo imputado (o código tem preço público)",
     "pct_com_custo_imputado": "% das linhas que ganharam custo imputado",
-    "linhas_qtd_executante": "Linhas com a quantidade da executante (qtd_executante = sim); as demais contam 1 "
+    "linhas_qtd_executante": "Linhas com a quantidade da executante (qtd_veio_da_executante = True); as demais contam 1 "
                              "unidade (sem ligação ou cobradas em fração)",
     "pct_qtd_executante": "% das linhas com a quantidade da executante",
     "custo_impu_tabela": "Soma do custo imputado na escala de jan/2015 (preço de tabela × quantidade)",

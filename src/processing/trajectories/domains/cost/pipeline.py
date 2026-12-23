@@ -21,7 +21,7 @@ from trajectories.domains.cost.build.drug_prices.imputation import (IMPUTATION_K
                                                                 price_series, unlinked_summary)
 from trajectories.domains.cost.build.drug_prices.price_table import PRICES_FOLDER
 from trajectories.domains.cost.build.drug_prices.quantities import QuantityStore
-from trajectories.domains.cost.build.inflation import IMPUTED, add_inflation, inflation_table
+from trajectories.domains.cost.build.inflation import FROM_EXECUTANTE, IMPUTED, add_inflation, inflation_table
 from trajectories.domains.cost.build.procedures import SOURCE_COLUMNS, ProcedureBuilder, sort_items, summary_per_patient
 from trajectories.domains.cost.build.series import write_series
 
@@ -114,8 +114,8 @@ class CostPipeline(PipelineBase):
 
     def write_imputation(self, redo_quantities=False):
         """Imputa o custo de medicamento e material (drug_prices/imputation.py), sem reprocessar: soma a
-        quantidade da executante (retomável, em <custos>/imputacao/), preenche custo_impu_med_mat e
-        qtd_executante em cada bucket de procedimentos e refaz o custo corrigido, o custo_total e o
+        quantidade da executante (retomável, em <custos>/imputacao/), preenche custo_impu_med_mat,
+        qtd_impu_med_mat e qtd_veio_da_executante em cada bucket de procedimentos e refaz o custo corrigido, o custo_total e o
         n_sem_valor dos pacientes e as séries. Precisa da tabela de preços (`cost prices`).
         redo_quantities=True relê a executante inteira."""
         if not self.layout.manifest.exists():
@@ -156,7 +156,7 @@ class CostPipeline(PipelineBase):
     def _save_imputation(self, store, report, covered, only, prices, fractional, n_fractional):
         """imputacao/manifesto.json (tudo) e o resumo no manifesto do processamento."""
         cov = [c for c in covered if len(c)]
-        cov = (pd.concat(cov).groupby(["tipo", "ano", "qtd_executante"]).sum().reset_index()
+        cov = (pd.concat(cov).groupby(["tipo", "ano", FROM_EXECUTANTE]).sum().reset_index()
                if cov else pd.DataFrame())
         only = [o for o in only if len(o)]
         only = pd.concat(only).groupby("tipo").sum().reset_index() if only else pd.DataFrame()
@@ -170,7 +170,7 @@ class CostPipeline(PipelineBase):
             "gerado_em": datetime.now().isoformat(timespec="seconds"),
             "linhas_med_mat": int(cov["linhas"].sum()) if len(cov) else 0,
             "linhas_com_custo_imputado": int(cov["linhas_com_preco"].sum()) if len(cov) else 0,
-            "linhas_qtd_executante": int(cov.loc[cov["qtd_executante"], "linhas"].sum()) if len(cov) else 0,
+            "linhas_qtd_executante": int(cov.loc[cov[FROM_EXECUTANTE], "linhas"].sum()) if len(cov) else 0,
             "linhas_fracionadas_contadas_1": n_fractional,
             "codigos_fracionados": int(len(fractional)),
             "custo_impu_corrigido_total": round(imputed, 2),
@@ -180,12 +180,14 @@ class CostPipeline(PipelineBase):
         full = {
             **summary,
             "regras": {
-                "custo_impu_med_mat": "preco_tabela do código (precos_publicos) × quantidade, na escala do custo_tabela",
+                "custo_impu_med_mat": "preco_tabela do código (precos_publicos) × qtd_impu_med_mat, na escala do "
+                                      "custo_tabela",
                 "custo": "(custo_tabela + custo_impu_med_mat) × fator do mês",
                 "quantidade": "a da executante pelo item (id_solic + cod_prod_med), dividida entre as linhas do "
-                              "requisitante do mesmo item; sem ligação: 1 unidade (qtd_executante = não)",
-                "fracionados": "código com conteúdo (>= 10 mL, g ou UI), preço por unidade e quantidade mediana "
-                               ">= 5 na executante: cobrado em fração; conta 1 (qtd_executante = não)",
+                              "requisitante do mesmo item (qtd_veio_da_executante = True); sem ligação: 1 unidade "
+                              "(False)",
+                "fracionados": "código com conteúdo (UI, >= 5 mL ou >= 10 g), preço por unidade e quantidade mediana "
+                               ">= 5 na executante: cobrado em fração; conta 1 (qtd_veio_da_executante = False)",
                 "fora": "linhas da executante sem solicitação; itens só da executante",
             },
             "precos": {k: price_info.get(k) for k in ("gerado_em", "fontes", "preco_cmed", "inflacao")},
